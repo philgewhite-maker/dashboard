@@ -344,4 +344,11 @@ setInterval(() => { render(); notifyAlerts(); autoRefreshIfDue(AUTO_REFRESH_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); autoRefreshIfDue(AUTO_REFRESH_MS); } });
 }
 
-export { initHeating, refreshHeating, heatingAlerts, HEAT_LOW_C, HEAT_HIGH_C, HEAT_HIGH_WHILE_HEATING_C };
+// v950: zones calling for heat, for the ticker's Climate tile. Only from a reading under
+// ALERT_AS_OF_MS old: "heating on" from yesterday's reading would mislead.
+function heatingOnZones(reading = data.heatingReading, now = Date.now()) {
+if (!reading || !Array.isArray(reading.zones) || !reading.fetchedAt || now - reading.fetchedAt > ALERT_AS_OF_MS) return [];
+return reading.zones.filter((z) => z && z.heating && !z.offline).map((z) => z.zone || 'Zone');
+}
+
+export { initHeating, refreshHeating, heatingAlerts, heatingOnZones, HEAT_LOW_C, HEAT_HIGH_C, HEAT_HIGH_WHILE_HEATING_C };

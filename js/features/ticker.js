@@ -30,7 +30,8 @@ import * as letting from './letting.js';
 import { deadVoidsOf } from './bookingprojection.js';
 import { travelStripPrograms, labelKindFor } from './loyaltybalances.js';
 import { matchBankLogo } from '../bankLogos.js';
-import { heatingAlerts } from './heating.js';
+import { heatingAlerts, heatingOnZones } from './heating.js';
+import { humidityAlerts, DAMP_RH, DRY_RH } from './climate.js';
 import { CHECKS as SITE_HEALTH_CHECKS, reportCheck as reportSiteHealth } from './sitehealth.js';
 
 // How often the loyalty tile's own rotation advances (see tileFor's
@@ -551,8 +552,14 @@ return [{ id: 'auto-inv-incomplete', kind: 'inv-incomplete', auto: true, count: 
 // One tile per heating alert (a zone too cold or too hot, see
 // heatingAlerts() in heating.js for the rules), derived from the synced
 // data.heatingReading each render so it clears when the temperature does.
+// v950: folded into ONE compact Climate tile, present only while something is worth a look:
+// a zone calling for heat, a zone too cold or hot, a room too damp or dry.
 function heatingAlertItems() {
-return heatingAlerts(data.heatingReading).map((a) => ({ id: `auto-${a.id}`, kind: 'heatalert', auto: true, alert: a }));
+const temps = heatingAlerts(data.heatingReading);
+const on = heatingOnZones();
+const rh = humidityAlerts();
+if (!temps.length && !on.length && !rh.length) return [];
+return [{ id: 'auto-climate', kind: 'climate', auto: true, temps, on, rh }];
 }
 
 // Your own list plus the travel ones, with duplicates dropped: a trip to
@@ -758,12 +765,24 @@ return tile('Perk', `${letting.money(item.amount)} · ${item.count} to do`, '',
 `${item.label}: ${item.count} reminder${item.count === 1 ? '' : 's'} due — next: ${item.first.title}. Click to open it.`,
 { auto: true, taskId: item.first.id });
 }
-if (item.kind === 'heatalert') {
-const a = item.alert;
-const hot = a.kind !== 'cold';
-return tile('Heating', `<span class="${hot ? 'tick-down' : 'tick-up'}">${escapeHtml(a.zone)} ${a.temp.toFixed(1)}°</span>`,
-`<span class="tick-flat">${a.kind === 'cold' ? 'cold' : a.kind === 'hot' ? 'hot' : 'hot, heating on'}${a.asOf ? ` · as of ${escapeHtml(a.asOf)}` : ''}</span>`,
-`${a.text}. Click to open the Heating panel.`,
+if (item.kind === 'climate') {
+const parts = [];
+const lines = [];
+if (item.on.length) {
+parts.push(`<span class="tick-flat">heating ${escapeHtml(item.on.join(', '))}</span>`);
+lines.push(`Heating on: ${item.on.join(', ')}`);
+}
+item.temps.forEach((a) => {
+const word = a.kind === 'cold' ? 'cold' : 'hot';
+parts.push(`<span class="${a.kind === 'cold' ? 'tick-up' : 'tick-down'}">${escapeHtml(a.zone)} ${a.temp.toFixed(1)}° ${word}</span>`);
+lines.push(a.text);
+});
+item.rh.forEach((h) => {
+parts.push(`<span class="tick-down">${escapeHtml(h.room)} ${Math.round(h.rh)}% ${h.kind}</span>`);
+lines.push(`${h.room} humidity ${Math.round(h.rh)}%, ${h.kind === 'damp' ? `${DAMP_RH}% or more: mould risk if it lasts` : `below ${DRY_RH}%`}${h.old ? ' (older reading)' : ''}`);
+});
+return tile('Climate', parts.join('<span class="tick-flat"> · </span>'), '',
+`${lines.join('. ')}. Click to open the Climate panel.`,
 { auto: true, gotoTab: 'overview', gotoTarget: '#heating-panel' });
 }
 if (item.kind === 'inv-incomplete') {
@@ -1173,6 +1192,7 @@ if (!document.getElementById('ticker')) return;
 renderTicker();
 window.addEventListener('claude-usage-updated', renderTicker);
 window.addEventListener('heating-updated', renderTicker);
+window.addEventListener('climate-updated', renderTicker);
 // After first paint and the initial document pull, like the scheduled
 // syncs: a fetch into a half-loaded app just fails and caches nothing.
 setTimeout(() => refreshTicker(), 3000);
