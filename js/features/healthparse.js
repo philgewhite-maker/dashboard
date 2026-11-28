@@ -213,11 +213,22 @@ if (Array.isArray(p.exercise)) exercise.push(...p.exercise);
 
 const days = new Map();
 
+// v951: the bridge (health_connect 1.4.0) sends, alongside the minute-level records, one
+// whole-day total (00:00Z to 23:59:59.999Z) taken at the moment it synced. Adding both
+// counted the day twice (27 Nov: 12,125 + 11,622 = 23,747). Now a day's steps are the larger
+// of its biggest whole-day total (a later sync's total is bigger, so the biggest is the
+// latest) and the sum of its deduplicated short records.
+const stepTotals = new Map();
 dedupeBy(steps, (r) => `${r.start_time}|${r.end_time}`).forEach((r) => {
 const date = localDateOf(r.start_time);
 if (!date || typeof r.count !== 'number') return;
-dayFor(days, date).steps += r.count;
+const spanMs = new Date(r.end_time) - new Date(r.start_time);
+const t = stepTotals.get(date) || { whole: 0, parts: 0 };
+if (spanMs >= 20 * 3600 * 1000) t.whole = Math.max(t.whole, r.count);
+else t.parts += r.count;
+stepTotals.set(date, t);
 });
+stepTotals.forEach((t, date) => { dayFor(days, date).steps = Math.max(t.whole, t.parts); });
 
 dedupeBy(distance, (r) => `${r.start_time}|${r.end_time}`).forEach((r) => {
 const date = localDateOf(r.start_time);

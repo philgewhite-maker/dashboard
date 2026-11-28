@@ -28,8 +28,15 @@ const DEFAULT_INTERVAL_HOURS = 6;
 
 const SCHEDULED_TASKS = [
 {
-id: 'health', label: 'Health data', buttonId: 'health-sync-refresh', needsGoogle: false,
+// v951: a function, not a button. It used to press 'health-sync-refresh', which is
+// Settings' raw-payload VIEWER, so the scheduled run fetched 20 entries, showed them and
+// never parsed anything into the Health tab.
+id: 'health', label: 'Health data', needsGoogle: false,
 note: 'Re-parses what your phone has already sent to health.php.',
+run: async () => {
+const { parseAndStoreHealthData } = await import('./health.js');
+await parseAndStoreHealthData(document.getElementById('health-parse-status'));
+},
 },
 {
 id: 'airbnb', label: 'Airbnb calendars', buttonId: 'airbnb-sync-btn', needsGoogle: false,
