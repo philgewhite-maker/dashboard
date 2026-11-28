@@ -251,6 +251,7 @@ function mappingHtml() {
 const zones = zoneNames();
 const sensors = sensorsNow();
 if (!sensors.length) return '';
+if (!zones.length) return '<div class="settings-note">No heating zones read yet, so there is nothing to pair the sensors with.</div>';
 return `<div class="climate-map">${sensors.map((s) => {
 const set = (data.climateSensorZones || {})[s.id];
 const cur = set === '-' ? '-' : zoneOfSensor(s, zones);
@@ -328,7 +329,31 @@ const tip = body.querySelector('.climate-tip');
 if (tip) tip.hidden = true;
 }
 
+// v948: the same picker in Settings -> Other data sources -> Climate sensors.
+function renderSettings() {
+const el = document.getElementById('climate-settings-body');
+if (!el) return;
+const a = document.activeElement;
+if (a && el.contains(a) && a.tagName === 'SELECT') return;
+el.innerHTML = mappingHtml() || '<div class="empty">No sensors read yet: press Refresh on the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#heating-panel">Climate panel</span>.</div>';
+}
+
+function onZonePick(e) {
+const sel = e.target.closest('[data-climate-zone]');
+if (!sel) return;
+data.climateSensorZones = { ...(data.climateSensorZones || {}), [sel.dataset.climateZone]: sel.value };
+queueSave();
+window.dispatchEvent(new CustomEvent('climate-updated'));
+}
+
 function initClimate() {
+const sb = document.getElementById('climate-settings-body');
+if (sb) {
+sb.addEventListener('change', (e) => { onZonePick(e); renderSettings(); });
+renderSettings();
+window.addEventListener('climate-updated', renderSettings);
+onDataChange(renderSettings);
+}
 const det = document.getElementById('climate-history');
 const body = document.getElementById('climate-history-body');
 if (!det || !body) return;
@@ -342,11 +367,8 @@ if (r) { range = r.dataset.climateRange; loadHistory(); return; }
 if (e.target.closest('[data-climate-reload]')) loadHistory(true);
 });
 body.addEventListener('change', (e) => {
-const sel = e.target.closest('[data-climate-zone]');
-if (!sel) return;
-data.climateSensorZones = { ...(data.climateSensorZones || {}), [sel.dataset.climateZone]: sel.value };
-queueSave();
-window.dispatchEvent(new CustomEvent('climate-updated'));
+if (!e.target.closest('[data-climate-zone]')) return;
+onZonePick(e);
 renderHistory();
 });
 body.addEventListener('pointermove', onMove);

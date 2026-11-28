@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v947</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v948</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -187,7 +187,8 @@
 
 <section class="panel" id="heating-panel" data-tab="overview">
 <div class="panel-head">
-<h2><span class="dot amber"></span>Heating</h2>
+<h2><span class="dot amber"></span>Climate</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#climate-settings" title="Climate settings: which room each sensor is in">&#9881;</span>
 <span class="count-badge" id="heating-count"></span>
 </div>
 <div id="heating-list"></div>
@@ -3472,6 +3473,14 @@ Photos added before task attachments existed live only on the device that added 
 
 <details class="settings-subgroup">
 <summary>Other data sources</summary>
+
+<details class="settings-item" id="climate-settings">
+<summary><h3>Climate sensors</h3></summary>
+<div class="settings-block">
+<div class="settings-note" style="margin:0 0 8px;">Which heating zone each Govee sensor sits in, so its humidity and temperature show on that zone's row on the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#heating-panel">Climate panel</span> and its line is paired with the thermostat's in History. A sensor with no zone gets its own row. With nothing chosen, a sensor is matched to a zone whose name contains its own, or the other way round.</div>
+<div id="climate-settings-body"><div class="empty">Not read yet: press Refresh on the Climate panel.</div></div>
+</div>
+</details>
 
 <details class="settings-item">
 <summary><h3>Notion</h3></summary>
