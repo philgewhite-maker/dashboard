@@ -4790,6 +4790,8 @@ background:var(--slate-bg);color:var(--slate);
 #climate-history-body{position:relative;}
 .climate-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;}
 .climate-ranges{display:inline-flex;gap:4px;}
+.climate-ranges.climate-rooms{display:flex;margin:0 0 8px;flex-wrap:wrap;}
+.climate-rooms .cc-key{margin-right:5px;}
 .climate-range-btn{font:inherit;font-size:12px;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:12px;padding:2px 9px;cursor:pointer;}
 .climate-range-btn.on{background:var(--ink);color:var(--card);border-color:var(--ink);}
 .climate-range-btn:focus-visible{outline:2px solid var(--blue);outline-offset:1px;}

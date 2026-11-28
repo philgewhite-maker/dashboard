@@ -139,6 +139,12 @@ renderHistory();
 
 // One room per Govee sensor (named by its zone where it has one) plus each heating zone with
 // no sensor (temperature only). Heating on/off comes from the zone either way.
+// v949: an indoor reading outside this range is a unit slip (a Fahrenheit figure stored as
+// Celsius or the other way round), not weather: dropped so it can't stretch the scale or the averages.
+const INDOOR_C = [-5, 45];
+const plausible = (arr) => (arr || []).map((v) => (v == null || v < INDOOR_C[0] || v > INDOOR_C[1] ? null : v));
+let roomFilter = ''; // '' = every room, else a room's key
+
 function roomsOf(hist) {
 const zones = zoneNames();
 const sensors = hist.sensors || [];
@@ -150,11 +156,11 @@ const zone = zoneOfSensor(live.get(s.id) || { id: s.id, name: s.name }, zones);
 if (zone) zoneTaken.add(zone);
 const ser = hist.series[s.key] || {};
 const zser = zone ? hist.series[`neohub:${zone}`] || {} : {};
-rooms.push({ key: s.key, label: zone || s.name, temp: ser.temp || zser.temp || [], thermo: ser.temp ? zser.temp || [] : [], rh: ser.rh || [], heat: zser.heat || [], target: zser.target || [] });
+rooms.push({ key: s.key, label: zone || s.name, temp: plausible(ser.temp || zser.temp), thermo: ser.temp ? plausible(zser.temp) : [], rh: ser.rh || [], heat: zser.heat || [], target: zser.target || [] });
 });
 sensors.filter((s) => s.src === 'neohub' && !zoneTaken.has(s.id)).forEach((s) => {
 const ser = hist.series[s.key] || {};
-rooms.push({ key: s.key, label: s.id, temp: ser.temp || [], thermo: [], rh: [], heat: ser.heat || [], target: ser.target || [] });
+rooms.push({ key: s.key, label: s.id, temp: plausible(ser.temp), thermo: [], rh: [], heat: ser.heat || [], target: ser.target || [] });
 });
 rooms.forEach((r, i) => { r.colour = ROOM_COLOURS[i % ROOM_COLOURS.length]; r.dew = r.temp.map((t, j) => { const d = dewPoint(t, r.rh[j]); return d == null ? null : Math.round(d * 10) / 10; }); });
 return rooms;
@@ -272,7 +278,10 @@ const head = `<div class="climate-head"><div class="climate-ranges" role="group"
 if (!c) { body.innerHTML = `${head}${mappingHtml()}<div class="empty">${histBusy ? 'Asking the home agent for the log…' : histError ? escapeHtml(histError) : 'Not loaded.'}</div>`; return; }
 const { hist, outdoor } = c;
 W = Math.max(300, Math.round(body.clientWidth || 900)); PLOT_W = W - PADL - PADR;
-const rooms = roomsOf(hist);
+const allRooms = roomsOf(hist);
+if (roomFilter && !allRooms.some((r) => r.key === roomFilter)) roomFilter = '';
+const rooms = roomFilter ? allRooms.filter((r) => r.key === roomFilter) : allRooms;
+const pick = allRooms.length > 1 ? `<div class="climate-ranges climate-rooms" role="group" aria-label="Rooms"><button type="button" class="climate-range-btn${roomFilter ? '' : ' on'}" data-climate-room="">All rooms</button>${allRooms.map((r) => `<button type="button" class="climate-range-btn${r.key === roomFilter ? ' on' : ''}" data-climate-room="${escapeHtml(r.key)}"><span class="cc-key" style="background:${r.colour}"></span>${escapeHtml(r.label)}</button>`).join('')}</div>` : '';
 const t0 = hist.t0, step = hist.step, t1 = hist.t0 + hist.n * step;
 const ts = Array.from({ length: hist.n }, (_, i) => t0 + i * step + step / 2);
 const o = Array.isArray(outdoor) ? outdoor : [];
@@ -285,7 +294,7 @@ const legend = `<div class="climate-legend">${rooms.map((r) => `<span><span clas
 const since = hist.firstLogged ? `Logging since ${new Date(hist.firstLogged * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. ` : '';
 const outNote = outdoor && outdoor.error ? `Outdoor weather unavailable: ${escapeHtml(outdoor.error)}. ` : 'Outdoors: Open-Meteo, central London. ';
 tipData = { rooms, ts, step, o };
-body.innerHTML = `${head}${mappingHtml()}${legend}
+body.innerHTML = `${head}${pick}${mappingHtml()}${legend}
 ${chartSvg({ title: 'Temperature', unit: '°', t0, t1, lines: [...rooms.map((r) => ({ colour: r.colour, pts: pts(r.temp) })), ...rooms.filter((r) => r.thermo.some((v) => v != null)).map((r) => ({ colour: r.colour, dotted: true, pts: pts(r.thermo) })), ...outLine('temp')], strips })}
 ${chartSvg({ title: 'Relative humidity', unit: '%', t0, t1, lines: [...rooms.filter((r) => r.rh.some((v) => v != null)).map((r) => ({ colour: r.colour, pts: pts(r.rh) })), ...outLine('rh')], refs: [{ v: DAMP_RH, label: `${DAMP_RH}%: mould risk if sustained` }, { v: WARN_RH, label: `${WARN_RH}%` }] })}
 ${chartSvg({ title: 'Dew point: walls, windows and corners colder than this get condensation', unit: '°', t0, t1, lines: [...rooms.filter((r) => r.dew.some((v) => v != null)).map((r) => ({ colour: r.colour, pts: pts(r.dew) })), ...outLine('dew')] })}
@@ -364,6 +373,8 @@ window.addEventListener('resize', () => { if (det.open) renderHistory(); });
 body.addEventListener('click', (e) => {
 const r = e.target.closest('[data-climate-range]');
 if (r) { range = r.dataset.climateRange; loadHistory(); return; }
+const rm = e.target.closest('[data-climate-room]');
+if (rm) { roomFilter = rm.dataset.climateRoom; renderHistory(); return; }
 if (e.target.closest('[data-climate-reload]')) loadHistory(true);
 });
 body.addEventListener('change', (e) => {
