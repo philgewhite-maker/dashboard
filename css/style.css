@@ -4822,6 +4822,7 @@ background:var(--slate-bg);color:var(--slate);
 .climate-table tr.cc-out td{color:var(--muted);}
 .cc-bad{color:var(--red);}
 /* Blinds (blinds.js) -- controls reuse .heat-ctl / .heat-msg / .heat-flag */
+.heat-ctl .sync-btn.blind-last{border-color:var(--blue);background:var(--blue-bg);color:var(--ink);font-weight:600;}
 .blind-item{border-bottom:1px solid var(--line);}
 .blind-item:last-child{border-bottom:0;}
 .blind-row{display:flex;align-items:center;gap:8px;padding:6px 0 2px;}

@@ -3,9 +3,13 @@
 // answers on the LAN, so every read and press is the usual "leave a note,
 // check back" round trip, a few seconds each way.
 //
-// Nothing is stored in the synced document: positions change every time
+// Positions aren't stored in the synced document: they change every time
 // someone uses a wall switch, so a saved reading would mostly be wrong.
 // The panel reads the box when it opens and after every press.
+// v947: what IS stored is the last command the dashboard sent each blind
+// (data.blindLastSent {blindId: {cmd, at}}), shown on that button for a
+// blind that can't report its position ("Closed 14:02", "Closed Sat"). It
+// can't see a wall switch, remote or TaHoma schedule, so the title says so.
 //
 // io motors report a position (closure 0 = open .. 100 = closed) and take
 // a percentage; RTS motors only listen, so they show "position unknown"
@@ -13,6 +17,7 @@
 import { run, AgentNotConfiguredError } from '../homeagent.js';
 import { getConfig } from '../sync/selfhost.js';
 import { escapeHtml } from '../utils.js';
+import { data, queueSave } from '../state.js';
 
 const REREAD_AFTER_MS = 25 * 1000; // most blinds finish travelling within this
 const OPEN_REFRESH_MS = 5 * 60 * 1000;
@@ -38,6 +43,18 @@ const first = m.split(/(?<=[.!?])\s|\s[—–-]{1,2}\s/)[0].trim();
 return first.length > 90 ? `${first.slice(0, 87)}…` : first;
 }
 
+const DONE_WORD = { open: 'Opened', close: 'Closed', my: 'My', stop: 'Stopped' };
+// "14:02" today, "Sat" within the last 6 days, else "21 Nov".
+function whenWords(ms) {
+const d = new Date(ms);
+const now = new Date();
+if (d.toDateString() === now.toDateString()) return clock(ms);
+const days = (new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000;
+if (days > 0 && days < 7) return d.toLocaleDateString('en-GB', { weekday: 'short' });
+return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+const lastSent = (id) => (data.blindLastSent || {})[id] || null;
+
 function positionWords(b) {
 if (!b.available) return 'unavailable';
 if (b.closure == null) return 'position unknown';
@@ -51,7 +68,14 @@ const ui = uiOf(b.id);
 const id = escapeHtml(b.id);
 const has = (c) => b.commands.includes(c);
 const lock = ui.pending || !b.available ? ' disabled' : '';
-const btn = (cmd, label) => (has(cmd) ? `<button class="sync-btn sm inline" type="button" data-blind="${cmd}" data-id="${id}"${lock}>${label}</button>` : '');
+const last = b.closure == null ? lastSent(b.id) : null;
+const btn = (cmd, label) => {
+if (!has(cmd)) return '';
+const mark = last && last.cmd === cmd && DONE_WORD[cmd];
+const text = mark ? `${DONE_WORD[cmd]} ${whenWords(last.at)}` : label;
+const title = mark ? ` title="${escapeHtml(`${label}. Last sent from the dashboard ${new Date(last.at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}; a wall switch, remote or TaHoma schedule since then isn't seen.`)}"` : '';
+return `<button class="sync-btn sm inline${mark ? ' blind-last' : ''}" type="button" data-blind="${cmd}" data-id="${id}"${title}${lock}>${escapeHtml(text)}</button>`;
+};
 const openPct = b.closure == null ? 50 : 100 - Math.round(b.closure);
 const pos = ui.pos == null ? openPct : ui.pos;
 const slider = has('setClosure')
@@ -127,6 +151,8 @@ if (res && res.blind && blinds) {
 const i = blinds.findIndex((b) => b.id === id);
 if (i >= 0) blinds[i] = res.blind;
 }
+data.blindLastSent = { ...(data.blindLastSent || {}), [id]: { cmd: command, at: Date.now() } };
+queueSave();
 ui.msg = command === 'stop' ? 'Stopped' : 'Sent — rereading in a moment';
 ui.msgCls = 'ok';
 ui.pos = null;
