@@ -26,6 +26,11 @@ const POLL_MS = 120000;
 const BATCH = 200;
 const STATE_KEY = 'recsync-state';
 const SEP = '\u0001';
+// v962: a collection in shadow mode switches over by itself once this device and the store have agreed row for
+// row on AUTO_RUNS runs in a row spanning at least AUTO_AFTER_MS. One switched back by hand is "held" (kept in the
+// meta/flipped row, so every device respects it) and is never switched over automatically again.
+const AUTO_RUNS = 3;
+const AUTO_AFTER_MS = 30 * 60 * 1000;
 
 let active = false;
 let checkedServer = false;
@@ -263,7 +268,9 @@ const isFlag = (ch) => ch.coll === 'meta' && ch.id === 'flipped';
 const flag = incoming.filter(isFlag).pop();
 if (flag) {
 await remember(state, flag.coll, flag.id, flag.rev, flag.deleted, flag.data);
-adoptFlipSet(state, flag.deleted ? [] : (((await openRow(flag.data)) || {}).keys || []));
+const v = flag.deleted ? {} : ((await openRow(flag.data)) || {});
+state.held = Array.isArray(v.held) ? v.held : [];
+adoptFlipSet(state, v.keys || []);
 }
 let changed = false;
 for (const ch of incoming) {
@@ -319,6 +326,60 @@ conflicts++;
 return { sent, conflicts, changed };
 }
 
+// Writes the switch-over row (which collections are read from the store, and which were switched back by hand).
+// Returns false when another device wrote it first; its copy is then remembered and arrives on the next pull.
+async function writeFlipRow(state, keys, held) {
+const metaKey = `meta${SEP}flipped`;
+const known = state.rows[metaKey];
+const value = { keys: [...keys], held: [...held] };
+const res = await request('POST', '', { writes: [{ coll: 'meta', id: 'flipped', rev: known ? known[0] : 0, data: await sealRow(value) }] });
+const r = res.results[0];
+if (!r.ok) {
+if (r.conflict) await remember(state, 'meta', 'flipped', r.conflict.rev, r.conflict.deleted, r.conflict.data);
+return false;
+}
+state.rows[metaKey] = [r.rev, hashValue(value), false];
+state.held = [...held];
+return true;
+}
+
+// Does this collection agree with the store row for row (and has something in it)?
+function agrees(state, key, local) {
+let n = 0;
+for (const [k, row] of local) {
+if (row.entry.key !== key) continue;
+n++;
+const known = state.rows[k];
+if (!known || known[2] || known[1] !== row.hash) return false;
+}
+if (!n) return false;
+const prefix = `${key}${SEP}`;
+return !Object.keys(state.rows).some((k) => k.startsWith(prefix) && !state.rows[k][2] && !local.has(k));
+}
+
+// v962: switches over every shadow collection that has agreed with the store for long enough (see AUTO_RUNS).
+async function autoSwitch(state) {
+if (!state.clean) state.clean = {};
+const held = new Set(state.held || []);
+const local = localRows();
+const now = Date.now();
+const ready = [];
+COLLECTIONS.forEach((e) => {
+const k = e.key;
+if (flipped.has(k) || held.has(k) || !agrees(state, k, local)) { delete state.clean[k]; return; }
+const c = state.clean[k] || (state.clean[k] = { since: now, runs: 0 });
+c.runs++;
+if (c.runs >= AUTO_RUNS && now - c.since >= AUTO_AFTER_MS) ready.push(k);
+});
+if (!ready.length) return;
+const next = new Set([...flipped, ...ready]);
+if (!(await writeFlipRow(state, next, held))) return;
+ready.forEach((k) => { seedBase(state, k); delete state.clean[k]; });
+setFlippedLocal(next);
+state.autoSwitched = [...(state.autoSwitched || []), ...ready.map((key) => ({ key, at: new Date(now).toISOString() }))].slice(-200);
+console.info('Record store: switched over automatically after matching the store:', ready);
+}
+
 async function ping() {
 checkedServer = true;
 if (!(await isConfigured()) || !(await recordsUrl())) { active = false; return false; }
@@ -353,6 +414,7 @@ const enc = await (await crypt()).isEncrypted();
 if (state.enc !== undefined && state.enc !== enc) Object.values(state.rows).forEach((row) => { row[1] = null; });
 state.enc = enc;
 const result = await push(state);
+if (!result.conflicts) await autoSwitch(state);
 await kvSet(STATE_KEY, state);
 lastError = '';
 if (result.changed) await rerender();
@@ -392,17 +454,12 @@ const stale = [...rowsOf(entry, data[key])].filter(([id, value]) => { const know
 if (stale.length) throw new Error(`${entry.label}: ${stale.length} row${stale.length === 1 ? '' : 's'} differ from the store, run the check and let it settle first`);
 }
 const next = new Set(flipped);
-if (on) next.add(key); else next.delete(key);
-const metaKey = `meta${SEP}flipped`;
-const known = state.rows[metaKey];
-const res = await request('POST', '', { writes: [{ coll: 'meta', id: 'flipped', rev: known ? known[0] : 0, data: await sealRow({ keys: [...next] }) }] });
-const r = res.results[0];
-if (!r.ok) {
-if (r.conflict) await remember(state, 'meta', 'flipped', r.conflict.rev, r.conflict.deleted, r.conflict.data);
+const held = new Set(state.held || []);
+if (on) { next.add(key); held.delete(key); } else { next.delete(key); held.add(key); }
+if (!(await writeFlipRow(state, next, held))) {
 await kvSet(STATE_KEY, state);
 throw new Error('another device changed this setting at the same moment, try again');
 }
-state.rows[metaKey] = [r.rev, hashValue({ keys: [...next] }), false];
 if (on) seedBase(state, key); else dropBase(state, key);
 setFlippedLocal(next);
 await kvSet(STATE_KEY, state);
@@ -452,9 +509,12 @@ const rows = r.collections.map((c) => {
 const bad = c.differ.length + c.missing.length + c.extra.length;
 const tab = `<span class="inline-goto-link" data-goto-tab="${c.entry.tab}">${esc(c.entry.label)}</span>`;
 const isOn = r.flipped.includes(c.entry.key);
+const isHeld = (r.held || []).includes(c.entry.key);
+const auto = (r.autoSwitched || []).filter((a) => a.key === c.entry.key).pop();
+const waiting = !isOn && !isHeld && !bad && c.local ? ' <span class="settings-note" style="margin:0;">switches over by itself once it has matched for half an hour</span>' : '';
 const flipBtn = isOn
-? ` <span class="settings-note" style="margin:0;">read from the store</span> <button class="sync-btn sm inline" type="button" data-flip-off="${c.entry.key}">Switch back</button>`
-: (!bad && c.local ? ` <button class="sync-btn sm inline" type="button" data-flip-on="${c.entry.key}">Read from the store</button>` : '');
+? ` <span class="settings-note" style="margin:0;">read from the store${auto ? `, switched over automatically ${esc(auto.at.slice(0, 10))}` : ''}</span> <button class="sync-btn sm inline" type="button" data-flip-off="${c.entry.key}">Switch back</button>`
+: (!bad && c.local ? `${waiting}${isHeld ? ' <span class="settings-note" style="margin:0;">kept on the whole document (switched back by hand)</span>' : ''} <button class="sync-btn sm inline" type="button" data-flip-on="${c.entry.key}">Read from the store</button>` : '');
 if (!bad) return `<li>${tab}: ${c.local ? (c.entry.kind === 'singleton' ? 'matches (kept as one row for the whole list)' : `all ${c.local} match`) : 'nothing to store yet'}${flipBtn}</li>`;
 const parts = [];
 if (c.missing.length) parts.push(`not in the store yet: ${listHtml(c.missing)}`);
@@ -523,7 +583,7 @@ const [coll, id] = key.split(SEP);
 const bucket = byColl.get(coll);
 if (bucket && !state.rows[key][2] && !local.has(key)) bucket.extra.push(id);
 });
-return { active: true, user: serverInfo && serverInfo.user, collections: [...byColl.values()], flipped: flippedKeys() };
+return { active: true, user: serverInfo && serverInfo.user, collections: [...byColl.values()], flipped: flippedKeys(), held: state.held || [], autoSwitched: state.autoSwitched || [] };
 }
 
 export { initRecordSync, runOnce as syncRecordsNow, compareWithStore, flippedKeys, setCollectionFlipped, keepBothSides };

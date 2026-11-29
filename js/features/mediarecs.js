@@ -17,7 +17,7 @@
 // and media.js's addMediaItem -- "+ Add as want" on a candidate is a
 // completely ordinary add, so Plex-check/whereToWatch pick it up exactly
 // as they do for anything else added any other way.
-import { safeHref } from '../utils.js';
+import { safeHref, todayStr } from '../utils.js';
 import { data, queueSave, blankMediaRecCandidate, MEDIA_KINDS } from '../state.js';
 import { escapeHtml, stripHtmlForExtraction } from '../utils.js';
 import { searchTitle, watchProviders, subscriptionFor, collapseProviders, shortProviderName } from '../catalogue.js';
@@ -559,6 +559,7 @@ ${c.creator ? `<span class="settings-note" style="margin:0;">${escapeHtml(c.crea
 <span class="media-row-actions">
 <button class="mini-task-btn" type="button" data-rec-add="${c.id}">+ Add as want</button>
 ${canWatchlist ? `<button class="mini-task-btn" type="button" data-rec-watchlist="${c.id}" title="Add straight to your Plex Watchlist">&#128065; Watchlist</button>` : ''}
+<button class="mini-task-btn" type="button" data-rec-seen="${c.id}" title="Already ${c.kind === 'album' || c.kind === 'track' || c.kind === 'podcast' ? 'listened to' : 'watched'}: logged in Watch &amp; listen as done, so it isn't suggested again">&#10003; Seen it</button>
 <span class="del-x" data-rec-dismiss="${c.id}" title="Not interested">&times;</span>
 </span>
 </div>
@@ -616,6 +617,9 @@ btn.addEventListener('click', () => { addRecCandidate(btn.dataset.recAdd); });
 host.querySelectorAll('[data-rec-watchlist]').forEach((btn) => {
 btn.addEventListener('click', () => { watchlistRecCandidate(btn.dataset.recWatchlist, btn); });
 });
+host.querySelectorAll('[data-rec-seen]').forEach((btn) => {
+btn.addEventListener('click', () => { addRecCandidate(btn.dataset.recSeen, 'done'); });
+});
 host.querySelectorAll('[data-rec-dismiss]').forEach((x) => {
 x.addEventListener('click', () => {
 const c = data.mediaRecCandidates.find((cc) => cc.id === x.dataset.recDismiss);
@@ -628,15 +632,17 @@ renderMediaRecs();
 });
 }
 
-async function addRecCandidate(id) {
+// status 'wanted' (+ Add as want) or 'done' (Seen it: already watched/listened, logged as done today).
+async function addRecCandidate(id, status = 'wanted') {
 const c = data.mediaRecCandidates.find((cc) => cc.id === id);
 if (!c) return;
 const { addMediaItem } = await import('./media.js');
-addMediaItem({
+const item = addMediaItem({
 kind: c.kind, title: c.title, creator: c.creator, year: c.year, notes: c.reason,
-link: c.link, imageUrl: c.imageUrl, externalIds: c.externalIds, status: 'wanted',
+link: c.link, imageUrl: c.imageUrl, externalIds: c.externalIds, status,
 source: { kind: 'recommendation', label: c.sourceLabel, url: c.sourceUrl },
 });
+if (item && status === 'done' && !item.doneAt) item.doneAt = todayStr();
 c.status = 'added';
 queueSave();
 renderMediaRecs();

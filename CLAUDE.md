@@ -373,6 +373,10 @@ change; `NOT_YET` is never for a new key, and `WHOLE_DOC` only when one of
 those reasons is genuinely true. A key on no list is logged as an error at
 load (`warnUnregistered` in `js/sync/recordsync.js`) and shown in red under
 Settings → Record store, so check the console after adding one.
+A new collection starts in shadow and switches over to the store by itself
+once it has matched on 3 runs over 30 minutes (`autoSwitch` in
+`recordsync.js`); one switched back by hand stays on the whole document.
+A `records` collection needs every item to have an `id` at load.
 
 ## Data model doc — keep it current
 

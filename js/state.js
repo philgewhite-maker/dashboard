@@ -1,5 +1,6 @@
 import { kvGet, kvSet, kvSetMany, photoDelete } from './db.js';
 import { mergeDocuments } from './sync/merge.js';
+import { hashValue } from './sync/collections.js';
 import { uid, todayStr, daysAgoStr, last7Dates, daysSince, daysUntil } from './utils.js';
 import { matchBrandLogo, matchBrandEntry, splitProvider } from './brandLogos.js';
 import { DEFAULT_LETTING_CHANNELS, normaliseChannels, migrateStayChannel, migrateLeoJerry } from './channels.js';
@@ -3069,6 +3070,14 @@ if (!data.ebayResaleEstimates || typeof data.ebayResaleEstimates !== "object" ||
 if (!Array.isArray(data.inventory)) data.inventory = [];
 if (!Array.isArray(data.habits)) data.habits = [];
 if (!Array.isArray(data.goals)) data.goals = [];
+// v962: these move to the record store one row per item, so each needs an id. An old item without one gets an
+// id derived from its content (not a random uid()), so two devices loading the same item give it the same id.
+const legacyId = (prefix, item) => `${prefix}-${hashValue({ ...item, id: undefined })}`;
+['habits', 'goals', 'businessIdeas', 'enhancementIdeas'].forEach((k) => {
+if (!Array.isArray(data[k])) data[k] = [];
+data[k] = data[k].filter((x) => x && typeof x === 'object');
+data[k].forEach((x) => { if (!(typeof x.id === 'string' && x.id) && typeof x.id !== 'number') x.id = legacyId(k, x); });
+});
 if (!Array.isArray(data.jobs)) data.jobs = [];
 data.jobs = data.jobs.map((j) => ({ ...blankJob(), ...j, id: j.id || uid() }));
 if (!Array.isArray(data.connections)) data.connections = [];
@@ -4274,8 +4283,9 @@ return { field, label };
 });
 }
 if (!Array.isArray(data.recipes)) data.recipes = [];
+data.recipes = data.recipes.filter((r) => r && typeof r === 'object');
 data.recipes.forEach((r) => {
-if (typeof r.id !== 'string' || !r.id) r.id = uid();
+if (typeof r.id !== 'string' || !r.id) r.id = `recipes-${hashValue({ ...r, id: undefined })}`;
 if (typeof r.name !== 'string') r.name = '';
 if (!r.source || typeof r.source !== 'object') r.source = { kind: 'manual', url: '' };
 if (typeof r.photoId !== 'string' && r.photoId !== null) r.photoId = null;

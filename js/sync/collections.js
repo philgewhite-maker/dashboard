@@ -110,6 +110,14 @@ const COLLECTIONS = [
 { key: 'myEmail', kind: 'singleton', tab: 'settings', label: 'Your email' },
 { key: 'myAddress', kind: 'singleton', tab: 'settings', label: 'Your address' },
 { key: 'myCity', kind: 'singleton', tab: 'settings', label: 'Your city' },
+// v962, batch 2: every item is given an id when the data loads (js/state.js legacyId: derived from the item's
+// content, so two devices give an old id-less item the same id).
+{ key: 'habits', kind: 'records', tab: 'overview', label: 'Habits' },
+{ key: 'goals', kind: 'records', tab: 'overview', label: 'Goals' },
+{ key: 'recipes', kind: 'records', tab: 'menu', label: 'Recipes' },
+{ key: 'providers', kind: 'records', tab: 'settings', label: 'Providers' },
+{ key: 'businessIdeas', kind: 'records', tab: 'business', label: 'Business ideas' },
+{ key: 'enhancementIdeas', kind: 'records', tab: 'settings', label: 'Enhancement ideas' },
 // People. Until switched over, connections also keep their older sync
 // (js/sync/connectionsync.js -> sync-connections.php); switching them over
 // here retires that path.
@@ -128,10 +136,7 @@ CONNECTIONS_ENTRY,
 //                          into the document itself.
 // unregisteredKeys() lists any key in none of them; the app logs it as an error at load and Settings -> Record
 // store shows it in red, so a new data type can't quietly stay outside the record store.
-const NOT_YET = {
-// Batch 2: created with ids, but older items aren't guaranteed one at load yet; that comes first.
-habits: 'Habits', goals: 'Goals', recipes: 'Recipes', providers: 'Providers', businessIdeas: 'Business ideas', enhancementIdeas: 'Enhancement ideas',
-};
+const NOT_YET = {};
 const WHOLE_DOC = {
 schemaVersion: 'document format version',
 agentInbox: 'written into the document by server/agent-write.php',
