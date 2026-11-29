@@ -37,6 +37,8 @@ const COLLECTIONS = [
 // Finances
 { key: 'financeAccounts', kind: 'records', tab: 'finances', label: 'Accounts' },
 { key: 'subscriptions', kind: 'records', tab: 'finances', label: 'Subscriptions' },
+{ key: 'subscriptionLeads', kind: 'records', tab: 'finances', label: 'Subscriptions found in mail' },
+{ key: 'subscriptionScanRules', kind: 'records', tab: 'finances', label: 'Subscription scan exclusions' },
 { key: 'lettingLedger', kind: 'records', tab: 'finances', label: 'Letting ledger' },
 { key: 'loans', kind: 'records', tab: 'finances', label: 'Loans' },
 { key: 'vouchers', kind: 'records', tab: 'finances', label: 'Vouchers' },

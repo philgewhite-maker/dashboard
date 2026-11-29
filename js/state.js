@@ -87,6 +87,11 @@ claudeSubscriptionUsage: null,
 vouchers: [],
 businessIdeas: [],
 subscriptions: [],
+// v975: subscription sign-ups/cancellations found in Gmail, one review item per sender domain
+// (js/features/subscriptionscan.js). {id, domain, senderName, messages:[{id,subject,date,link,hint}], status, ai, ...}
+subscriptionLeads: [],
+// v975: senders/subjects the subscription scan leaves out before anything is grouped or read. {id, kind, value}
+subscriptionScanRules: [],
 enhancementIdeas: [],
 financeAccounts: [], // bank/card accounts -- see js/features/financeaccounts.js, blankFinanceAccount() below
 switchOffers: [], // [{id, bank, offer, eligible, reasoning, suggestedFromAccountId, dismissed, taskId, newAccountId}] -- last bank-switch-offers scan, see js/features/switchoffers.js
@@ -609,6 +614,18 @@ return { id: uid(), label: '', preferredActionIds: [], createdAt: new Date().toI
 // set. `outcome` is a CAPTURE_OUTCOMES key (js/features/
 // captureOutcomes.js) -- running a rule means calling into that same
 // registry, same as an email subject marker already does.
+// v975: one review item per sender domain from the subscription mail scan (subscriptionscan.js).
+// status: 'pending' (to review) | 'added' (became or updated a subscription) | 'dismissed' (not a subscription,
+// this time; a later sign-up or cancellation from the same sender brings it back). messages newest first, capped.
+// ai: null until read: {isSubscription, provider, plan, amount, frequency, nextRenewal, state, endsOn, note, readAt}.
+function blankSubscriptionLead(fields = {}) {
+return { id: uid(), domain: '', senderName: '', messages: [], status: 'pending', ai: null, subscriptionId: '', firstAt: '', lastAt: '', reviewedAt: '', ...fields };
+}
+// v975: kind 'domain' (sender's domain ends with value), 'from' (sender contains), 'subject' (subject contains).
+function blankSubscriptionScanRule(fields = {}) {
+return { id: uid(), kind: 'domain', value: '', createdAt: new Date().toISOString(), ...fields };
+}
+
 function blankMailRule(fields = {}) {
 return { id: uid(), label: '', from: '', subject: '', outcome: 'task', createdAt: new Date().toISOString(), ...fields };
 }
@@ -2745,7 +2762,7 @@ const DEFAULT_FLAG_RULES = [
 ];
 
 function blankData() {
-return { settingsVault: { entries: {} }, habits: [], goals: [], jobs: [], connections: [], calendars: [], calendarStatus: {}, vouchers: [], providers: [], businessIdeas: [], subscriptions: [], enhancementIdeas: [], financeAccounts: [], switchOffers: [], mailSearches: [], mailTopics: [], mailRules: [], mailDismissed: [], tasks: [], taskContexts: [...DEFAULT_TASK_CONTEXTS],
+return { settingsVault: { entries: {} }, habits: [], goals: [], jobs: [], connections: [], calendars: [], calendarStatus: {}, vouchers: [], providers: [], businessIdeas: [], subscriptions: [], subscriptionLeads: [], subscriptionScanRules: [], enhancementIdeas: [], financeAccounts: [], switchOffers: [], mailSearches: [], mailTopics: [], mailRules: [], mailDismissed: [], tasks: [], taskContexts: [...DEFAULT_TASK_CONTEXTS],
 ratingCategories: DEFAULT_RATING_CATEGORIES.map((c) => ({ ...c })),
 recipes: [], recipeRatingCategories: DEFAULT_RECIPE_RATING_CATEGORIES.map((c) => ({ ...c })), ingredientReference: [], ingredientAliases: {},
 claudeAnswers: {},
@@ -3881,6 +3898,10 @@ const mailTopicIds = new Set(data.mailTopics.map((t) => t.id));
 data.mailSearches.forEach((s) => { if (s.topicId && !mailTopicIds.has(s.topicId)) s.topicId = ''; });
 if (!Array.isArray(data.mailRules)) data.mailRules = [];
 data.mailRules = data.mailRules.map((r) => ({ ...blankMailRule(), ...r, id: r.id || uid() }));
+if (!Array.isArray(data.subscriptionLeads)) data.subscriptionLeads = [];
+data.subscriptionLeads = data.subscriptionLeads.map((l) => ({ ...blankSubscriptionLead(), ...l, id: l.id || uid() }));
+if (!Array.isArray(data.subscriptionScanRules)) data.subscriptionScanRules = [];
+data.subscriptionScanRules = data.subscriptionScanRules.map((r) => ({ ...blankSubscriptionScanRule(), ...r, id: r.id || uid() }));
 if (!Array.isArray(data.mailDismissed)) data.mailDismissed = [];
 // The service worker's background refresh writes the document without
 // going through this file at all (js/bgsync.js), so a document that came
@@ -5022,7 +5043,7 @@ data, docSignatures, joinSignatures, sampleData, loadData, migrate, persist, que
 setExternalUpdateHandler, setLocalChangeHandler, onDataChange, baselineDataSignatures, getLocalSettings, setLocalSetting, setLocalSettingHandler, computeStreak, reachOutThreshold,
 isDormantStage, currentAge, displayAge, photoCoverage, photoLinkLabels, averageRating, completeness,
 exportBackup, importBackup, replaceData, DATA_KEY, SYNC_DIRTY_KEY, TAG_FIELDS, SENSITIVE_BLOCKS, whatSheHas, unheldInventory, whoFits, inventorySets, incompleteCoreSets, whoFitsSet, interestNote, SIZE_GROUPS, sizeGroupFor, SET_CORE_GROUPS, DEFAULT_PREFS, blankInventoryItem, blankApOrder, blankLoan, blankSetCompletionFind, blankBookItem,
-MAIL_SEARCH_KINDS, mailSearchLabel, blankMailSearch, blankMailTopic, blankMailRule, blankMailDismissal,
+MAIL_SEARCH_KINDS, mailSearchLabel, blankMailSearch, blankMailTopic, blankMailRule, blankMailDismissal, blankSubscriptionLead, blankSubscriptionScanRule,
 TASK_BUCKETS, DEFAULT_TASK_CONTEXTS, SHOPPING_CONTEXTS, blankTask, blankCaptureBatch, blankPendingImport, blankConnection, blankTelegramThread, blankReadingItem, blankCaptureDraft, blankJob, blankMediaItem, MEDIA_KINDS, MEDIA_STATUSES, blankMediaRecSource, blankMediaRecCandidate,
 blankPriceLedgerEntry, blankHotelPrice, blankTrip, blankTripLeg, LEG_KINDS, LEG_FIELD_DEFS, LEG_SOFT_FIELDS, LEG_FIELD_LABELS, LEG_STATUSES, LEG_STATUS_LABELS, LEG_DATE_FIELDS, STAY_TYPE_SUGGESTIONS,
 blankLeaveYear, blankCatSittingVisit, blankClaudeApiSpend, blankClaudeSubscriptionUsage, blankAgentInboxEntry,

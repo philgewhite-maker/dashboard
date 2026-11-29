@@ -43,7 +43,7 @@ function rollRenewals() {
 const today = todayStr();
 let changed = false;
 data.subscriptions.forEach((s) => {
-if (!s.nextRenewal || s.nextRenewal >= today || !['Monthly', 'Yearly', 'Weekly'].includes(s.frequency)) return;
+if (s.endsOn || !s.nextRenewal || s.nextRenewal >= today || !['Monthly', 'Yearly', 'Weekly'].includes(s.frequency)) return;
 let k = 1;
 let next = addPeriod(s.nextRenewal, s.frequency, k);
 while (next < today && k < 2000) next = addPeriod(s.nextRenewal, s.frequency, ++k);
@@ -58,7 +58,11 @@ const fmtGbp = (n) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2,
 // What one subscription costs over a year, or null when that can't be
 // worked out: no amount typed, a frequency of "Other" (no known period), or
 // one that comes free with an account.
+// v975: a subscription marked as ending (from a cancellation email, subscriptionscan.js) stops counting once that
+// date has passed.
+const hasEnded = (s) => !!s.endsOn && s.endsOn < todayStr();
 function annualOf(s) {
+if (hasEnded(s)) return null;
 if (s.includedWithAccount || s.amount == null || !(s.amount >= 0)) return null;
 const perYear = { Monthly: 12, Yearly: 1, Weekly: 52 }[s.frequency];
 return perYear ? s.amount * perYear : null;
@@ -78,6 +82,7 @@ function renderSubscriptions() {
 rollRenewals();
 refreshProviderDatalists();
 renderSubscriptionTotal();
+import('./subscriptionscan.js').then((m) => m.renderSubscriptionLeads()).catch(() => {});
 const list = document.getElementById('subscriptions-list');
 document.getElementById('subscriptions-count').textContent = data.subscriptions.length + (data.subscriptions.length === 1 ? ' subscription' : ' subscriptions');
 if (data.subscriptions.length === 0) {
@@ -92,7 +97,9 @@ return da - db;
 
 list.innerHTML = sorted.map((s) => {
 let badgeHtml = '';
-if (s.nextRenewal) {
+if (s.endsOn) {
+badgeHtml = `<span class="expiry-badge expired" title="Cancelled (from a cancellation email). The × next to it undoes that.">${hasEnded(s) ? 'Ended' : 'Ends'} ${escapeHtml(s.endsOn)}</span><span class="del-x" data-sub-unend="${s.id}" title="Not ending after all">&times;</span>`;
+} else if (s.nextRenewal) {
 const dn = daysUntil(s.nextRenewal);
 if (dn < 0) {
 badgeHtml = `<span class="expiry-badge expired">Update due</span>`;
@@ -131,6 +138,10 @@ ${badgeHtml}
 }).join('');
 
 bindLogoFallbacks(list);
+list.querySelectorAll('[data-sub-unend]').forEach((x) => x.addEventListener('click', () => {
+const s = data.subscriptions.find((y) => y.id === x.dataset.subUnend);
+if (s) { s.endsOn = ''; renderSubscriptions(); queueSave(); }
+}));
 list.querySelectorAll('[data-field][data-sub-id]').forEach((el) => {
 el.addEventListener('change', () => {
 const s = data.subscriptions.find((x) => x.id === el.dataset.subId);

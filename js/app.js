@@ -328,6 +328,7 @@ initCalendarSync();
 initCalendarListLoader();
 initVoucherForm();
 initSubscriptionForm();
+import('./features/subscriptionscan.js').then((m) => m.initSubscriptionScan()).catch((err) => console.error('Subscription scan failed to load:', err));
 initFinanceAccountForm();
 initSwitchOffers();
 initHeating();

@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v974</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v975</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -702,6 +702,12 @@
 <span class="count-badge" id="subscriptions-count"></span>
 </div>
 <div id="subscriptions-total"></div>
+<details class="settings-item" id="sub-scan-block" style="margin:0 0 10px;">
+<summary>Found in your mail <span class="count-badge" id="sub-scan-count"></span></summary>
+<div class="settings-note" style="margin:6px 0;">Sign-ups, renewals, trials, cancellations and Direct Debits from Gmail, one item per sender. Scans once a day by itself while you're signed in to Google; nothing is read by AI until you press <strong>Read with AI</strong> on an item, and nothing is added until you choose to.</div>
+<div class="sync-row" style="align-items:center;"><button class="sync-btn sm inline" type="button" id="sub-scan-btn">Scan mail</button><span class="sync-status" id="sub-scan-status"></span></div>
+<div id="sub-scan-list"></div>
+</details>
 <div id="subscriptions-list"></div>
 <div class="add-form" id="subscription-form">
 <input type="text" autocomplete="off" id="subscription-provider-input" list="taglist-provider" placeholder="Provider (pick or type new), e.g. Netflix">

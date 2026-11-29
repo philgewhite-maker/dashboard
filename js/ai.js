@@ -2342,6 +2342,34 @@ membershipNumber: String((raw && raw.membershipNumber) || '').trim(),
 };
 }
 
+// v975: the subscription mail scan (js/features/subscriptionscan.js). One call per sender, reading its few most
+// telling emails together (newest sign-up/cancellation/renewal first), so "welcome" plus a later "cancelled" give one
+// answer: is this a paid subscription, and what is its state now. Only runs when a review item is opened for reading.
+async function extractSubscriptionFromEmails(domain, emails) {
+const blocks = (emails || []).map((e, i) => `--- Email ${i + 1} (${e.date || 'undated'}) ---
+From: ${e.from || ''}
+Subject: ${e.subject || ''}
+${String(e.bodyText || '').slice(0, 5000)}`).join(String.fromCharCode(10, 10));
+const prompt = `Today is ${todayStr()}. These emails are all from one sender (${domain}). Decide whether they show a PAID recurring subscription or membership the reader has (or had), and its state now. A newsletter or mailing list, a one-off purchase, a free account, marketing for a plan the reader doesn't have, or a bill for a utility/insurance/loan is NOT a subscription.
+
+${blocks}
+
+Reply with ONLY a JSON object, no other text, no markdown fences:
+{"isSubscription":true|false,"provider":"","plan":"","amount":null,"currency":"GBP","frequency":"Monthly|Yearly|Weekly|Other","nextRenewal":"","state":"active|trial|cancelled|ended","endsOn":"","trialEnds":"","note":""}
+- provider: the company's everyday name ("Proton", not "Proton AG"). plan: the plan name if stated.
+- amount: one payment in the stated currency, as a number, or null if not stated. currency: ISO code.
+- nextRenewal: the next charge date (yyyy-mm-dd) if stated or clearly implied by a renewal date and frequency; else "".
+- state: from the NEWEST email that says anything about it. endsOn: when access stops after a cancellation, else "". trialEnds: end of a free trial, else "".
+- note: one short sentence a person would want (e.g. "Price rises to £5.99 from March"), or "".`;
+const { data: raw, runId } = await callTextJson(prompt, MAIL_EXTRACT_MAX_TOKENS, MAIL_EXTRACT_MODEL, 'Subscription email', 'low');
+const str = (k) => String((raw && raw[k]) || '').trim();
+const amount = raw && raw.amount != null && Number.isFinite(Number(raw.amount)) ? Number(raw.amount) : null;
+const freq = ['Monthly', 'Yearly', 'Weekly', 'Other'].includes(str('frequency')) ? str('frequency') : 'Other';
+const state = ['active', 'trial', 'cancelled', 'ended'].includes(str('state')) ? str('state') : 'active';
+const date = (k) => (/^\d{4}-\d{2}-\d{2}$/.test(str(k)) ? str(k) : '');
+return { isSubscription: !!(raw && raw.isSubscription), provider: str('provider'), plan: str('plan'), amount, currency: str('currency') || 'GBP', frequency: freq, nextRenewal: date('nextRenewal'), state, endsOn: date('endsOn'), trialEnds: date('trialEnds'), note: str('note'), runId };
+}
+
 async function extractTaskFromEmail(subject, from, bodyText, guidance = '') {
 const prompt = `Today is ${todayStr()}. This is an email that might need following up on as a task. Subject: "${subject || ''}". From: "${from || ''}".
 
@@ -2645,7 +2673,7 @@ callTextJson, DEFAULT_MODEL, useModel, modelsInUse, summarizeUsage, summarizeSyn
 extractRecipeFromImage, extractRecipeFromPdf, extractRecipeFromHtml, searchShoppingItem, searchAgentProvocateurElsewhere, searchEbayResaleEstimate, cleanEstimateText, searchDepartmentStoresForMissingSetPiece, generateAirbnbRateReview, analyseOngoingAccountValue, identifyProduct, translateText, romanizeName, parseCaptureIntent,
 resolveUrlTitle, resolveJobPostingUrl, resolveBookDetails, resolveSeriesBooks,
 identifyCountry, extractWellnessScreenshot,
-extractTripScreenshot, extractMediaScreenshot, extractTripLegFromEmail, extractTaskFromEmail, extractDateEventFromEmail, extractMediaRecommendations, rankMediaCandidates, findLatestArticleUrl, extractSchoolCalendar, extractLoyaltyBalanceWithAI,
+extractTripScreenshot, extractMediaScreenshot, extractTripLegFromEmail, extractTaskFromEmail, extractSubscriptionFromEmails, extractDateEventFromEmail, extractMediaRecommendations, rankMediaCandidates, findLatestArticleUrl, extractSchoolCalendar, extractLoyaltyBalanceWithAI,
 parseIngredients, assessIngredient, ALLERGEN_LIST, DIETARY_FLAGS, FODMAP_COMPONENTS, FODMAP_LEVELS,
 FODMAP_THRESHOLDS_G, OLIGO_CATEGORIES, fodmapLevelFromGrams, regenerateRecipeVariant, assessUnitWeight, assessUnitRatio,
 GLYCEMIC_LOAD_THRESHOLDS, glycemicLevelFromLoad,

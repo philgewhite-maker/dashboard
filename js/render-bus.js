@@ -86,7 +86,7 @@ const RULES = [
 { id: 'mail-history', keys: ['mailLedger', 'trips'], panels: ['#mail-history-block'], render: renderMailHistory },
 { id: 'loans', keys: ['lettingLedger', 'loans', 'airbnbListings'], panels: ['#loans-panel'], render: renderLoans },
 { id: 'finance-accounts', keys: ['financeAccounts', 'subscriptions'], panels: ['#accounts-panel'], render: renderFinanceAccounts },
-{ id: 'subscriptions', keys: ['subscriptions', 'financeAccounts'], panels: ['#subscriptions-panel'], render: renderSubscriptions },
+{ id: 'subscriptions', keys: ['subscriptions', 'financeAccounts', 'subscriptionLeads', 'subscriptionScanRules'], panels: ['#subscriptions-panel'], render: renderSubscriptions },
 { id: 'switch-offers', keys: ['financeAccounts', 'switchOffers'], panels: ['#switch-offers-panel'], render: renderSwitchOffers },
 { id: 'travel', keys: ['trips', 'tasks'], panels: ['#travel-panel'], render: renderTravel },
 { id: 'leave', keys: ['trips', 'leaveYears'], panels: ['#leave-panel'], render: renderLeave },
