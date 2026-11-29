@@ -152,6 +152,30 @@ if ($action === 'heartbeat') {
     exit;
 }
 
+// Snapshots: data the agent pushes on its own schedule so the dashboard can read it at once,
+// without queueing a command and waiting for the agent's next poll. Today: the climate history
+// for each chart range (climate-2d, climate-7d, climate-30d, climate-90d), every 10 minutes.
+//   POST ?action=snapshot&name=<name>  {data}   (agent)  -> {ok:true}
+//   GET  ?action=snapshot&name=<name>           -> {at, data} or {at:null}
+if ($action === 'snapshot') {
+    $name = (string) ($_GET['name'] ?? '');
+    if (!preg_match('/^climate-(2d|7d|30d|90d)$/', $name)) fail(400, 'Unknown snapshot');
+    $file = $STATE_DIR . '/snap-' . $name . '.json';
+    if ($method === 'POST') {
+        $raw = file_get_contents('php://input');
+        if ($raw === false || strlen($raw) > 4 * 1024 * 1024) fail(413, 'Snapshot too large');
+        $in = json_decode($raw, true);
+        if (!is_array($in) || !array_key_exists('data', $in)) fail(400, 'Expected {data}');
+        $tmp = $file . '.tmp';
+        file_put_contents($tmp, json_encode(['at' => gmdate('c'), 'data' => $in['data']]));
+        rename($tmp, $file);
+        echo json_encode(['ok' => true]);
+        exit;
+    }
+    echo is_file($file) ? (string) file_get_contents($file) : json_encode(['at' => null]);
+    exit;
+}
+
 if ($action === 'enqueue' && $method === 'POST') {
     $in = body();
     $verb = (string) ($in['verb'] ?? '');
