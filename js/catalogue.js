@@ -624,12 +624,14 @@ return String(t || '').toLowerCase().replace(/&/g, 'and').replace(/^the\s+/, '')
 // v964: the one TMDb entry a bare title (and year, if known) confidently means, or null. Confident = the same
 // title once normalised, and within a year of the year given; with several such, the year decides, else the
 // most voted-on. Never a near-miss: a wrong poster is worse than none.
-async function confidentMatch(kind, title, year) {
+// `out` (optional) receives {results}: what TMDb returned, so a caller can say why nothing was confident.
+async function confidentMatch(kind, title, year, out) {
 const { getLocalSettings } = await import('./state.js');
 // Thrown rather than an empty answer: a device without the key must not mark the title as looked up.
 if (!(await getLocalSettings()).tmdbApiKey) throw new MissingTmdbKeyError();
 const { title: base, season } = splitSeason(title);
 const results = await searchTmdb(base, kind);
+if (out) out.results = results;
 const want = titleKey(base);
 // A season's year is when that season airs, not when the series began, so it can't rule a series out.
 const y = season ? NaN : parseInt(year, 10);

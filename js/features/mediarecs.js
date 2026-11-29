@@ -248,18 +248,37 @@ if (/^\d+$/.test(suffix)) return `Season ${suffix}`;
 return '';
 }
 
+// v965: why a lookup found nothing, in words, for the row and the run summary.
+async function lookupDeviceLabel() {
+const { getLocalSettings } = await import('../state.js');
+const s = await getLocalSettings();
+return s.deviceLabel || (/Android|iPhone|iPad/i.test(navigator.userAgent) ? 'a phone' : 'a computer');
+}
+async function hasTmdbKey() {
+const { getLocalSettings } = await import('../state.js');
+return !!(await getLocalSettings()).tmdbApiKey;
+}
+
 async function resolveCandidate(raw, prefs) {
 const kind = raw.kind;
 let matched = null;
+let lookupNote = '';
+let searched = [];
 try {
+if (!['film', 'tv', 'other', 'book', 'album', 'track', 'artist'].includes(kind)) lookupNote = `no catalogue for kind "${kind}"`;
+else if ((kind === 'film' || kind === 'tv' || kind === 'other') && !(await hasTmdbKey())) lookupNote = 'no TMDb key on this device';
 let candidates = await searchTitle(kind, raw.title);
 // v964: "Percy Jackson and the Olympians Season 3" finds nothing on TMDb as typed; the series does.
 const bare = splitSeason(raw.title).title;
 if (!candidates.length && bare !== raw.title) candidates = await searchTitle(kind, bare);
+searched = candidates;
 matched = candidates.find((c) => titleKey(c.title) === titleKey(bare)) || candidates[0] || null;
+if (!matched && !lookupNote) lookupNote = `TMDb found nothing for "${bare}" as ${kind}`;
 } catch (err) {
 console.error(`Catalogue lookup failed for "${raw.title}":`, err);
+lookupNote = `lookup failed: ${err.message || err}`;
 }
+void searched;
 const genres = (matched && matched.genres) || [];
 const rating = (matched && matched.rating) || 0;
 // A floor meant for film/TV ratings must never silently exclude a book
@@ -315,6 +334,7 @@ link: (matched && matched.link) || '',
 sourceLabel: raw.sourceLabel,
 sourceUrl: raw.sourceUrl,
 });
+if (!matched) { cand.lookupNote = lookupNote || 'no match'; cand.lookupDevice = await lookupDeviceLabel(); }
 cand.score = scoreCandidate(cand, prefs);
 return { cand, reason: '' };
 }
@@ -386,6 +406,10 @@ for (const it of deduped) {
 const { cand } = await resolveCandidate(it, prefs);
 if (cand) resolved.push(cand); else droppedByRating++;
 }
+// v965: how many found no catalogue match, and why, so a run that matched nothing says so.
+const unmatched = resolved.filter((c) => c.lookupNote);
+const whyCounts = {};
+unmatched.forEach((c) => { const k = c.lookupNote.replace(/ for ".*"/, '').replace(/^TMDb found nothing as /, 'TMDb found nothing'); whyCounts[k] = (whyCounts[k] || 0) + 1; });
 resolved.sort((a, b) => b.score - a.score);
 
 if (prefs.aiTopUp && resolved.length) {
@@ -414,6 +438,7 @@ if (emptySources.length) parts.push(`${emptySources.length} returned nothing rea
 parts.push(`${deduped.length} new after removing duplicates/already-known`);
 if (droppedByRating) parts.push(`${droppedByRating} below your ${prefs.minRating}/10 floor`);
 parts.push(`${resolved.length} ready to review`);
+if (unmatched.length) parts.push(`${unmatched.length} with no catalogue match (${Object.entries(whyCounts).map(([k, n]) => `${n}: ${k}`).join('; ')})`);
 if (sourceFailures.length) parts.push(`FAILED: ${sourceFailures.join('; ')}`);
 if (sourceNotes.length) parts.push(sourceNotes.join('; '));
 setStatus(`${parts.join(' — ')}.`);
@@ -475,13 +500,30 @@ const CANDIDATE_RETRY_DAYS = 7;
 async function fillCandidate(c) {
 const { confidentMatch } = await import('../catalogue.js');
 let match;
-try { match = await confidentMatch(c.kind, c.title, c.year); } catch (err) {
-if (err && err.name === 'MissingTmdbKeyError') return; // leave it for a device that has the key
+const out = {};
+try { match = await confidentMatch(c.kind, c.title, c.year, out); } catch (err) {
+if (err && err.name === 'MissingTmdbKeyError') {
+// Left for a device that has the key (not marked tried), but said on the row.
+const dev = await lookupDeviceLabel();
+if (c.lookupNote !== 'no TMDb key on this device' || c.lookupDevice !== dev) { c.lookupNote = 'no TMDb key on this device'; c.lookupDevice = dev; queueSave(); renderMediaRecs(); }
+return;
+}
 console.warn(`Catalogue lookup failed for "${c.title}":`, err);
+c.lookupNote = `lookup failed: ${err.message || err}`;
+c.lookupDevice = await lookupDeviceLabel();
+queueSave();
+renderMediaRecs();
 return;
 }
 c.catalogueTriedAt = new Date().toISOString();
+if (!match) {
+const seen = (out.results || []).slice(0, 3).map((r) => `${r.title}${r.year ? ` (${r.year})` : ''}`);
+c.lookupNote = seen.length ? `no exact match on TMDb (closest: ${seen.join(', ')})` : `TMDb found nothing for "${c.title}" as ${c.kind}`;
+c.lookupDevice = await lookupDeviceLabel();
+}
 if (match) {
+c.lookupNote = '';
+c.lookupDevice = '';
 const season = seasonNote(c.title, match.title);
 c.title = match.title;
 if (season && !c.seasonNote) c.seasonNote = season;
@@ -573,6 +615,7 @@ return chips.join('');
 function candRowHtml(c) {
 const art = c.imageUrl ? `<img class="media-art" src="${escapeHtml(c.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
 const titleHtml = c.link ? `<a href="${escapeHtml(safeHref(c.link))}" target="_blank" rel="noopener">${escapeHtml(c.title)}</a>` : escapeHtml(c.title);
+const lookupHtml = c.lookupNote && !(c.externalIds || {}).tmdb ? `<div class="settings-note" style="margin:0;color:var(--amber,#b45309);">Not matched to TMDb: ${escapeHtml(c.lookupNote)}${c.lookupDevice ? ` (checked on ${escapeHtml(c.lookupDevice)})` : ''}. Tried again in the background.</div>` : '';
 const ratingBadge = c.rating ? `<span class="settings-note" style="margin:0;">&#9733; ${c.rating.toFixed(1)}</span>` : '';
 const genreChips = (c.genres || []).map((g) => `<span class="task-context">${escapeHtml(g)}</span>`).join('');
 const aiBadge = c.aiPick ? `<span class="task-context" style="background:var(--lilac-bg,#efe7ff);color:var(--lilac,#7c4dff);font-weight:600;" title="Flagged by the optional AI top-up pass">&#10024; AI pick</span>` : '';
@@ -612,6 +655,7 @@ ${canWatchlist ? `<button class="mini-task-btn" type="button" data-rec-watchlist
 ${genreChips}${providerChipsHtml(c)}${aiBadge}
 </div>
 ${c.reason ? `<div class="settings-note" style="margin:0;">${escapeHtml(c.reason)}</div>` : ''}
+${lookupHtml}
 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
 <span class="settings-note" style="margin:0;">via ${c.sourceUrl ? `<a href="${escapeHtml(safeHref(c.sourceUrl))}" target="_blank" rel="noopener">${escapeHtml(c.sourceLabel || c.sourceUrl)}</a>` : escapeHtml(c.sourceLabel)}</span>
 </div>

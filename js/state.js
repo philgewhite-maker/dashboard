@@ -977,6 +977,8 @@ onSubscription: [], // the subset of `providers` already matched to a data.subsc
 score: 0, aiPick: false,
 sourceLabel: '', sourceUrl: '',
 catalogueTriedAt: '', // v964: last background TMDb lookup of a candidate saved without a match (mediarecs.js fillCandidate)
+// v965: why the last TMDb lookup found no match, in words, and which device ran it ('' once matched).
+lookupNote: '', lookupDevice: '',
 status: 'pending', // pending | added | dismissed
 foundAt: new Date().toISOString(),
 ...fields,
