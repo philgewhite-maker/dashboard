@@ -5039,5 +5039,5 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .letting-basis{color:var(--muted);font-style:italic;}
 
 /* v971: a recommendation already on the Plex Watchlist (mediarecs.js) */
-#media-recs-list .mail-row.rec-on-watchlist{background:var(--teal-bg);box-shadow:inset 3px 0 0 var(--teal);padding-left:10px;padding-right:8px;border-radius:6px;}
+#media-recs-list .mail-row.rec-on-watchlist,#media-list .mail-row.rec-on-watchlist{background:var(--teal-bg);box-shadow:inset 3px 0 0 var(--teal);padding-left:10px;padding-right:8px;border-radius:6px;}
 .rec-wl-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--teal);color:#fff;font-size:.78rem;font-weight:600;white-space:nowrap;}

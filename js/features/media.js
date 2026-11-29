@@ -261,10 +261,13 @@ const byline = [item.creator, item.year].filter(Boolean).join(' · ');
 const art = item.imageUrl
 ? `<img class="media-art" src="${escapeHtml(item.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
 : (photoId ? `<span class="thumb-img media-art" data-photo-bg="${escapeHtml(photoId)}"></span>` : '');
-return `<div class="mail-row${OPEN_STATUSES.includes(item.status) ? '' : ' done'}" data-media-row="${item.id}">
+// v974: on the Plex Watchlist and still to watch: same highlight as a recommendation on it (style.css .rec-on-watchlist).
+const onWl = !!item.watchlistAddedAt && OPEN_STATUSES.includes(item.status);
+return `<div class="mail-row${OPEN_STATUSES.includes(item.status) ? '' : ' done'}${onWl ? ' rec-on-watchlist' : ''}" data-media-row="${item.id}">
 ${art}
 <span class="task-context">${escapeHtml(KIND_LABEL[item.kind] || item.kind)}</span>
 <span class="mail-subject">${item.link ? `<a href="${escapeHtml(safeHref(affiliateLink(item.link)))}" target="_blank" rel="noopener">${escapeHtml(displayTitle(item))}</a>` : escapeHtml(displayTitle(item))}</span>
+${onWl ? `<span class="rec-wl-badge" title="Added to your Plex Watchlist ${escapeHtml(String(item.watchlistAddedAt).slice(0, 10))}">&#10003; On Plex Watchlist</span>` : ''}
 ${byline ? `<span class="settings-note" style="margin:0;">${escapeHtml(byline)}</span>` : ''}
 ${item.requestedBy ? `<span class="settings-note" style="margin:0;">asked by ${escapeHtml(item.requestedBy)}</span>` : ''}
 ${idChipsHtml(item)}
@@ -280,7 +283,7 @@ ${bookLinkHtml(item)}
 ${monitorHtml(item)}
 ${(item.kind === 'film' || item.kind === 'tv') && item.externalIds && item.externalIds.tmdb
 ? (item.watchlistAddedAt
-? `<button class="mini-task-btn" type="button" disabled title="Added to your Plex Watchlist on ${escapeHtml(String(item.watchlistAddedAt).slice(0, 10))}">&#10003; On Watchlist</button>`
+? ''
 : `<button class="mini-task-btn" type="button" data-media-watchlist="${item.id}" title="Add straight to your Plex Watchlist">&#128065; Watchlist</button>`) : ''}
 <button class="mini-task-btn" type="button" data-media-satisfy="${item.id}" title="How to get hold of it">Get&hellip;</button>
 <button class="mini-task-btn" type="button" data-media-edit="${item.id}" title="Edit the title, year, notes or kind">Edit</button>
@@ -316,6 +319,8 @@ editDraft = { id: editingId, kind: val('kind'), title: val('title'), creator: va
 const open = data.mediaItems.filter((m) => OPEN_STATUSES.includes(m.status));
 const count = document.getElementById('media-count');
 if (count) count.textContent = data.mediaItems.length ? `${open.length} to go of ${data.mediaItems.length}` : '';
+const listCount = document.getElementById('media-list-count');
+if (listCount) listCount.textContent = open.length ? String(open.length) : '';
 
 renderKindFilter();
 let items = data.mediaItems.filter((m) => showFinished || OPEN_STATUSES.includes(m.status));

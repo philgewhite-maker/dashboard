@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v973</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v974</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -350,8 +350,11 @@
 <textarea id="media-recs-input" rows="4" style="width:100%;" placeholder="Paste the article or list text here&hellip;"></textarea>
 <button class="add-btn" id="media-recs-btn" type="button" style="margin-top:6px;">Find recommendations</button>
 </details>
-<div class="overview-chips" id="media-filter" style="margin-bottom:10px;"></div>
+<details class="settings-item" open style="margin:10px 0;" id="media-list-block">
+<summary>Your list <span class="count-badge" id="media-list-count"></span></summary>
+<div class="overview-chips" id="media-filter" style="margin:6px 0 10px;"></div>
 <div id="media-list"></div>
+</details>
 </section>
 
 <section class="panel wide" id="reading-list-panel" data-tab="media">
