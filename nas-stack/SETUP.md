@@ -1,38 +1,87 @@
-# Radarr, Sonarr, Prowlarr and qBittorrent on the QNAP
+# Radarr, Sonarr, Prowlarr and qBittorrent on the QNAP, with Proton VPN
 
-Roughly 30 minutes, most of it waiting for images to pull.
+Roughly 45 minutes, most of it waiting for images to pull.
 
-## Before you start
+qBittorrent and Prowlarr run inside the VPN (the gluetun container);
+Radarr, Sonarr and Plex don't. See the top of `docker-compose.yml` for why.
 
-SSH into the NAS (QTS: Control Panel → Telnet/SSH → enable) and check the
-two paths and the user id:
+## 1. Get the WireGuard key from Proton (on your PC)
+
+1. Sign in at https://account.protonvpn.com → **Downloads** → **WireGuard configuration**.
+2. Name: `qnap`. Platform: **GNU/Linux**. VPN options: tick
+   **NAT-PMP (Port Forwarding)**. Leave the rest as they are.
+3. Pick any **P2P** server (the double-arrow icon) and **Create**.
+4. In the config it shows, find the line `PrivateKey = ...`. You'll type
+   that value into the NAS's `.env` in step 3. Don't save the file
+   anywhere under OneDrive, and don't paste it into chat.
+
+The key isn't tied to the server you picked: gluetun chooses its own P2P
+server from `VPN_COUNTRIES`.
+
+## 2. Check the NAS (on the NAS, over SSH)
+
+QTS: Control Panel → Telnet/SSH → enable, then from your PC `ssh admin@QNAP210-79`.
 
 ```sh
-ls /share/Media/Video      # should list Movies, and whatever TV is called
-id admin                   # note the uid= and gid= numbers
+ls /share/Media/Video
 ```
-
-If `/share/Media` doesn't exist, try `ls /share/CACHEDEV1_DATA/Media` and
-use that path instead throughout.
-
-Then create the folders the stack expects:
+Expected: `Movies` and your TV folder. If `/share/Media` doesn't exist, try
+`ls /share/CACHEDEV1_DATA/Media` and use that path for `MEDIA_ROOT`.
 
 ```sh
-mkdir -p /share/Media/downloads/{complete,incomplete}
+id admin
+```
+Expected: `uid=... gid=...`. Note both numbers for `PUID`/`PGID`.
+
+```sh
+ls -l /dev/net/tun
+```
+Expected: a line starting `crw`. If it says "No such file", run
+`modprobe tun` and check again; gluetun can't start without it.
+
+```sh
+mkdir -p /share/Media/downloads/complete /share/Media/downloads/incomplete
 mkdir -p /share/Container/arr
 ```
 
-## Start it
+## 3. Copy the files and fill in .env
 
-Copy this folder to the NAS (any location), then:
+On your PC: copy `C:\Users\philg\OneDrive\Claude\dashboard\nas-stack\docker-compose.yml`
+and `.env.example` to `/share/Container/arr-stack/` on the NAS (File Station or the
+Container share).
+
+On the NAS, over SSH:
 
 ```sh
+cd /share/Container/arr-stack
 cp .env.example .env
-vi .env                    # set MEDIA_ROOT, PUID, PGID to what you found above
-docker compose up -d
+vi .env
 ```
+Set `MEDIA_ROOT`, `PUID`, `PGID` from step 2 and `WIREGUARD_PRIVATE_KEY`
+from step 1. Then check the key is there without printing it:
 
-Container Station will also show the four containers once they're up.
+```sh
+grep -c '^WIREGUARD_PRIVATE_KEY=.\{40,\}' .env
+```
+Expected: `1`.
+
+## 4. Start it and prove the VPN works (on the NAS, over SSH)
+
+```sh
+docker compose up -d
+docker logs --tail 40 gluetun
+```
+Expected, within a minute: `Wireguard setup is complete`, a public IP
+line naming a Proton server in the Netherlands or Switzerland, and
+`port forwarded is NNNNN`.
+
+Prove the tunnel's address is Proton's, not yours (qBittorrent and
+Prowlarr share gluetun's network, so this is their address too):
+
+```sh
+docker exec gluetun wget -qO- https://ipinfo.io/country
+```
+Expected: `NL` or `CH`, never `GB`.
 
 | App | Address | What it's for |
 |---|---|---|
@@ -41,54 +90,70 @@ Container Station will also show the four containers once they're up.
 | Prowlarr | http://QNAP210-79:9696 | Indexers, shared with both |
 | qBittorrent | http://QNAP210-79:8090 | Downloading |
 
-## Wire them together
+## 5. Wire them together
 
-Do these in order — later steps need the earlier ones.
+Do these in order; later steps need the earlier ones.
 
-**1. qBittorrent.** Log in (user `admin`; the first-run password is in
-`docker logs qbittorrent`). Change it under Options → Web UI. Then
-Options → Downloads:
+**qBittorrent** (http://QNAP210-79:8090). User `admin`; the first-run
+password is in `docker logs qbittorrent`. Then in Options:
 
-- Default save path: `/data/downloads/complete`
-- Keep incomplete in: `/data/downloads/incomplete`
+- Web UI: change the password. Tick **Bypass authentication for clients
+  on localhost** (this is how gluetun sets the forwarded port).
+- Downloads: default save path `/data/downloads/complete`, keep incomplete
+  in `/data/downloads/incomplete`.
+- Advanced → Network interface: `tun0` (a second lock: qBittorrent
+  refuses to use anything but the tunnel).
 
-**2. Radarr.** Settings → Media Management → Add Root Folder →
-`/data/Video/Movies`. Turn ON "Use Hardlinks instead of Copy".
+Check the port: Options → Connection → "Port used for incoming
+connections" should equal the `port forwarded is NNNNN` number from step 4.
+If it doesn't, restart gluetun (`docker restart gluetun`, then
+`docker restart qbittorrent prowlarr`) and check again.
 
+**Radarr** (http://QNAP210-79:7878). Settings → Media Management → Add
+Root Folder → `/data/Video/Movies`; turn ON "Use Hardlinks instead of Copy".
 Settings → Download Clients → **+** → qBittorrent:
 
-- Host `qbittorrent`, Port `8080` — the name works because they share a
-  compose network; don't use the NAS's own address here
-- Your username and password
+- Host **`gluetun`**, Port **`8080`** (qBittorrent lives inside gluetun's network)
+- Your qBittorrent username and password
 - Category: `radarr`
 
-**3. Sonarr.** The same, with root folder `/data/Video/TV` (use whatever
-your TV folder is actually called) and category `sonarr`.
+**Sonarr** (http://QNAP210-79:8989). The same, with root folder
+`/data/Video/TV` (whatever your TV folder is called) and category `sonarr`.
 
-**4. Prowlarr.** Settings → Apps → **+** → Radarr:
+**Prowlarr** (http://QNAP210-79:9696). Settings → Apps → **+** → Radarr:
 
-- Prowlarr Server: `http://prowlarr:9696`
-- Radarr Server: `http://radarr:7878`
+- Prowlarr Server: `http://gluetun:9696`
+- Radarr Server: **`http://172.30.0.11:7878`** (an address, not a name:
+  inside the VPN Prowlarr can't look up "radarr")
 - API Key: from Radarr's Settings → General
 
-Repeat for Sonarr (`http://sonarr:8989`). Now add your indexers under
-Indexers → **+**, and Prowlarr pushes them into both apps automatically.
+Repeat for Sonarr with `http://172.30.0.12:8989`. Then add indexers under
+Indexers → **+**; Prowlarr pushes them into both apps. Sites UK ISPs
+block now work, because Prowlarr reaches them through the VPN.
 
-**5. Plex.** Point your existing libraries at the same folders if they
-aren't already, so an imported film appears without another copy.
+**Plex.** Point the libraries at the same folders if they aren't already.
+
+## If the VPN drops
+
+qBittorrent and Prowlarr just stop (no traffic leaves outside the tunnel).
+gluetun reconnects on its own. If it was restarted or recreated, restart
+the two that ride on it, since they hold on to its old network:
+
+```sh
+docker restart qbittorrent prowlarr
+```
 
 ## The one rule that matters
 
 Everything is mounted as a single `/data`, so a finished download is
 **hardlinked** into the library: instant, no second copy, and the torrent
-keeps seeding. If you ever mount downloads and media as two separate
-volumes, imports still work but quietly become slow full copies that
-double your disk usage.
+keeps seeding. Two separate volumes would make every import a slow full
+copy that doubles disk use.
 
 ## Quality preferences
 
 This is where "h265 not h264", "no Dolby Vision", "under 5GB/hour" and a
-preferred release group live — not in the dashboard:
+preferred release group live, not in the dashboard:
 
 - Settings → Profiles → **Quality Profiles**: which resolutions are
   acceptable, in what order.
@@ -99,20 +164,23 @@ preferred release group live — not in the dashboard:
   per-hour ceiling goes.
 
 Make a second profile for anything with different needs (weekly sport,
-say, where small and fast beats pristine) — the dashboard's download
+say, where small and fast beats pristine); the dashboard's download
 route sends a profile name, so it can ask for that one by name.
 
-## Checking it works
+## Checking it works end to end
 
 In Radarr: Movies → **+** → search a film you don't have → Add. Watch
 Activity → Queue. When it finishes, the file should appear under
 `/share/Media/Video/Movies` and Plex should pick it up on its next scan.
 
+The home agent reaches Radarr and Sonarr on `localhost:7878`/`8989` as
+before; nothing changes there.
+
 ## Not covered by these
 
-- **Books** — Readarr is no longer maintained; keep using the Media tab's
+- **Books**: Readarr is no longer maintained; keep using the Media tab's
   buy and search routes.
-- **Music** — add Lidarr the same way if you want it automated.
+- **Music**: add Lidarr the same way if you want it automated.
 - **A specific release group for something not in a catalogue** (your F1
-  example) — that's Autobrr's job, matching announces by pattern, rather
+  example): that's Autobrr's job, matching announces by pattern, rather
   than Sonarr's.

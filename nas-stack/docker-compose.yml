@@ -1,4 +1,5 @@
-# Radarr, Sonarr, Prowlarr and qBittorrent for the QNAP.
+# Radarr, Sonarr, Prowlarr and qBittorrent for the QNAP, with Prowlarr and
+# qBittorrent behind Proton VPN (gluetun).
 #
 # The single most important thing here is that every container sees ONE
 # mount, /data, covering both the downloads and the library. Your share
@@ -15,23 +16,94 @@
 # volumes is the classic mistake -- everything still works, but every
 # import silently becomes a slow full copy and your disk fills twice over.
 #
-# qBittorrent runs here rather than on the PC for the same reason: a
-# download on another machine can't be hardlinked, only copied over SMB.
+# The VPN: gluetun connects to Proton VPN, and qBittorrent and Prowlarr use
+# gluetun's network (network_mode: service:gluetun) instead of their own.
+# Their traffic can only leave through the tunnel; if it drops, they stop
+# rather than falling back to your own connection. That covers the torrent
+# traffic and the indexer sites UK ISPs block. Radarr, Sonarr and Plex stay
+# on the normal connection: they only talk to these two and to TMDb/TheTVDB.
 #
-# Set PUID/PGID in .env first -- see SETUP.md.
+# Because qBittorrent and Prowlarr share gluetun's network, their web ports
+# are published on gluetun, and the other apps reach them as host "gluetun"
+# (qBittorrent: gluetun:8080, Prowlarr: gluetun:9696). Going the other way,
+# Prowlarr can't look up the names "radarr"/"sonarr" (it uses gluetun's own
+# DNS, which knows nothing of this compose network), so those two have fixed
+# addresses on a fixed subnet that gluetun's firewall lets Prowlarr reach:
+#   radarr 172.30.0.11:7878, sonarr 172.30.0.12:8989.
+#
+# Set PUID/PGID and WIREGUARD_PRIVATE_KEY in .env first -- see SETUP.md.
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
 
 services:
+  gluetun:
+    image: qmcgaw/gluetun:latest
+    container_name: gluetun
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      - TZ=${TZ}
+      - VPN_SERVICE_PROVIDER=protonvpn
+      - VPN_TYPE=wireguard
+      # From Proton's WireGuard config page, generated WITH "NAT-PMP (Port
+      # Forwarding)" ticked (SETUP.md step 1). Lives only in .env on the NAS.
+      - WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}
+      - SERVER_COUNTRIES=${VPN_COUNTRIES}
+      # Port forwarding: only P2P servers that support it, and the port Proton
+      # hands out is pushed into qBittorrent's listening port each time it
+      # changes (it changes on every reconnect). Needs qBittorrent's "Bypass
+      # authentication for clients on localhost" ticked (SETUP.md step 4).
+      - VPN_PORT_FORWARDING=on
+      - PORT_FORWARD_ONLY=on
+      - VPN_PORT_FORWARDING_UP_COMMAND=/bin/sh -c 'wget -O- --retry-connrefused --post-data "json={\"listen_port\":{{PORTS}}}" http://127.0.0.1:8080/api/v2/app/setPreferences 2>&1'
+      # Lets Prowlarr (inside gluetun) reach Radarr/Sonarr on this compose
+      # network; everything else outside the tunnel stays blocked.
+      - FIREWALL_OUTBOUND_SUBNETS=172.30.0.0/24
+    ports:
+      # 8080 is QTS's own admin interface, so qBittorrent's web UI is
+      # published on 8090. Inside the stack it stays gluetun:8080.
+      - 8090:8080
+      - 9696:9696
+    volumes:
+      - ${CONFIG_ROOT}/gluetun:/gluetun
+    restart: unless-stopped
+
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:latest
     container_name: prowlarr
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
     environment:
       - PUID=${PUID}
       - PGID=${PGID}
       - TZ=${TZ}
     volumes:
       - ${CONFIG_ROOT}/prowlarr:/config
-    ports:
-      - 9696:9696
+    restart: unless-stopped
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: qbittorrent
+    network_mode: "service:gluetun"
+    depends_on:
+      gluetun:
+        condition: service_healthy
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+      - WEBUI_PORT=8080
+    volumes:
+      - ${CONFIG_ROOT}/qbittorrent:/config
+      - ${MEDIA_ROOT}:/data
     restart: unless-stopped
 
   radarr:
@@ -46,6 +118,9 @@ services:
       - ${MEDIA_ROOT}:/data
     ports:
       - 7878:7878
+    networks:
+      default:
+        ipv4_address: 172.30.0.11
     restart: unless-stopped
 
   sonarr:
@@ -60,24 +135,7 @@ services:
       - ${MEDIA_ROOT}:/data
     ports:
       - 8989:8989
-    restart: unless-stopped
-
-  qbittorrent:
-    image: lscr.io/linuxserver/qbittorrent:latest
-    container_name: qbittorrent
-    environment:
-      - PUID=${PUID}
-      - PGID=${PGID}
-      - TZ=${TZ}
-      # 8080 is QTS's own admin interface, so the web UI is published on
-      # 8090 instead. Inside the stack it stays 8080, which is what
-      # Radarr/Sonarr should be pointed at (host "qbittorrent", port 8080).
-      - WEBUI_PORT=8080
-    volumes:
-      - ${CONFIG_ROOT}/qbittorrent:/config
-      - ${MEDIA_ROOT}:/data
-    ports:
-      - 8090:8080
-      - 6881:6881
-      - 6881:6881/udp
+    networks:
+      default:
+        ipv4_address: 172.30.0.12
     restart: unless-stopped
