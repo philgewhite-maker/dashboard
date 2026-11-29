@@ -859,7 +859,7 @@ if (!c) return;
 if (btn) { btn.disabled = true; btn.textContent = 'Adding…'; }
 try {
 const agent = await import('../homeagent.js');
-const result = await agent.run('plex.watchlistAdd', { title: c.title, kind: c.kind, year: c.year });
+const result = await agent.run('plex.watchlistAdd', { title: c.title, kind: c.kind, year: c.year, tmdb: (c.externalIds || {}).tmdb || '' });
 if (result.added) {
 c.onWatchlistAt = new Date().toISOString();
 queueSave();

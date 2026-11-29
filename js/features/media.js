@@ -644,7 +644,7 @@ async function addToWatchlist(item, btn) {
 if (btn) { btn.disabled = true; btn.textContent = 'Adding…'; }
 try {
 const agent = await import('../homeagent.js');
-const result = await agent.run('plex.watchlistAdd', { title: item.title, kind: item.kind, year: item.year });
+const result = await agent.run('plex.watchlistAdd', { title: item.title, kind: item.kind, year: item.year, tmdb: (item.externalIds || {}).tmdb || '' });
 if (result.added) {
 if (btn) btn.textContent = '✓ On Watchlist';
 // Kept on the record so the tick survives the next render.
