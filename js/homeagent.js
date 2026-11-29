@@ -118,9 +118,16 @@ throw new Error("The agent picked this up but hadn't finished by the time this g
 throw new Error("The agent never picked that up — check `docker logs dashboard-agent`; if it shows the job succeeded anyway, lower POLL_SECONDS in its .env.");
 }
 
+// v972: data the agent pushes on its own schedule (commands.php action=snapshot), read straight from the server
+// with no queue wait. {at, data}, or null when the agent hasn't pushed that one yet (agent before 1.26).
+async function snapshot(name) {
+const res = await request(`action=snapshot&name=${encodeURIComponent(name)}`);
+return res && res.at ? res : null;
+}
+
 // The common case: ask, wait, get the answer.
 async function run(verb, args = {}, options = {}) {
 return resultFor(await enqueue(verb, args), options);
 }
 
-export { run, enqueue, resultFor, agentHeartbeat, AgentNotConfiguredError };
+export { run, snapshot, enqueue, resultFor, agentHeartbeat, AgentNotConfiguredError };

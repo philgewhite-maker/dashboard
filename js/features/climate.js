@@ -11,7 +11,7 @@
 // device-local like heatingReading. data.climateSensorZones {sensorId: zoneName | '-'} --
 // which heating zone each sensor sits in ('-' = none); a sensor with no entry is matched to
 // the zone whose name its Govee name contains.
-import { run } from '../homeagent.js';
+import { run, snapshot } from '../homeagent.js';
 import { data, queueSave, onDataChange } from '../state.js';
 import { escapeHtml } from '../utils.js';
 
@@ -150,6 +150,23 @@ return out;
 // the 2d request, and the 7d answer was then filed under whatever range was selected when it arrived (2d), so 2d
 // showed a week. A range picked mid-load now loads as soon as the current one finishes.
 let histWanted = null;
+const SNAP_STALE_MS = 30 * 60 * 1000;
+// v972: once one range came from a snapshot, the others are fetched quietly too, so switching range is instant.
+let prefetching = false;
+async function prefetchSnapshots() {
+if (prefetching) return;
+prefetching = true;
+try {
+await Promise.all(RANGES.map(async ([k]) => {
+if (histCache[k] && Date.now() - histCache[k].at < 10 * 60 * 1000) return;
+const snap = await snapshot(`climate-${k}`).catch(() => null);
+if (!snap || Date.now() - Date.parse(snap.at) >= SNAP_STALE_MS || histCache[k]) return;
+const to = Math.floor(Date.now() / 1000);
+const outdoor = await fetchOutdoor(snap.data.t0, to).catch((e) => ({ error: e.message }));
+if (!histCache[k]) histCache[k] = { at: Date.now(), hist: snap.data, outdoor, snapAt: Date.parse(snap.at) };
+}));
+} finally { prefetching = false; }
+}
 async function loadHistory(force = false) {
 const want = range;
 const cached = histCache[want];
@@ -161,11 +178,16 @@ const days = RANGES.find((r) => r[0] === want)[1];
 const to = Math.floor(Date.now() / 1000);
 const from = to - days * 86400;
 try {
+// v972: the agent (1.26+) pushes each range to the server every 10 minutes, so the chart reads that at once.
+// Only Reload, or a snapshot missing or over SNAP_STALE_MS old, asks the agent itself (a queue round trip).
+const snap = force ? null : await snapshot(`climate-${want}`).catch(() => null);
+const fresh = snap && Date.now() - Date.parse(snap.at) < SNAP_STALE_MS ? snap : null;
 const [hist, outdoor] = await Promise.all([
-run('climate.history', { from, to }, { timeoutMs: 60000 }),
-fetchOutdoor(from, to).catch((e) => ({ error: e.message })),
+fresh ? fresh.data : run('climate.history', { from, to }, { timeoutMs: 60000 }),
+fetchOutdoor(fresh ? fresh.data.t0 : from, to).catch((e) => ({ error: e.message })),
 ]);
-histCache[want] = { at: Date.now(), hist, outdoor };
+histCache[want] = { at: Date.now(), hist, outdoor, snapAt: fresh ? Date.parse(fresh.at) : 0 };
+if (fresh) prefetchSnapshots();
 } catch (err) {
 const m = (err && err.message) || String(err);
 histError = /doesn't know the verb/i.test(m) ? 'The home agent needs updating to 1.23 to keep a history.' : m;
@@ -351,7 +373,7 @@ ${o.length ? chartSvg({ title: 'Rain outdoors (mm per hour)', unit: '', t0, t1, 
 <div class="climate-tip" hidden></div>
 ${summaryHtml(rooms, step, outdoor)}
 ${machines.length ? `<p class="settings-note">${machines.map((m) => `${escapeHtml(m.label)}: ${m.runs} run${m.runs === 1 ? '' : 's'}, about ${m.hours.toFixed(1)} h`).join(' · ')} in this range.</p>` : ''}
-<p class="settings-note">${since}${outNote}Readings every 10 minutes, averaged into ${Math.round(step / 60)}-minute steps. Humidity above ${DAMP_RH}% for long spells, or a room's dew point close to its coldest surface, is what grows mould.${histError ? ` <span class="cc-bad">${escapeHtml(histError)}</span>` : ''}</p>`;
+<p class="settings-note">${since}${c.snapAt ? `Up to ${new Date(c.snapAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} (saved on the server; Reload asks the home agent for the latest). ` : ''}${outNote}Readings every 10 minutes, averaged into ${Math.round(step / 60)}-minute steps. Humidity above ${DAMP_RH}% for long spells, or a room's dew point close to its coldest surface, is what grows mould.${histError ? ` <span class="cc-bad">${escapeHtml(histError)}</span>` : ''}</p>`;
 }
 
 function fmtV(v, u) { return v == null ? '–' : `${(Math.round(v * 10) / 10).toFixed(1)}${u}`; }
