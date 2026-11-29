@@ -982,6 +982,7 @@ lookupNote: '', lookupDevice: '',
 // v968: TMDb entries close to the title (both film and TV), offered on the row to pick from when none was an exact
 // match: [{title, year, kind, externalIds, imageUrl, link, genres, rating}]. null = not searched for options yet.
 lookupOptions: null,
+onWatchlistAt: '', // v971: when it was added to the Plex Watchlist from this row ('' = not added)
 status: 'pending', // pending | added | dismissed
 foundAt: new Date().toISOString(),
 ...fields,

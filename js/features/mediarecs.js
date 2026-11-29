@@ -661,6 +661,9 @@ const aiBadge = c.aiPick ? `<span class="task-context" style="background:var(--l
 // sentence you have to read to notice.
 const seasonBadge = c.seasonNote ? `<span class="task-context" style="background:var(--amber-bg,#fef3c7);color:var(--amber,#b45309);font-weight:600;" title="The source mentioned this as a new season, not the show from scratch">&#127909; New: ${escapeHtml(c.seasonNote)}</span>` : '';
 const canWatchlist = (c.kind === 'film' || c.kind === 'tv') && c.externalIds && c.externalIds.tmdb;
+// v971: a row already on the Plex Watchlist is marked out: tinted row, a badge by the title, and no Watchlist button.
+const onWl = !!c.onWatchlistAt;
+const wlBadge = onWl ? `<span class="rec-wl-badge" title="Added to your Plex Watchlist ${escapeHtml(String(c.onWatchlistAt).slice(0, 10))}">&#10003; On Plex Watchlist</span>` : '';
 // Title (Year) ★Rating together on the header line, same order the
 // main Watch & listen list reads left to right, with actions pushed to
 // the right of that SAME line (#media-recs-list now shares the main
@@ -669,18 +672,19 @@ const canWatchlist = (c.kind === 'film' || c.kind === 'tv') && c.externalIds && 
 // row while the main list keeps them right next to the title, and
 // actions lived on the "via" line here instead of lining up with the
 // main list's own right-aligned row of buttons.
-return `<div class="mail-row" data-rec-row="${c.id}" style="align-items:flex-start;flex-wrap:wrap;">
+return `<div class="mail-row${onWl ? ' rec-on-watchlist' : ''}" data-rec-row="${c.id}" style="align-items:flex-start;flex-wrap:wrap;">
 ${art}
 <div style="display:flex;flex-direction:column;gap:5px;flex:1;min-width:220px;">
 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
 <span class="task-context">${escapeHtml(KIND_LABEL[c.kind] || c.kind)}</span>
 <span class="mail-subject">${titleHtml}${c.year ? ` (${escapeHtml(c.year)})` : ''}</span>
 ${ratingBadge}
+${wlBadge}
 ${seasonBadge}
 ${c.creator ? `<span class="settings-note" style="margin:0;">${escapeHtml(c.creator)}</span>` : ''}
 <span class="media-row-actions">
 <button class="mini-task-btn" type="button" data-rec-add="${c.id}">+ Add as want</button>
-${canWatchlist ? `<button class="mini-task-btn" type="button" data-rec-watchlist="${c.id}" title="Add straight to your Plex Watchlist">&#128065; Watchlist</button>` : ''}
+${canWatchlist && !onWl ? `<button class="mini-task-btn" type="button" data-rec-watchlist="${c.id}" title="Add straight to your Plex Watchlist">&#128065; Watchlist</button>` : ''}
 <button class="mini-task-btn" type="button" data-rec-seen="${c.id}" title="Already ${c.kind === 'album' || c.kind === 'track' || c.kind === 'podcast' ? 'listened to' : 'watched'}: logged in Watch &amp; listen as done, so it isn't suggested again">&#10003; Seen it</button>
 <span class="del-x" data-rec-dismiss="${c.id}" title="Not interested">&times;</span>
 </span>
@@ -857,7 +861,9 @@ try {
 const agent = await import('../homeagent.js');
 const result = await agent.run('plex.watchlistAdd', { title: c.title, kind: c.kind, year: c.year });
 if (result.added) {
-if (btn) btn.textContent = '✓ On Watchlist';
+c.onWatchlistAt = new Date().toISOString();
+queueSave();
+renderMediaRecs();
 } else {
 if (btn) { btn.disabled = false; btn.textContent = '👁 Watchlist'; }
 alert(result.reason || "Couldn't add to the Watchlist.");
