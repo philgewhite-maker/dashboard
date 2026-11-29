@@ -1990,12 +1990,17 @@ ctx.globalAlpha = 1;
 // trend read off the bars themselves, not a fixed reference like the two
 // target lines, and small dots at each point make it readable even
 // where it overlaps a target line's own dashes.
+// v956: the solid line stops at the last month with real or booked income (at least this month): past it the
+// months are empty, not quiet, and averaging them in dragged the line towards zero across the year ahead.
+let lastReal = nowIndex >= 0 ? nowIndex : (months[months.length - 1] < currentMonthYm() ? months.length - 1 : -1);
+monthTotals.forEach((v, i) => { if (v > 0.5 && i > lastReal) lastReal = i; });
 ctx.save();
 ctx.strokeStyle = ink;
 ctx.globalAlpha = 0.55;
 ctx.lineWidth = 1.75;
 ctx.beginPath();
 months.forEach((ym, i) => {
+if (i > lastReal) return;
 const windowVals = monthTotals.slice(Math.max(0, i - 2), i + 1);
 const avg = windowVals.reduce((s, v) => s + v, 0) / windowVals.length;
 const x = plot.x + (i + 0.5) * bw;
@@ -2006,6 +2011,7 @@ ctx.stroke();
 ctx.globalAlpha = 1;
 ctx.fillStyle = ink;
 months.forEach((ym, i) => {
+if (i > lastReal) return;
 const windowVals = monthTotals.slice(Math.max(0, i - 2), i + 1);
 const avg = windowVals.reduce((s, v) => s + v, 0) / windowVals.length;
 ctx.beginPath();
