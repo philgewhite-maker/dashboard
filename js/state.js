@@ -979,6 +979,9 @@ sourceLabel: '', sourceUrl: '',
 catalogueTriedAt: '', // v964: last background TMDb lookup of a candidate saved without a match (mediarecs.js fillCandidate)
 // v965: why the last TMDb lookup found no match, in words, and which device ran it ('' once matched).
 lookupNote: '', lookupDevice: '',
+// v968: TMDb entries close to the title (both film and TV), offered on the row to pick from when none was an exact
+// match: [{title, year, kind, externalIds, imageUrl, link, genres, rating}]. null = not searched for options yet.
+lookupOptions: null,
 status: 'pending', // pending | added | dismissed
 foundAt: new Date().toISOString(),
 ...fields,

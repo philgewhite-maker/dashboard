@@ -517,30 +517,46 @@ return;
 }
 c.catalogueTriedAt = new Date().toISOString();
 if (!match) {
-const seen = (out.results || []).slice(0, 3).map((r) => `${r.title}${r.year ? ` (${r.year})` : ''}`);
-c.lookupNote = seen.length ? `no exact match on TMDb (closest: ${seen.join(', ')})` : `TMDb found nothing for "${c.title}" as ${c.kind}`;
+// v968: the page may have the kind wrong ("The Lord of the Rings" read as TV), so the other kind is searched too,
+// and the closest few of both are kept on the row to pick from.
+const { searchTitle, splitSeason } = await import('../catalogue.js');
+const other = c.kind === 'tv' ? 'film' : c.kind === 'film' ? 'tv' : '';
+let otherResults = [];
+if (other) { try { otherResults = await searchTitle(other, splitSeason(c.title).title); } catch (err) { /* the first kind's results still stand */ } }
+const want = titleKey(splitSeason(c.title).title);
+const pool = [...(out.results || []), ...otherResults];
+// Exact titles first (either kind), then TMDb's own order, five at most.
+const ranked = [...pool.filter((r) => titleKey(r.title) === want), ...pool.filter((r) => titleKey(r.title) !== want)];
+c.lookupOptions = ranked.slice(0, 5).map((r) => ({ title: r.title, year: r.year, kind: r.kind, externalIds: r.externalIds, imageUrl: r.imageUrl, link: r.link, genres: r.genres || [], rating: r.rating || 0 }));
+c.lookupNote = c.lookupOptions.length ? 'no exact match on TMDb' : `TMDb found nothing for "${c.title}" as film or TV`;
 c.lookupDevice = await lookupDeviceLabel();
 }
-if (match) {
+if (match) await applyCandidateMatch(c, match);
+queueSave();
+renderMediaRecs();
+}
+
+// Fills a candidate from one TMDb entry (a confident match, or the option picked on the row).
+async function applyCandidateMatch(c, match, { picked = false } = {}) {
 c.lookupNote = '';
 c.lookupDevice = '';
+c.lookupOptions = null;
 const season = seasonNote(c.title, match.title);
 c.title = match.title;
 if (season && !c.seasonNote) c.seasonNote = season;
-c.externalIds = { ...(c.externalIds || {}), ...match.externalIds };
-if (!c.imageUrl) c.imageUrl = match.imageUrl || '';
-if (!c.link) c.link = match.link || '';
-if (!c.year) c.year = match.year || '';
-if (!(c.genres || []).length) c.genres = match.genres || [];
-if (!c.rating) c.rating = match.rating || 0;
+if (match.kind) c.kind = match.kind;
+// A pick replaces the catalogue fields outright; a background match only fills gaps.
+c.externalIds = picked ? { ...match.externalIds } : { ...(c.externalIds || {}), ...match.externalIds };
+if (picked || !c.imageUrl) c.imageUrl = match.imageUrl || '';
+if (picked || !c.link) c.link = match.link || '';
+if (picked || !c.year) c.year = match.year || '';
+if (picked || !(c.genres || []).length) c.genres = match.genres || [];
+if (picked || !c.rating) c.rating = match.rating || 0;
 try {
 const where = await watchProviders(c.externalIds);
 if (where) { c.providers = collapseProviders(where.flatrate); c.onSubscription = c.providers.filter((name) => subscriptionFor(name, data.subscriptions || [])); }
 } catch (err) { console.warn(`Streaming availability lookup failed for "${c.title}":`, err); }
 c.score = scoreCandidate(c, data.prefs.mediaPreferences || {});
-}
-queueSave();
-renderMediaRecs();
 }
 // v967: a TMDb key arriving on this device (typed, or from synced settings) looks the unmatched ones up at once.
 setLocalSettingHandler((key) => {
@@ -551,8 +567,10 @@ renderMediaRecs();
 });
 function fillPendingCandidates() {
 const due = (c) => !c.catalogueTriedAt || (Date.now() - Date.parse(c.catalogueTriedAt)) / 86400000 >= CANDIDATE_RETRY_DAYS;
+// v968: rows unmatched before options were kept are searched again once, to offer them.
+const needsOptions = (c) => c.lookupNote && c.lookupNote !== 'no TMDb key on this device' && c.lookupOptions == null;
 (data.mediaRecCandidates || [])
-.filter((c) => c.status === 'pending' && (c.kind === 'film' || c.kind === 'tv') && !(c.externalIds || {}).tmdb && due(c) && !candidateAttempted.has(c.id))
+.filter((c) => c.status === 'pending' && (c.kind === 'film' || c.kind === 'tv') && !(c.externalIds || {}).tmdb && (due(c) || needsOptions(c)) && !candidateAttempted.has(c.id))
 .slice(0, 4)
 .forEach((c) => { candidateAttempted.add(c.id); fillCandidate(c); });
 }
@@ -627,7 +645,9 @@ const noKey = c.lookupNote === 'no TMDb key on this device';
 const lookupFix = noKey
 ? ` <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#tmdb-key-input">Add the TMDb key on this device</span>, or turn on <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#synced-settings-details">synced settings</span> so it arrives from the device that has it; it is then looked up straight away.`
 : ' Tried again in the background.';
-const lookupHtml = c.lookupNote && !(c.externalIds || {}).tmdb ? `<div class="settings-note" style="margin:0;color:var(--amber,#b45309);">Not matched to TMDb: ${escapeHtml(noKey ? 'no TMDb key' : c.lookupNote)}${c.lookupDevice ? ` on ${escapeHtml(c.lookupDevice)}` : ''}.${lookupFix}</div>` : '';
+const opts = Array.isArray(c.lookupOptions) ? c.lookupOptions : [];
+const optsHtml = opts.length ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="settings-note" style="margin:0;">Which is it?</span>${opts.map((o, i) => `<button class="mini-task-btn" type="button" data-rec-pick="${c.id}" data-rec-pick-i="${i}" title="Use this TMDb entry for the recommendation">${escapeHtml(KIND_LABEL[o.kind] || o.kind)}: ${escapeHtml(o.title)}${o.year ? ` (${escapeHtml(o.year)})` : ''}</button>`).join('')}</div>` : '';
+const lookupHtml = c.lookupNote && !(c.externalIds || {}).tmdb ? `<div class="settings-note" style="margin:0;color:var(--amber,#b45309);">Not matched to TMDb: ${escapeHtml(noKey ? 'no TMDb key' : c.lookupNote)}${c.lookupDevice ? ` on ${escapeHtml(c.lookupDevice)}` : ''}.${opts.length ? ' Pick the right one below, or &times; if none.' : lookupFix}</div>${optsHtml}` : '';
 const ratingBadge = c.rating ? `<span class="settings-note" style="margin:0;">&#9733; ${c.rating.toFixed(1)}</span>` : '';
 const genreChips = (c.genres || []).map((g) => `<span class="task-context">${escapeHtml(g)}</span>`).join('');
 const aiBadge = c.aiPick ? `<span class="task-context" style="background:var(--lilac-bg,#efe7ff);color:var(--lilac,#7c4dff);font-weight:600;" title="Flagged by the optional AI top-up pass">&#10024; AI pick</span>` : '';
@@ -720,6 +740,17 @@ btn.addEventListener('click', () => { watchlistRecCandidate(btn.dataset.recWatch
 });
 host.querySelectorAll('[data-rec-seen]').forEach((btn) => {
 btn.addEventListener('click', () => { addRecCandidate(btn.dataset.recSeen, 'done'); });
+});
+host.querySelectorAll('[data-rec-pick]').forEach((btn) => {
+btn.addEventListener('click', async () => {
+const c = data.mediaRecCandidates.find((cc) => cc.id === btn.dataset.recPick);
+const o = c && (c.lookupOptions || [])[Number(btn.dataset.recPickI)];
+if (!o) return;
+btn.disabled = true;
+await applyCandidateMatch(c, o, { picked: true });
+queueSave();
+renderMediaRecs();
+});
 });
 host.querySelectorAll('[data-rec-dismiss]').forEach((x) => {
 x.addEventListener('click', () => {
