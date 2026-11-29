@@ -359,6 +359,21 @@ are different claims, and only the second is worth making.
 URL, don't trust the local tree or the commit. `git log` says what was
 committed, not what is being served.
 
+## Record store — every new data type goes in it
+
+Every top-level key of the synced document must be on exactly one list in
+`js/sync/collections.js`: `COLLECTIONS` (in the per-record store, the default
+for anything new: `records`/`dated` for a collection of records, `singleton`
+for a small list or settings object), `NOT_YET` (older user content still
+waiting to move) or `WHOLE_DOC` (left in the whole document on purpose, with
+the reason: seed markers, sync/scrape status, caches, the NAS agent's latest
+readings, fields `agent-write.php` writes into the document). When adding a
+key to `blankData()` in `js/state.js`, add it to `COLLECTIONS` in the same
+change; `NOT_YET` is never for a new key, and `WHOLE_DOC` only when one of
+those reasons is genuinely true. A key on no list is logged as an error at
+load (`warnUnregistered` in `js/sync/recordsync.js`) and shown in red under
+Settings → Record store, so check the console after adding one.
+
 ## Data model doc — keep it current
 
 `docs/data-model.html` (published as the "Dashboard data model" artifact,

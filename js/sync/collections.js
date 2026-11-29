@@ -62,6 +62,11 @@ const COLLECTIONS = [
 { key: 'airbnbCleanerEvents', kind: 'singleton', tab: 'overview', label: 'Airbnb cleaner events' },
 { key: 'wifiDevices', kind: 'singleton', tab: 'overview', label: 'Wi-Fi devices' },
 { key: 'wifiVisits', kind: 'records', tab: 'overview', label: 'Wi-Fi visits' },
+// Home (v960): user settings and the last command sent, not the agent's readings (those are in WHOLE_DOC below).
+{ key: 'climateSensorZones', kind: 'singleton', tab: 'overview', label: 'Climate sensor rooms' },
+{ key: 'blindLastSent', kind: 'singleton', tab: 'overview', label: 'Blinds: last command sent' },
+// Booking model (v960)
+{ key: 'bookingHindcast', kind: 'singleton', tab: 'finances', label: 'Booking model hindcast' },
 // People. Until switched over, connections also keep their older sync
 // (js/sync/connectionsync.js -> sync-connections.php); switching them over
 // here retires that path.
@@ -69,6 +74,52 @@ CONNECTIONS_ENTRY,
 // Shared
 { key: 'prefs', kind: 'prefs', tab: 'settings', label: 'Preferences' },
 ];
+
+// v960: every top-level key of the synced document must be in exactly one of three places:
+//   COLLECTIONS (above)  - in the record store. The default for anything new: a new collection of records goes
+//                          here as kind 'records' (or 'dated'), a small list or settings object as 'singleton'.
+//   NOT_YET              - user content still only in the whole document, waiting its turn to move (shadow first,
+//                          then "Read from the store" in Settings, like the collections above).
+//   WHOLE_DOC            - deliberately left in the whole document, with the reason: one-off seed markers, sync and
+//                          scrape status, caches rebuilt by the app or the NAS agent, and fields the server writes
+//                          into the document itself.
+// unregisteredKeys() lists any key in none of them; the app logs it as an error at load and Settings -> Record
+// store shows it in red, so a new data type can't quietly stay outside the record store.
+const NOT_YET = {
+providers: 'Providers', habits: 'Habits', goals: 'Goals', jobs: 'Jobs', calendars: 'Calendars', businessIdeas: 'Business ideas',
+enhancementIdeas: 'Enhancement ideas', mailSearches: 'Mail searches', mailTopics: 'Mail topics', mailRules: 'Mail rules',
+mailDismissed: 'Dismissed mail', mailLedger: 'Mail ledger', recipes: 'Recipes', recipeRatingCategories: 'Recipe rating categories',
+ingredientReference: 'Ingredient reference', ingredientAliases: 'Ingredient aliases', ratingCategories: 'Rating categories',
+inventory: 'Inventory', readingList: 'Reading list', books: 'Books', mediaItems: 'Media items', mediaRecSources: 'Media recommendation sources',
+mediaRecCandidates: 'Media recommendation candidates', telegramThreads: 'Telegram threads', telegramUnclaimed: 'Telegram unclaimed',
+apOrders: 'Agent Provocateur orders', cashbackRates: 'Cashback rates', cashbackTracked: 'Cashback tracked', ebayResaleEstimates: 'eBay resale estimates',
+setCompletionFinds: 'Set completion finds', schoolCalendarUpdates: 'School calendar updates', claudeAnswers: 'Claude answers',
+flagRules: 'Flag rules', loyaltyLabelKinds: 'Loyalty label kinds', cassParticipants: 'Cass participants', dayQueue: 'Day queue',
+reachOutStageDays: 'Reach-out stage days', ticker: 'Ticker settings', hotelPrices: 'Hotel prices', pendingImports: 'Pending imports',
+myName: 'Your name', myPhone: 'Your phone', myEmail: 'Your email', myAddress: 'Your address', myCity: 'Your city',
+};
+const WHOLE_DOC = {
+schemaVersion: 'document format version',
+agentInbox: 'written into the document by server/agent-write.php',
+claudeSubscriptionUsage: 'written into the document by server/agent-write.php',
+settingsVault: 'encrypted secrets, kept as one sealed blob',
+siteHealth: 'scrape status', scheduledRuns: 'scheduler status', importStatus: 'import status', calendarStatus: 'calendar sync status',
+airbnbSyncStatus: 'sync status', airbnbCleanerSyncStatus: 'sync status', wifiPulledAt: 'sync timestamp', apOrdersLastCheckedAt: 'check timestamp',
+apRefundsLastCheckedAt: 'check timestamp', modelCheck: 'check status', claudeApiSpend: 'usage counter', proxyRefusals: 'scrape status',
+tickerCache: 'cache rebuilt by the app', marriottAvailability: 'cache rebuilt by a scrape',
+climateReading: 'latest NAS agent reading, replaced every poll', heatingReading: 'latest NAS agent reading, replaced every poll',
+providersConsolidated: 'one-off migration marker', voucherProviderBackfilled: 'one-off migration marker',
+};
+// One-off seed / migration markers: fooSeeded, fooSeededV3, ...
+const MARKER_RE = /Seeded(V\d+)?$/;
+
+function keyPlace(key) {
+if (COLLECTIONS.some((e) => e.key === key)) return 'store';
+if (Object.prototype.hasOwnProperty.call(NOT_YET, key)) return 'not-yet';
+if (Object.prototype.hasOwnProperty.call(WHOLE_DOC, key) || MARKER_RE.test(key)) return 'whole-doc';
+return '';
+}
+function unregisteredKeys(keys) { return [...new Set(keys)].filter((k) => !keyPlace(k)).sort(); }
 
 const ROW_ID_RE = /^[A-Za-z0-9_.:-]{1,200}$/;
 
@@ -167,4 +218,4 @@ const v = value || {};
 return String(v.title || v.name || v.label || v.guestName || v.note || v.provider || v.date || id).slice(0, 60);
 }
 
-export { COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel };
+export { NOT_YET, WHOLE_DOC, keyPlace, unregisteredKeys, COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel };

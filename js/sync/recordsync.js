@@ -18,7 +18,7 @@
 import { data, setLocalChangeHandler, mergeChatLog } from '../state.js';
 import { kvGet, kvSet } from '../db.js';
 import { isConfigured, getConfig } from './selfhost.js';
-import { COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel } from './collections.js';
+import { COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel, NOT_YET, keyPlace, unregisteredKeys } from './collections.js';
 import { mergeValue } from './merge.js';
 
 const PUSH_DEBOUNCE_MS = 5000;
@@ -463,7 +463,7 @@ if (c.extra.length) parts.push(`only in the store: ${listHtml(c.extra)}`);
 return `<li>${tab}: ${bad} of ${c.local} need attention &mdash; ${parts.join('; ')}${flipBtn}</li>`;
 });
 const allGood = r.collections.every((c) => !c.differ.length && !c.missing.length && !c.extra.length);
-out.innerHTML = `<div>${allGood ? 'The record store matches this device exactly.' : 'Differences found. They usually clear on the next sync; if one stays, that record is worth a look.'} Signed in to the store as <strong>${esc(r.user || '?')}</strong>.</div><ul style="margin:6px 0 0 18px;padding:0;">${rows.join('')}</ul>`;
+out.innerHTML = `<div>${allGood ? 'The record store matches this device exactly.' : 'Differences found. They usually clear on the next sync; if one stays, that record is worth a look.'} Signed in to the store as <strong>${esc(r.user || '?')}</strong>.</div><ul style="margin:6px 0 0 18px;padding:0;">${rows.join('')}</ul>${outsideHtml()}`;
 } catch (err) {
 out.textContent = `Check failed: ${err.message || err}`;
 } finally {
@@ -472,8 +472,24 @@ btn.disabled = false;
 });
 }
 
+// v960: what is still outside the record store (collections.js NOT_YET), and anything in neither list, in red.
+function outsideHtml() {
+const keys = Object.keys(data);
+const bad = unregisteredKeys(keys);
+const notYet = keys.filter((k) => keyPlace(k) === 'not-yet').map((k) => NOT_YET[k]).sort();
+const parts = [];
+if (bad.length) parts.push(`<div style="color:var(--red);margin-top:6px;"><strong>Not registered:</strong> ${listHtml(bad)}. These are stored only in the whole document and are on no list; each needs adding to js/sync/collections.js.</div>`);
+if (notYet.length) parts.push(`<div class="settings-note" style="margin:6px 0 0;">Still only in the whole document, waiting to move: ${esc(notYet.join(', '))}.</div>`);
+return parts.join('');
+}
+function warnUnregistered() {
+const bad = unregisteredKeys(Object.keys(data));
+if (bad.length) console.error(`Record store: ${bad.length} data key${bad.length === 1 ? ' is' : 's are'} in no list in js/sync/collections.js (COLLECTIONS, NOT_YET or WHOLE_DOC), so stored only in the whole document:`, bad);
+}
+
 async function initRecordSync() {
 bindRecordStoreCheck();
+warnUnregistered();
 if (!(await ping())) return;
 setLocalChangeHandler(schedule);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') schedule(); });
