@@ -171,6 +171,17 @@ prefs: { ...DEFAULT_PREFS },
 // "no limit" for days and "use this default" for count, so leaving the boxes
 // empty stays the simple case.
 const DEFAULT_PREFS = {
+// v954: admin pages on the home network, js/features/homelinks.js: [{id, label, url, panel}]; panel = the
+// panel id whose header also shows it ('' = Settings only). Seeded with the NAS/router addresses in use;
+// the Plex, Radarr, Sonarr and NAS-admin ports are those apps' defaults and may need correcting.
+homeLinks: [
+{ id: 'hl-ha', label: 'Home Assistant', url: 'http://192.168.0.70:8123', panel: 'heating-panel' },
+{ id: 'hl-router', label: 'Router', url: 'http://192.168.0.1', panel: 'wifi-panel' },
+{ id: 'hl-nas', label: 'NAS (QTS)', url: 'http://192.168.0.70:8080', panel: '' },
+{ id: 'hl-plex', label: 'Plex', url: 'http://192.168.0.70:32400/web', panel: 'media-panel' },
+{ id: 'hl-radarr', label: 'Radarr', url: 'http://192.168.0.70:7878', panel: 'media-panel' },
+{ id: 'hl-sonarr', label: 'Sonarr', url: 'http://192.168.0.70:8989', panel: 'media-panel' },
+],
 // Where a stay came from (js/channels.js): [{id, name, group:'platform'|'ownsite'|'personal', feePct, countsAsDemand,
 // longLetDefault, active}]. Edited in Settings -> Finances -> Booking evaluator. Built-in ids can be deactivated, not removed.
 lettingChannels: DEFAULT_LETTING_CHANNELS.map((c) => ({ ...c })),

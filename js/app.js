@@ -1,6 +1,7 @@
 // Must stay the first import: it starts remembering errors before anything else loads.
 import { initDiagnostics } from './diagnostics.js';
 import { initUpdateCheck } from './updatecheck.js';
+import { initHomeLinks } from './features/homelinks.js';
 import { initSettingsVault } from './settingsvault.js';
 import { initTheme } from './theme.js';
 import { initActivity } from './features/activity.js';
@@ -396,6 +397,7 @@ initLoans();
 await initSettings();
 registerServiceWorker();
 initUpdateCheck();
+initHomeLinks();
 // After the panels are wired, so the captured task renders into a live UI.
 // Not awaited — an upload of a shared file shouldn't hold up the page.
 initShareTarget();
