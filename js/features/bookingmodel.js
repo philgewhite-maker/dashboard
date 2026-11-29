@@ -112,12 +112,13 @@ const MODEL_VERSION = 9;
 // occ.byMonthW). Under the booking weight a room on offer but quiet reads as "little evidence" and is pulled hard
 // towards the house rate (the backtest's Double took most of the En-Suite's demand); under poolW a quiet month on
 // offer is full evidence that the room sits where its own occupancy says. Case 42 shows the difference.
-const V9_DEFAULTS = Object.freeze({ fix1: true, fix2: true, fix3: true, fix4: true, fix6: false, pool: false, poolW: false, market: true });
+// step (v10): a step change in each room's demand level, tapered in over a date range (demandFor). Off until backtested.
+const V9_DEFAULTS = Object.freeze({ fix1: true, fix2: true, fix3: true, fix4: true, fix6: false, pool: false, poolW: false, market: true, step: false });
 const V9_FLAGS = { ...V9_DEFAULTS };
 const flagsOf = (ctx) => (ctx && ctx.v9flags ? { ...V9_FLAGS, ...ctx.v9flags } : V9_FLAGS);
 function setV9Flags(partial) {
 if (partial === 'default') Object.assign(V9_FLAGS, V9_DEFAULTS);
-else if (partial === 'all') Object.keys(V9_FLAGS).forEach((k) => { V9_FLAGS[k] = true; });
+else if (partial === 'all') Object.keys(V9_FLAGS).forEach((k) => { if (k !== 'step') V9_FLAGS[k] = true; }); // 'all' = every v9 fix; v10's step is switched on its own
 else if (partial === 'none') Object.keys(V9_FLAGS).forEach((k) => { V9_FLAGS[k] = false; });
 else if (partial && typeof partial === 'object') Object.keys(partial).forEach((k) => { if (k in V9_FLAGS) V9_FLAGS[k] = !!partial[k]; });
 return { ...V9_FLAGS };
@@ -195,6 +196,15 @@ const POOL_HOUSE_MIN_N = 10; // requests the other rooms must have (by ctx.today
 const POOL_TAU_MIN = 0.5; // floor on the between-room spread of log level: at the floor the prior weighs 1 / 0.5^2 = 4 pseudo-requests
 const POOL_OCC_K = 6; // months of occupancy evidence at which a room's own occupancy counts half towards its relative factor
 const MONTH_SHRINK_K = 5;
+// v10 step: the demand level changes between these dates (Settings: demandStepFrom / demandStepTo), tapering in
+// linearly; before the first it is the old level, after the second the new one. Owner's call (29 Nov 2026): October
+// 2026 brought co-hosting, faster replies and shorter stays accepted, then active pricing from late October.
+const DEMAND_STEP_FROM = '2026-10-01';
+const DEMAND_STEP_TO = '2026-11-30';
+// Pseudo-requests holding the step ratio to 1 (no change): a few weeks of requests can't make a large step on their own.
+const STEP_K = 4;
+const STEP_MIN = 0.5;
+const STEP_MAX = 4;
 const LAMBDA_MAX = 4;
 // The review's demand factor multiplies the request rate. One fitted under an earlier model version meant something else
 // (it divided the empty nights of an occupancy target), so it is not carried over.
@@ -2046,6 +2056,15 @@ return { open, minAt, fit, allowedAt };
 // curve but belong to different months of the demand. The lead-time fit (calibrate) tries many curves against this
 // one grid, and demandFor applies the fitted one. Also returns the asks counted against it.
 // Kept on the context once there is something to keep. null: no asks yet, or no complete week since the first.
+// v10 step: 0 before the step starts, 1 once it is complete, linear between (by day number).
+function stepRampOf(ctx) {
+const s = ctx.s || {};
+const ok = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const a = dayNum(ok(s.demandStepFrom) ? s.demandStepFrom : DEMAND_STEP_FROM);
+const b = Math.max(a + 1, dayNum(ok(s.demandStepTo) ? s.demandStepTo : DEMAND_STEP_TO));
+return (n) => (n <= a ? 0 : n >= b ? 1 : (n - a) / (b - a));
+}
+
 function exposureGrid(ctx, params, ri) {
 if (ctx.gridCache && ctx.gridCache.has(ri)) return ctx.gridCache.get(ri);
 const end = weekStartN(dayNum(ctx.today)); // complete weeks only
@@ -2080,17 +2099,22 @@ cls[i] = isChristmas(c) ? (m === 11 ? 12 : 13) : m;
 weight[i] = MARKET_SEASON[m] * params.dowW[dowOf(c)];
 }
 const A = new Float64Array(14 * LEAD_SPAN);
+// v10 step: the same exposure weighted by how far the step had come in that week (stepRamp), so demandFor can scale
+// just the post-step part.
+const ramp = stepRampOf(ctx);
+const Ar = new Float64Array(14 * LEAD_SPAN);
 let weeks = 0;
 for (let w = first; w < end; w += 7) {
 if (!listedWeek(w)) continue;
 const fit = av.fit(w + 3, w, LEAD_SPAN);
+const r = ramp(w + 3);
 for (let d = 0; d < LEAD_SPAN; d++) {
 const F = fit(w + d);
-if (F > 0) { const i = w + d - first; A[cls[i] * LEAD_SPAN + d] += weight[i] * F; }
+if (F > 0) { const i = w + d - first; const v = weight[i] * F; A[cls[i] * LEAD_SPAN + d] += v; if (r > 0) Ar[cls[i] * LEAD_SPAN + d] += v * r; }
 }
 weeks++;
 }
-const out = { A, asks: asks.filter((a) => a.t >= first && a.t < end), first, end, weeks, listedWeek };
+const out = { A, Ar, asks: asks.filter((a) => a.t >= first && a.t < end), first, end, weeks, listedWeek };
 (ctx.gridCache || (ctx.gridCache = new Map())).set(ri, out);
 return out;
 }
@@ -2214,8 +2238,11 @@ const grid = exposureGrid(ctx, params, ri);
 if (grid) {
 out.grid = grid;
 out.X = exposureByMonth(grid, params.lead, params.leadSigma);
+out.Xr = exposureByMonth({ A: grid.Ar }, params.lead, params.leadSigma); // v10 step: the post-step share of it
 out.weeks = grid.weeks;
-grid.asks.forEach((a) => { out.N[monthOf(a.checkin)] += a.w; out.n += a.w; }); // v9: an enquiry at its weight
+const ramp = stepRampOf(ctx);
+out.nr = 0;
+grid.asks.forEach((a) => { out.N[monthOf(a.checkin)] += a.w; out.n += a.w; out.nr += a.w * ramp(a.t); }); // v9: an enquiry at its weight
 out.Xsum = out.X.reduce((a, b) => a + b, 0);
 out.from = dayStr(grid.first);
 }
@@ -2297,6 +2324,24 @@ if (raw.Xsum > 0) {
 out.L = (raw.n + prior.k) / (raw.Xsum + prior.k / prior.mean);
 out.prior.share = prior.k / (raw.n + prior.k);
 out.adj = raw.N.map((n, m) => (n + MONTH_SHRINK_K) / (out.L * raw.X[m] + MONTH_SHRINK_K));
+// v10 step: the level before the step is L, after it L x S. The post-step exposure (Xr) is scaled by S, so the
+// requests since October are put down to the new level, not to October-December being special months. S is the
+// post-step requests over what the old level, season and month pattern expect of that exposure, held to 1 by
+// STEP_K pseudo-requests; L, the month pattern and S are refitted together a few times.
+if (flagsOf(ctx).step && raw.Xr && raw.nr > 0) {
+let S = 1;
+for (let it = 0; it < 6; it++) {
+const XS = raw.X.map((x, m) => x + (S - 1) * raw.Xr[m]);
+const XSsum = XS.reduce((a, b) => a + b, 0);
+out.L = (raw.n + prior.k) / (XSsum + prior.k / prior.mean);
+out.adj = raw.N.map((n, m) => (n + MONTH_SHRINK_K) / (out.L * XS[m] + MONTH_SHRINK_K));
+const expR = raw.Xr.reduce((a, x, m) => a + out.L * out.adj[m] * x, 0);
+S = Math.min(STEP_MAX, Math.max(STEP_MIN, (raw.nr + STEP_K) / (expR + STEP_K)));
+}
+const r = stepRampOf(ctx)(dayNum(ctx.today));
+out.step = { S, nr: raw.nr, Lpre: out.L, r };
+out.L *= 1 + (S - 1) * r; // today's footing: the projection runs at the level reached by today
+}
 }
 const sd = stageDemand(ctx, params);
 out.stage = sd.adj[ri];
@@ -4092,7 +4137,7 @@ const cOn = { ...w }; calibrate(cOn); const rOn = run(cOn, { projectVoids, evalu
 const sameL = rOff.L.every((L, i) => close(L, r8.L[i], 1e-9)) && rOff.n.every((n, i) => n === r8.n[i]);
 const same = sameL && close(rOff.nights, r8.nights, 1e-9) && close(rOff.income, r8.income, 1e-9) && close(rOff.diff, r8.diff, 1e-9);
 const moved = !close(rOn.nights, r8.nights, 1e-6) && rOn.n[0] > r8.n[0];
-check('v9 switches: with every one off the candidate is v8 exactly; on, it is not', same && moved && r8.cancel > 0 && Object.values(flagsOf(cOn)).every(Boolean) && Object.values(V9_FLAGS).every(Boolean), `off vs v8: levels ${rOff.L.map((L) => L.toFixed(4)).join(' ')} / ${r8.L.map((L) => L.toFixed(4)).join(' ')}, nights ${rOff.nights.toFixed(3)} / ${r8.nights.toFixed(3)}, income £${rOff.income} / £${r8.income}, diff ${rOff.diff.toFixed(2)} / ${r8.diff.toFixed(2)}; on: levels ${rOn.L.map((L) => L.toFixed(4)).join(' ')}, nights ${rOn.nights.toFixed(3)}, ${rOn.n[0]} asks counted in A against ${r8.n[0]} (cancel rate ${r8.cancel.toFixed(3)})`);
+check('v9 switches: with every one off the candidate is v8 exactly; on, it is not', same && moved && r8.cancel > 0 && Object.entries(flagsOf(cOn)).every(([k, v]) => k === 'step' || v) && Object.entries(V9_FLAGS).every(([k, v]) => k === 'step' || v), `off vs v8: levels ${rOff.L.map((L) => L.toFixed(4)).join(' ')} / ${r8.L.map((L) => L.toFixed(4)).join(' ')}, nights ${rOff.nights.toFixed(3)} / ${r8.nights.toFixed(3)}, income £${rOff.income} / £${r8.income}, diff ${rOff.diff.toFixed(2)} / ${r8.diff.toFixed(2)}; on: levels ${rOn.L.map((L) => L.toFixed(4)).join(' ')}, nights ${rOn.nights.toFixed(3)}, ${rOn.n[0]} asks counted in A against ${r8.n[0]} (cancel rate ${r8.cancel.toFixed(3)})`);
 }
 check('v9 pooling: one room alone, or a house with too few requests, takes v8\'s prior; the house counts nothing after today', close(solo.L9, solo.L8, 0.03) && solo.prior.source === 'occupancy' && solo.prior.k === LEVEL_PRIOR_K && few.prior.source === 'occupancy' && few.prior.k === LEVEL_PRIOR_K && close(few.prior.mean, few.L0, 1e-9) && earlyPrior.source === 'house' && earlyPrior.houseN > 0 && earlyPrior.houseN <= othersBefore && othersBefore < othersAll, `alone ${solo.L9.toFixed(4)} vs v8 ${solo.L8.toFixed(4)} (start ${solo.L0.toFixed(4)} vs ${solo.L08.toFixed(4)}); few ${few.L9.toFixed(4)} vs v8 ${few.L8.toFixed(4)} (start ${few.L0.toFixed(4)} vs ${few.L08.toFixed(4)}): house had ${few.prior.houseN} < ${POOL_HOUSE_MIN_N}; standing on 2026-10-01 the house counts ${earlyPrior.houseN} requests of the other rooms' ${othersAll} on record, ${othersAll - othersBefore} of which arrived after that date`);
 // 42. The poolW switch (the pooling's evidence weight). Two rooms live two years in a quieter house: A at 0.1 a date
