@@ -50,10 +50,12 @@ return force || daysSince(source.lastCheckedAt) >= (CADENCE_DAYS[source.cadence]
 // A title collision across genuinely different works of different kinds
 // is rare enough in practice that this is the right tradeoff for a
 // personal recommendations queue.
+// v969: compared with catalogue.js titleKey (case, punctuation, "&", a leading "The" ignored), so "Get Jiro!" and
+// "Get Jiro" are the same title.
 function isAlreadyKnown(title) {
-const t = title.trim().toLowerCase();
-return data.mediaItems.some((m) => m.title.trim().toLowerCase() === t)
-|| data.mediaRecCandidates.some((c) => c.title.trim().toLowerCase() === t);
+const t = titleKey(title);
+return data.mediaItems.some((m) => titleKey(m.title) === t)
+|| data.mediaRecCandidates.some((c) => titleKey(c.title) === t);
 }
 
 // Updates every status element in the DOM, not just one -- the Settings
@@ -393,7 +395,7 @@ const raw = rawBatches.flat();
 // spending a TMDb lookup on each copy.
 const seen = new Set();
 const deduped = raw.filter((it) => {
-const key = it.title.trim().toLowerCase();
+const key = titleKey(it.title);
 if (seen.has(key)) return false;
 seen.add(key);
 return !isAlreadyKnown(it.title);
@@ -464,18 +466,18 @@ let changed = false;
 // survives decides whether "why is this being recommended again" (a
 // new season) stays visible or quietly vanishes with the dismissed copy.
 const weight = (c) => (c.externalIds && c.externalIds.tmdb ? 100 : 0) + (c.seasonNote ? 10 : 0) + (c.score || 0);
+// v969: the same work is found by its TMDb id as well as its normalised title, so "Get Jiro!" and "Get Jiro"
+// (both tv/231801) are one. Duplicates dismissed here get no dismissedAt, so they don't fill "Show dismissed".
+const keysOf = (c) => [`t:${titleKey(c.title)}`, ...((c.externalIds || {}).tmdb ? [`id:${c.externalIds.tmdb}`] : [])];
 for (const c of data.mediaRecCandidates) {
 if (c.status !== 'pending') continue;
-const key = c.title.trim().toLowerCase();
-const existing = keepers.get(key);
-if (!existing) { keepers.set(key, c); continue; }
+const keys = keysOf(c);
+const existing = keys.map((k) => keepers.get(k)).find((k) => k && k.status === 'pending');
+if (!existing) { keys.forEach((k) => keepers.set(k, c)); continue; }
 changed = true;
-if (weight(c) > weight(existing)) {
-existing.status = 'dismissed';
-keepers.set(key, c);
-} else {
-c.status = 'dismissed';
-}
+const [win, lose] = weight(c) > weight(existing) ? [c, existing] : [existing, c];
+lose.status = 'dismissed';
+[...keysOf(win), ...keysOf(lose)].forEach((k) => keepers.set(k, win));
 }
 if (changed) queueSave();
 return changed;
