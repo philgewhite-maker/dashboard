@@ -698,12 +698,77 @@ ${lookupHtml}
 }
 
 let showDismissed = false;
+
+// v970: filters and sort above the list. Per device (localStorage), like a remembered tab.
+const RF_KEY = 'media-recs-filter';
+const RF_DEFAULT = { kind: 'all', platform: '', genre: '', minRating: 0, sort: 'fit' };
+let recFilter = (() => { try { return { ...RF_DEFAULT, ...(JSON.parse(localStorage.getItem(RF_KEY) || '{}') || {}) }; } catch (e) { return { ...RF_DEFAULT }; } })();
+function saveRecFilter() { try { localStorage.setItem(RF_KEY, JSON.stringify(recFilter)); } catch (e) { /* per-device nicety only */ } }
+const filtersOn = () => recFilter.kind !== 'all' || recFilter.platform || recFilter.genre || recFilter.minRating > 0;
+const SORTS = [['fit', 'Best fit'], ['rating', 'Rating'], ['newest', 'Newest']];
+const RATING_STEPS = [0, 6, 7, 8];
+
+function applyRecFilter(list) {
+const out = list.filter((c) => {
+if (recFilter.kind === 'tv' && c.kind !== 'tv') return false;
+if (recFilter.kind === 'film' && c.kind !== 'film') return false;
+if (recFilter.kind === 'other' && (c.kind === 'tv' || c.kind === 'film')) return false;
+if (recFilter.platform === '@mine' && !(c.onSubscription || []).length) return false;
+if (recFilter.platform && recFilter.platform !== '@mine' && !(c.providers || []).includes(recFilter.platform)) return false;
+if (recFilter.genre && !(c.genres || []).includes(recFilter.genre)) return false;
+if (recFilter.minRating && !(c.rating >= recFilter.minRating)) return false;
+return true;
+});
+if (recFilter.sort === 'rating') out.sort((a, b) => (b.rating || 0) - (a.rating || 0) || b.score - a.score);
+else if (recFilter.sort === 'newest') out.sort((a, b) => (parseInt(b.year, 10) || 0) - (parseInt(a.year, 10) || 0) || b.score - a.score);
+return out;
+}
+
+// Options come from what is pending, with counts, so an empty choice is never offered.
+function recFilterHtml(all) {
+const count = (pred) => all.filter(pred).length;
+const chip = (attr, value, label, n, on) => `<button class="overview-chip${on ? ' active' : ''}" type="button" ${attr}="${escapeHtml(String(value))}">${escapeHtml(label)}${n === undefined ? '' : ` (${n})`}</button>`;
+const tally = (pick) => { const m = new Map(); all.forEach((c) => (pick(c) || []).forEach((v) => m.set(v, (m.get(v) || 0) + 1))); return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])); };
+const nOther = count((c) => c.kind !== 'tv' && c.kind !== 'film');
+const kinds = chip('data-rf-kind', 'all', 'All', all.length, recFilter.kind === 'all')
++ chip('data-rf-kind', 'tv', 'TV', count((c) => c.kind === 'tv'), recFilter.kind === 'tv')
++ chip('data-rf-kind', 'film', 'Films', count((c) => c.kind === 'film'), recFilter.kind === 'film')
++ (nOther ? chip('data-rf-kind', 'other', 'Other', nOther, recFilter.kind === 'other') : '');
+const platforms = tally((c) => c.providers);
+const genres = tally((c) => c.genres);
+const nMine = count((c) => (c.onSubscription || []).length);
+const sel = (attr, label, opts, cur) => `<label class="settings-note" style="margin:0;display:inline-flex;align-items:center;gap:4px;">${escapeHtml(label)} <select class="settings-input" style="width:auto;padding:4px 6px;" ${attr}>${opts.map(([v, t]) => `<option value="${escapeHtml(String(v))}"${String(v) === String(cur) ? ' selected' : ''}>${escapeHtml(t)}</option>`).join('')}</select></label>`;
+const platformSel = sel('data-rf-platform', 'Streaming', [['', 'Any'], ...(nMine ? [['@mine', `On my subscriptions (${nMine})`]] : []), ...platforms.map(([p, n]) => [p, `${p} (${n})`])], recFilter.platform);
+const genreSel = sel('data-rf-genre', 'Genre', [['', 'Any'], ...genres.map(([g, n]) => [g, `${g} (${n})`])], recFilter.genre);
+const ratingSel = sel('data-rf-rating', 'Rating', RATING_STEPS.map((r) => [r, r ? `${r}+ (${count((c) => c.rating >= r)})` : 'Any']), recFilter.minRating);
+const sortSel = sel('data-rf-sort', 'Sort', SORTS, recFilter.sort);
+const clear = filtersOn() || recFilter.sort !== 'fit' ? '<button class="mini-task-btn" type="button" data-rf-clear>Clear</button>' : '';
+return `<div class="overview-chips" style="margin-bottom:6px;">${kinds}</div>
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">${platformSel}${genreSel}${ratingSel}${sortSel}${clear}</div>`;
+}
+
+function bindRecFilter(host) {
+const set = (patch) => { recFilter = { ...recFilter, ...patch }; saveRecFilter(); renderMediaRecs(); };
+host.querySelectorAll('[data-rf-kind]').forEach((b) => b.addEventListener('click', () => set({ kind: b.dataset.rfKind })));
+const on = (attr, fn) => { const el = host.querySelector(`[${attr}]`); if (el) el.addEventListener('change', () => fn(el.value)); };
+on('data-rf-platform', (v) => set({ platform: v }));
+on('data-rf-genre', (v) => set({ genre: v }));
+on('data-rf-rating', (v) => set({ minRating: Number(v) || 0 }));
+on('data-rf-sort', (v) => set({ sort: v }));
+const clr = host.querySelector('[data-rf-clear]');
+if (clr) clr.addEventListener('click', () => set({ ...RF_DEFAULT }));
+}
+
 function renderMediaRecs() {
 const host = document.getElementById('media-recs-list');
 if (!host) return;
-const pending = pendingSorted();
+// With a filter chosen, the whole pending list is filtered (the out-of-genre cap in pendingSorted is for the
+// unfiltered view: picking a genre or platform means you want all of it).
+const allPending = (data.mediaRecCandidates || []).filter((c) => c.status === 'pending');
+const base = pendingSorted();
+const pending = filtersOn() ? applyRecFilter(allPending.slice().sort((a, b) => b.score - a.score)) : applyRecFilter(base);
 const count = document.getElementById('media-recs-count');
-if (count) count.textContent = pending.length ? String(pending.length) : '';
+if (count) count.textContent = allPending.length ? String(allPending.length) : '';
 // Only ones YOU dismissed are listed (not duplicates dedupeCandidates()
 // tidied away), so a mis-click can be undone.
 const dismissed = (data.mediaRecCandidates || []).filter((c) => c.status === 'dismissed' && c.dismissedAt);
@@ -716,9 +781,11 @@ const dismissedHtml = dismissed.length
 <button class="mini-task-btn" type="button" data-rec-restore="${c.id}" title="Put it back in the list to review">Restore</button>
 </div>`).join('') : '')
 : '';
-host.innerHTML = (pending.length
+const filterBar = allPending.length > 1 ? recFilterHtml(allPending) : '';
+host.innerHTML = filterBar + (pending.length
 ? pending.map(candRowHtml).join('')
-: '<div class="empty">Nothing to review — press <span class="inline-goto-link" data-goto-tab="media" data-goto-target="#media-recs-checknow-btn">Check recommendations</span> above, or wait for the next scheduled check.</div>') + dismissedHtml;
+: allPending.length ? '<div class="empty">Nothing matches these filters.</div>' : '<div class="empty">Nothing to review — press <span class="inline-goto-link" data-goto-tab="media" data-goto-target="#media-recs-checknow-btn">Check recommendations</span> above, or wait for the next scheduled check.</div>') + dismissedHtml;
+bindRecFilter(host);
 host.querySelectorAll('[data-rec-show-dismissed]').forEach((b) => {
 b.addEventListener('click', () => { showDismissed = !showDismissed; renderMediaRecs(); });
 });
