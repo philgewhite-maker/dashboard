@@ -4793,6 +4793,10 @@ background:var(--slate-bg);color:var(--slate);
 #climate-history-body{position:relative;}
 .climate-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;}
 .climate-ranges{display:inline-flex;gap:4px;}
+.machine-row .heat-zone .cc-key{margin-right:6px;}
+.machine-state{color:var(--muted);font-size:13px;margin-left:auto;}
+.machine-row.is-running .machine-state{color:var(--ink);font-weight:600;}
+.cc-key.cc-band{height:10px;opacity:.35;}
 .climate-ranges.climate-rooms{display:flex;margin:0 0 8px;flex-wrap:wrap;}
 .climate-rooms .cc-key{margin-right:5px;}
 .climate-range-btn{font:inherit;font-size:12px;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:12px;padding:2px 9px;cursor:pointer;}

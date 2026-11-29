@@ -21,6 +21,10 @@ const DAMP_RH = 70; // sustained relative humidity above this lets mould grow
 const WARN_RH = 60;
 const ROOM_COLOURS = ['var(--blue)', 'var(--amber)', 'var(--plum)', 'var(--teal)', 'var(--rose)', 'var(--sage)'];
 const OUT_COLOUR = 'var(--muted)';
+// v952: washer / dryer (agent 1.24, Home Assistant + LocalThings). Hues kept off the room palette.
+const MACHINE_COLOURS = { washer: 'var(--slate)', dryer: 'var(--pink)' };
+const MACHINE_FRESH_MS = 30 * 60 * 1000; // a 'running' older than this isn't claimed as running now
+const machineColour = (kind) => MACHINE_COLOURS[kind] || 'var(--slate)';
 
 let climateError = '';
 let climateBusy = false;
@@ -73,6 +77,35 @@ return sensorsNow().filter((s) => !zoneOfSensor(s, zones)).map((s) => `<div clas
 </div></div>`).join('');
 }
 
+// Washer / dryer rows under the rooms on the Climate panel.
+const machinesNow = () => ((reading() || {}).appliances || []);
+const clockOf = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); };
+function machineLine(a, fresh = true) {
+if (a.running == null && a.state == null) return 'no reading';
+if (!a.running) return a.state === 'pause' ? 'paused' : 'idle';
+if (!fresh) return 'was running';
+const bits = [a.phase && a.phase !== 'none' ? a.phase : 'running'];
+if (a.percent != null) bits.push(`${Math.round(a.percent)}%`);
+if (a.remainingMin != null) bits.push(`${Math.round(a.remainingMin)} min left`);
+const fin = a.finishAt ? clockOf(a.finishAt) : '';
+if (fin) bits.push(`done ${fin}`);
+return bits.join(' · ');
+}
+function machineRowsHtml() {
+const r = reading();
+const fresh = !!r && Date.now() - r.fetchedAt < MACHINE_FRESH_MS;
+return machinesNow().map((a) => `<div class="heat-item"><div class="heat-row climate-only machine-row${a.running && fresh ? ' is-running' : ''}">
+<span class="heat-zone"><span class="cc-key" style="background:${machineColour(a.kind)}"></span>${escapeHtml(a.name || 'Machine')}</span>
+<span class="machine-state">${escapeHtml(machineLine(a, fresh))}</span>
+</div></div>`).join('');
+}
+// For the ticker: machines running as of a reading under MACHINE_FRESH_MS old.
+function machinesRunning(now = Date.now()) {
+const r = reading();
+if (!r || now - r.fetchedAt > MACHINE_FRESH_MS) return [];
+return machinesNow().filter((a) => a.running).map((a) => ({ name: a.name || 'Machine', text: machineLine(a, true) }));
+}
+
 function climateStatusText() {
 if (climateError) return `humidity: ${climateError}`;
 return '';
@@ -83,7 +116,7 @@ if (climateBusy) return;
 climateBusy = true;
 try {
 const res = await run('climate.live', {}, { timeoutMs: 45000 });
-data.climateReading = { fetchedAt: Date.now(), sensors: res.sensors || [] };
+data.climateReading = { fetchedAt: Date.now(), sensors: res.sensors || [], appliances: res.appliances || [] };
 climateError = (res.errors || []).length ? res.errors.join('; ') : '';
 queueSave();
 } catch (err) {
@@ -192,7 +225,7 @@ return out;
 const dayLabel = (t, spanD) => new Date(t * 1000).toLocaleDateString('en-GB', spanD <= 10 ? { weekday: 'short', day: 'numeric' } : { day: 'numeric', month: 'short' });
 
 // lines: [{colour, dash, pts:[[t, v]...]}]; refs: [{v, label}]; bars: [[t, v]]
-function chartSvg({ title, unit, lines, refs = [], bars = null, t0, t1, h = 130, strips = [] }) {
+function chartSvg({ title, unit, lines, refs = [], bars = null, t0, t1, h = 130, strips = [], bands = [] }) {
 const vals = lines.flatMap((l) => l.pts.map((p) => p[1])).concat(refs.map((r) => r.v)).filter((v) => v != null);
 if (bars) vals.push(0, ...bars.map((b) => b[1]));
 if (!vals.length) return `<div class="climate-chart-empty">${escapeHtml(title)}: nothing logged in this range yet.</div>`;
@@ -220,6 +253,8 @@ d += `${pen ? 'L' : 'M'}${x(t).toFixed(1)},${y(v).toFixed(1)}`; pen = true; last
 });
 return d;
 };
+// v952: a machine running, shaded behind the lines for the whole plot height.
+const bandsSvg = bands.map((b) => b.pts.filter((p) => p[1] != null && p[1] >= 0.5).map(([t]) => `<rect x="${(x(t) - b.w / 2).toFixed(1)}" y="${top}" width="${Math.max(1, b.w).toFixed(1)}" height="${bottom - top}" fill="${b.colour}" opacity="0.16"/>`).join('')).join('');
 const linesSvg = lines.map((l) => `<path d="${path(l.pts)}" fill="none" stroke="${l.colour}" stroke-width="${l.dotted ? 1.5 : l.dash ? 1.5 : 2}"${l.dotted ? ' stroke-dasharray="1 3" stroke-linecap="round"' : l.dash ? ' stroke-dasharray="4 3"' : ''} stroke-linejoin="round"/>`).join('');
 const stripsSvg = strips.map((s, i) => {
 const yy = bottom + 4 + i * 5;
@@ -227,7 +262,7 @@ return s.pts.filter((p) => p[1] != null && p[1] >= 0.5).map(([t]) => `<rect x="$
 }).join('');
 return `<figure class="climate-chart"><figcaption>${escapeHtml(title)}</figcaption>
 <svg viewBox="0 0 ${W} ${h}" role="img" aria-label="${escapeHtml(title)}" data-cc-t0="${t0}" data-cc-t1="${t1}">
-${grid}${xt}${refLines}${barsSvg}${linesSvg}${stripsSvg}
+${grid}${bandsSvg}${xt}${refLines}${barsSvg}${linesSvg}${stripsSvg}
 <line class="cc-cursor" x1="0" x2="0" y1="${top}" y2="${bottom + stripH}" style="display:none"/>
 <rect class="cc-hit" x="${PADL}" y="0" width="${PLOT_W}" height="${h}" fill="transparent"/>
 </svg></figure>`;
@@ -290,17 +325,25 @@ const oPts = (k) => o.map((p) => [p.t, p[k]]);
 const outLine = (k) => (o.length ? [{ colour: OUT_COLOUR, dash: true, pts: oPts(k) }] : []);
 const stripW = (step / (t1 - t0)) * PLOT_W;
 const strips = rooms.filter((r) => r.heat.some((v) => v != null)).map((r) => ({ colour: r.colour, pts: pts(r.heat), w: stripW }));
-const legend = `<div class="climate-legend">${rooms.map((r) => `<span><span class="cc-key" style="background:${r.colour}"></span>${escapeHtml(r.label)}</span>`).join('')}${o.length ? '<span><span class="cc-key dash"></span>Outdoors</span>' : ''}${rooms.some((r) => r.thermo.some((v) => v != null)) ? '<span class="cc-legend-note">solid: sensor · dotted: thermostat</span>' : ''}${strips.length ? '<span class="cc-legend-note">bars under the temperature chart: heating on</span>' : ''}</div>`;
+const machines = (hist.sensors || []).filter((s) => s.src === 'appliance').map((s) => {
+const run = ((hist.series[s.key] || {}).heat || []);
+const kind = /dry/i.test(s.name || '') ? 'dryer' : /wash/i.test(s.name || '') ? 'washer' : '';
+let runs = 0; let on = 0; run.forEach((v, i) => { if (v != null && v >= 0.5) { on++; if (!(run[i - 1] >= 0.5)) runs++; } });
+return { label: s.name || 'Machine', colour: machineColour(kind), pts: pts(run), w: stripW, runs, hours: (on * step) / 3600 };
+}).filter((m) => m.runs);
+const bands = machines;
+const legend = `<div class="climate-legend">${rooms.map((r) => `<span><span class="cc-key" style="background:${r.colour}"></span>${escapeHtml(r.label)}</span>`).join('')}${o.length ? '<span><span class="cc-key dash"></span>Outdoors</span>' : ''}${rooms.some((r) => r.thermo.some((v) => v != null)) ? '<span class="cc-legend-note">solid: sensor · dotted: thermostat</span>' : ''}${strips.length ? '<span class="cc-legend-note">bars under the temperature chart: heating on</span>' : ''}${machines.map((m) => `<span><span class="cc-key cc-band" style="background:${m.colour}"></span>${escapeHtml(m.label)} running (shaded)</span>`).join('')}</div>`;
 const since = hist.firstLogged ? `Logging since ${new Date(hist.firstLogged * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. ` : '';
 const outNote = outdoor && outdoor.error ? `Outdoor weather unavailable: ${escapeHtml(outdoor.error)}. ` : 'Outdoors: Open-Meteo, central London. ';
 tipData = { rooms, ts, step, o };
 body.innerHTML = `${head}${pick}${mappingHtml()}${legend}
-${chartSvg({ title: 'Temperature', unit: '°', t0, t1, lines: [...rooms.map((r) => ({ colour: r.colour, pts: pts(r.temp) })), ...rooms.filter((r) => r.thermo.some((v) => v != null)).map((r) => ({ colour: r.colour, dotted: true, pts: pts(r.thermo) })), ...outLine('temp')], strips })}
-${chartSvg({ title: 'Relative humidity', unit: '%', t0, t1, lines: [...rooms.filter((r) => r.rh.some((v) => v != null)).map((r) => ({ colour: r.colour, pts: pts(r.rh) })), ...outLine('rh')], refs: [{ v: DAMP_RH, label: `${DAMP_RH}%: mould risk if sustained` }, { v: WARN_RH, label: `${WARN_RH}%` }] })}
+${chartSvg({ title: 'Temperature', unit: '°', t0, t1, lines: [...rooms.map((r) => ({ colour: r.colour, pts: pts(r.temp) })), ...rooms.filter((r) => r.thermo.some((v) => v != null)).map((r) => ({ colour: r.colour, dotted: true, pts: pts(r.thermo) })), ...outLine('temp')], strips, bands })}
+${chartSvg({ title: 'Relative humidity', unit: '%', t0, t1, lines: [...rooms.filter((r) => r.rh.some((v) => v != null)).map((r) => ({ colour: r.colour, pts: pts(r.rh) })), ...outLine('rh')], refs: [{ v: DAMP_RH, label: `${DAMP_RH}%: mould risk if sustained` }, { v: WARN_RH, label: `${WARN_RH}%` }], bands })}
 ${chartSvg({ title: 'Dew point: walls, windows and corners colder than this get condensation', unit: '°', t0, t1, lines: [...rooms.filter((r) => r.dew.some((v) => v != null)).map((r) => ({ colour: r.colour, pts: pts(r.dew) })), ...outLine('dew')] })}
 ${o.length ? chartSvg({ title: 'Rain outdoors (mm per hour)', unit: '', t0, t1, h: 90, lines: [], bars: o.map((p) => [p.t, p.rain]) }) : ''}
 <div class="climate-tip" hidden></div>
 ${summaryHtml(rooms, step, outdoor)}
+${machines.length ? `<p class="settings-note">${machines.map((m) => `${escapeHtml(m.label)}: ${m.runs} run${m.runs === 1 ? '' : 's'}, about ${m.hours.toFixed(1)} h`).join(' · ')} in this range.</p>` : ''}
 <p class="settings-note">${since}${outNote}Readings every 10 minutes, averaged into ${Math.round(step / 60)}-minute steps. Humidity above ${DAMP_RH}% for long spells, or a room's dew point close to its coldest surface, is what grows mould.${histError ? ` <span class="cc-bad">${escapeHtml(histError)}</span>` : ''}</p>`;
 }
 
@@ -401,4 +444,4 @@ return (r.sensors || []).filter((s) => s.online !== false && s.rh != null && (s.
 .map((s) => ({ room: zoneOfSensor(s, zones) || s.name || 'Sensor', rh: s.rh, kind: s.rh >= DAMP_RH ? 'damp' : 'dry', old: now - r.fetchedAt > 2 * 3600 * 1000 }));
 }
 
-export { humidityAlerts, DAMP_RH, DRY_RH, showHistoryForTest, initClimate, refreshClimate, zoneHumidityHtml, climateExtraRowsHtml, climateStatusText, dewPoint };
+export { machineRowsHtml, machinesRunning, humidityAlerts, DAMP_RH, DRY_RH, showHistoryForTest, initClimate, refreshClimate, zoneHumidityHtml, climateExtraRowsHtml, climateStatusText, dewPoint };

@@ -16,7 +16,7 @@ import { run, AgentNotConfiguredError } from '../homeagent.js';
 import { getConfig } from '../sync/selfhost.js';
 import { data, queueSave, onDataChange } from '../state.js';
 import { escapeHtml } from '../utils.js';
-import { refreshClimate, zoneHumidityHtml, climateExtraRowsHtml, climateStatusText } from './climate.js';
+import { refreshClimate, zoneHumidityHtml, climateExtraRowsHtml, climateStatusText, machineRowsHtml } from './climate.js';
 
 // Ticker alert thresholds (degrees C). See heatingAlerts().
 const HEAT_LOW_C = 18; // any zone colder than this
@@ -262,7 +262,7 @@ const reading = currentReading();
 const zones = reading ? reading.zones : [];
 // Don't rebuild under a select the user has open (the minute timer would close it).
 if (list.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
-const extra = climateExtraRowsHtml();
+const extra = climateExtraRowsHtml() + machineRowsHtml();
 list.innerHTML = zones.length || extra
 ? zones.map(zoneRowHtml).join('') + extra
 : '<div class="empty">No reading yet.</div>';

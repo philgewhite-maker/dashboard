@@ -31,7 +31,7 @@ import { deadVoidsOf } from './bookingprojection.js';
 import { travelStripPrograms, labelKindFor } from './loyaltybalances.js';
 import { matchBankLogo } from '../bankLogos.js';
 import { heatingAlerts, heatingOnZones } from './heating.js';
-import { humidityAlerts, DAMP_RH, DRY_RH } from './climate.js';
+import { humidityAlerts, machinesRunning, DAMP_RH, DRY_RH } from './climate.js';
 import { CHECKS as SITE_HEALTH_CHECKS, reportCheck as reportSiteHealth } from './sitehealth.js';
 
 // How often the loyalty tile's own rotation advances (see tileFor's
@@ -558,8 +558,9 @@ function heatingAlertItems() {
 const temps = heatingAlerts(data.heatingReading);
 const on = heatingOnZones();
 const rh = humidityAlerts();
-if (!temps.length && !on.length && !rh.length) return [];
-return [{ id: 'auto-climate', kind: 'climate', auto: true, temps, on, rh }];
+const machines = machinesRunning();
+if (!temps.length && !on.length && !rh.length && !machines.length) return [];
+return [{ id: 'auto-climate', kind: 'climate', auto: true, temps, on, rh, machines }];
 }
 
 // Your own list plus the travel ones, with duplicates dropped: a trip to
@@ -780,6 +781,10 @@ lines.push(a.text);
 item.rh.forEach((h) => {
 parts.push(`<span class="tick-down">${escapeHtml(h.room)} ${Math.round(h.rh)}% ${h.kind}</span>`);
 lines.push(`${h.room} humidity ${Math.round(h.rh)}%, ${h.kind === 'damp' ? `${DAMP_RH}% or more: mould risk if it lasts` : `below ${DRY_RH}%`}${h.old ? ' (older reading)' : ''}`);
+});
+(item.machines || []).forEach((m) => {
+parts.push(`<span class="tick-flat">${escapeHtml(m.name)} ${escapeHtml(m.text)}</span>`);
+lines.push(`${m.name}: ${m.text}`);
 });
 return tile('Climate', parts.join('<span class="tick-flat"> · </span>'), '',
 `${lines.join('. ')}. Click to open the Climate panel.`,
