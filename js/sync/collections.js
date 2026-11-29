@@ -158,6 +158,14 @@ if (Object.prototype.hasOwnProperty.call(NOT_YET, key)) return 'not-yet';
 if (Object.prototype.hasOwnProperty.call(WHOLE_DOC, key) || MARKER_RE.test(key)) return 'whole-doc';
 return '';
 }
+// v963: keys written by the app, the NAS agent or the server, not by a person: a reading, a status, a cache, a
+// one-off marker. When two devices both changed one, the server's copy is kept as before, but it is not reported
+// as a clash (there is no edit of yours to save). Everything in WHOLE_DOC except the three that hold your own
+// content or the document's shape.
+const NOT_QUIET = new Set(['schemaVersion', 'agentInbox', 'settingsVault']);
+function isMachineWritten(key) {
+return (Object.prototype.hasOwnProperty.call(WHOLE_DOC, key) && !NOT_QUIET.has(key)) || MARKER_RE.test(key);
+}
 function unregisteredKeys(keys) { return [...new Set(keys)].filter((k) => !keyPlace(k)).sort(); }
 
 const ROW_ID_RE = /^[A-Za-z0-9_.:-]{1,200}$/;
@@ -257,4 +265,4 @@ const v = value || {};
 return String(v.title || v.name || v.label || v.guestName || v.note || v.provider || v.date || id).slice(0, 60);
 }
 
-export { NOT_YET, WHOLE_DOC, keyPlace, unregisteredKeys, COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel };
+export { NOT_YET, WHOLE_DOC, isMachineWritten, keyPlace, unregisteredKeys, COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel };

@@ -16,6 +16,7 @@ import { ConflictError, NotConfiguredError, isConfigured, pullRemote, pushRemote
 import { LockedError } from '../synccrypto.js';
 import { drainAgentStaging } from './agentstaging.js';
 import { flippedKeys } from './recordsync.js';
+import { isMachineWritten } from './collections.js';
 
 const PUSH_DEBOUNCE_MS = 2500;
 // Only fires while the tab is visible (see the visibilitychange handler), so
@@ -203,7 +204,12 @@ return { merged: false, conflicts: [], backup };
 await replaceData(remote.data, { fromRemote: true, persist: false });
 const theirs = JSON.parse(JSON.stringify(data));
 const fromStore = flippedKeys();
-const { merged, conflicts } = mergeDocuments(JSON.parse(baseText), ours, theirs, VOLATILE_KEYS.concat(fromStore, ['heatingReading']));
+const { merged, conflicts: allConflicts } = mergeDocuments(JSON.parse(baseText), ours, theirs, VOLATILE_KEYS.concat(fromStore, ['heatingReading']));
+// A clash inside a reading, status or cache (collections.js isMachineWritten) keeps the server's copy without asking:
+// nothing you typed is lost, so a backup offer would be noise.
+const topKey = (path) => String(path).replace(/^\./, '').split(/[.[]/)[0];
+const conflicts = allConflicts.filter((p) => !isMachineWritten(topKey(p)));
+if (allConflicts.length > conflicts.length) syncLog('machine-written values changed on both devices, server copy kept for', allConflicts.filter((p) => isMachineWritten(topKey(p))).slice(0, 8).join(', '));
 // Read from the record store, so this device's copy stands (mergeDocuments
 // would otherwise take the server document's older one).
 fromStore.forEach((k) => { if (k in ours) merged[k] = ours[k]; });
