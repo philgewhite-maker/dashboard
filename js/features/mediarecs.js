@@ -18,7 +18,7 @@
 // completely ordinary add, so Plex-check/whereToWatch pick it up exactly
 // as they do for anything else added any other way.
 import { safeHref, todayStr } from '../utils.js';
-import { data, queueSave, blankMediaRecCandidate, MEDIA_KINDS } from '../state.js';
+import { data, queueSave, blankMediaRecCandidate, MEDIA_KINDS, setLocalSettingHandler } from '../state.js';
 import { escapeHtml, stripHtmlForExtraction } from '../utils.js';
 import { splitSeason, titleKey, searchTitle, watchProviders, subscriptionFor, collapseProviders, shortProviderName } from '../catalogue.js';
 
@@ -542,6 +542,13 @@ c.score = scoreCandidate(c, data.prefs.mediaPreferences || {});
 queueSave();
 renderMediaRecs();
 }
+// v967: a TMDb key arriving on this device (typed, or from synced settings) looks the unmatched ones up at once.
+setLocalSettingHandler((key) => {
+if (key !== 'tmdbApiKey') return;
+candidateAttempted.clear();
+(data.mediaRecCandidates || []).forEach((c) => { if (c.lookupNote === 'no TMDb key on this device') c.catalogueTriedAt = ''; });
+renderMediaRecs();
+});
 function fillPendingCandidates() {
 const due = (c) => !c.catalogueTriedAt || (Date.now() - Date.parse(c.catalogueTriedAt)) / 86400000 >= CANDIDATE_RETRY_DAYS;
 (data.mediaRecCandidates || [])
@@ -615,7 +622,12 @@ return chips.join('');
 function candRowHtml(c) {
 const art = c.imageUrl ? `<img class="media-art" src="${escapeHtml(c.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
 const titleHtml = c.link ? `<a href="${escapeHtml(safeHref(c.link))}" target="_blank" rel="noopener">${escapeHtml(c.title)}</a>` : escapeHtml(c.title);
-const lookupHtml = c.lookupNote && !(c.externalIds || {}).tmdb ? `<div class="settings-note" style="margin:0;color:var(--amber,#b45309);">Not matched to TMDb: ${escapeHtml(c.lookupNote)}${c.lookupDevice ? ` (checked on ${escapeHtml(c.lookupDevice)})` : ''}. Tried again in the background.</div>` : '';
+// v967: the no-key case says what fixes it and links to the field, rather than promising a retry that can't happen here.
+const noKey = c.lookupNote === 'no TMDb key on this device';
+const lookupFix = noKey
+? ` <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#tmdb-key-input">Add the TMDb key on this device</span>, or turn on <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#synced-settings-details">synced settings</span> so it arrives from the device that has it; it is then looked up straight away.`
+: ' Tried again in the background.';
+const lookupHtml = c.lookupNote && !(c.externalIds || {}).tmdb ? `<div class="settings-note" style="margin:0;color:var(--amber,#b45309);">Not matched to TMDb: ${escapeHtml(noKey ? 'no TMDb key' : c.lookupNote)}${c.lookupDevice ? ` on ${escapeHtml(c.lookupDevice)}` : ''}.${lookupFix}</div>` : '';
 const ratingBadge = c.rating ? `<span class="settings-note" style="margin:0;">&#9733; ${c.rating.toFixed(1)}</span>` : '';
 const genreChips = (c.genres || []).map((g) => `<span class="task-context">${escapeHtml(g)}</span>`).join('');
 const aiBadge = c.aiPick ? `<span class="task-context" style="background:var(--lilac-bg,#efe7ff);color:var(--lilac,#7c4dff);font-weight:600;" title="Flagged by the optional AI top-up pass">&#10024; AI pick</span>` : '';
