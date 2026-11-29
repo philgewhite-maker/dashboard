@@ -114,6 +114,11 @@ font-size:32px;
 margin:0;
 letter-spacing:-0.03em;
 }
+.month-window{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0 6px;}
+.mw-btn{font:inherit;font-size:12px;background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:12px;padding:2px 9px;cursor:pointer;min-width:28px;}
+.mw-btn.on{background:var(--ink);color:var(--card);border-color:var(--ink);}
+.mw-btn:disabled{opacity:.4;cursor:default;}
+#letting-chart-canvas,#night-rate-chart-canvas{cursor:grab;}
 .home-links{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;margin-left:4px;}
 .home-link{font-size:11px;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:10px;padding:1px 7px;white-space:nowrap;}
 .home-link:hover,.home-link:focus-visible{color:var(--ink);border-color:var(--ink);}

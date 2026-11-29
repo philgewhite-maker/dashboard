@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v954</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v955</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -532,9 +532,10 @@
 <h2 style="font-size:13px;">Income by month</h2>
 </div>
 <details class="settings-subgroup panel-about"><summary>About this</summary>
-<div class="settings-note" style="margin:0 0 6px;">15 months back, 6 forward. A stay spanning a month end has its income split across both by nights, so no month looks lumpy just because a booking happened to straddle it. Tick/untick below to choose which of Mine, Lewis', Zara's (or any combination) show in the stack -- each listing's own Owner/Share % decides which bucket its income lands in, not a blanket percentage. Each one's own Aggressive/Normal target adds up across whichever are ticked.</div>
+<div class="settings-note" style="margin:0 0 6px;">Opens on 15 months back and 6 forward. Drag the chart sideways (or swipe, or use &lsaquo; &rsaquo;) to move through the months, back years or up to 12 months ahead, where the hatched caps are the booking projection; 6m / 12m / 24m / 36m (or a pinch) zoom, and Now goes back. A stay spanning a month end has its income split across both by nights, so no month looks lumpy just because a booking happened to straddle it. Tick/untick below to choose which of Mine, Lewis', Zara's (or any combination) show in the stack -- each listing's own Owner/Share % decides which bucket its income lands in, not a blanket percentage. Each one's own Aggressive/Normal target adds up across whichever are ticked.</div>
 </details>
 <div class="letting-chart-legend" id="letting-chart-legend"></div>
+<div id="letting-chart-window"></div>
 <div class="chart-canvas-wrap">
 <canvas id="letting-chart-canvas"></canvas>
 </div>
@@ -551,6 +552,7 @@
 <button type="button" class="chart-mode-btn" data-night-rate-mode="candles">High / Low / Avg</button>
 </div>
 <div class="letting-chart-legend" id="night-rate-chart-legend"></div>
+<div id="night-rate-chart-window"></div>
 <div class="chart-canvas-wrap tall">
 <canvas id="night-rate-chart-canvas"></canvas>
 </div>

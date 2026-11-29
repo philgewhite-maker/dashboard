@@ -23,10 +23,31 @@ const DAY_MS = 86400000;
 const MIN_COVERAGE = 0.8; // share of a month's nights that must have a known income/dates before it is compared
 
 function ymOf(dateStr) { return String(dateStr).slice(0, 7); }
-function daysIn(ym) { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); }
-function dayStr(ym, d) { return `${ym}-${String(d).padStart(2, '0')}`; }
+// v955: everything below works on a PERIOD: a calendar month 'YYYY-MM', or a rolling 30 days 'R:YYYY-MM-DD'
+// (its first night), chosen with the Period box. Day d of a period is its d-th night; periodAdd moves by
+// whole periods (30 days for a rolling one, except a multiple of 12, which is the same dates N years away,
+// so "last year" compares like with like).
+const ROLL_DAYS = 30;
+const isRolling = (p) => String(p).startsWith('R:');
+const rollStart = (p) => String(p).slice(2);
+function daysIn(ym) { if (isRolling(ym)) return ROLL_DAYS; const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); }
+function dayStr(ym, d) { return isRolling(ym) ? dateStrAdd(rollStart(ym), d - 1) : `${ym}-${String(d).padStart(2, '0')}`; }
+function periodAdd(ym, k) {
+if (!isRolling(ym)) return addMonths(ym, k);
+const st = rollStart(ym);
+if (k % 12 === 0) return `R:${Number(st.slice(0, 4)) + k / 12}${st.slice(4)}`;
+return `R:${dateStrAdd(st, k * ROLL_DAYS)}`;
+}
+// Whether a date falls in the period, and which day of it (1-based) a date is.
+function inPeriod(ym, date) { return !!date && date >= dayStr(ym, 1) && date < dayStr(periodAdd(ym, 1), 1); }
+function dayIdx(ym, date) { return nightsBetween(dayStr(ym, 1), date) + 1; }
+const shortDay = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+// A short name: 'November' for a month, '29 Nov–28 Dec' for a rolling period.
+function periodShort(ym) { return isRolling(ym) ? `${shortDay(dayStr(ym, 1))}–${shortDay(dayStr(ym, ROLL_DAYS))}` : longMonth(ym).split(' ')[0]; }
+// A rolling period has no saved projection of its own (those are per calendar month).
+const projFor = (ym) => (isRolling(ym) ? null : projectionForMonth(ym));
 function nightsBetween(a, b) { return Math.round((new Date(`${b}T00:00:00`) - new Date(`${a}T00:00:00`)) / DAY_MS); }
-function longMonth(ym) { const [y, m] = ym.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }); }
+function longMonth(ym) { if (isRolling(ym)) { const a = dayStr(ym, 1); return `${shortDay(a)}–${shortDay(dayStr(ym, ROLL_DAYS))} ${dayStr(ym, ROLL_DAYS).slice(0, 4)}`; } const [y, m] = ym.split('-').map(Number); return new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }); }
 
 // ---- Data ------------------------------------------------------------------
 
@@ -168,7 +189,7 @@ return '';
 
 function nightsInMonth(stay, ym) {
 const first = dayStr(ym, 1);
-const next = dayStr(addMonths(ym, 1), 1);
+const next = dayStr(periodAdd(ym, 1), 1);
 const from = stay.checkin > first ? stay.checkin : first;
 const to = stay.checkout < next ? stay.checkout : next;
 return to > from ? nightsBetween(from, to) : 0;
@@ -217,7 +238,7 @@ function leadFor(metric) { return metric === 'bookings' ? LEAD_DAYS : 0; }
 function roomNightMap(stays, ym, upToDay, metric, today, channel = state.channel, asOf = '') {
 const D = asOf || dayStr(ym, upToDay); // asOf: a date outside the month, for "booked as of" before it starts
 const first = dayStr(ym, 1);
-const next = dayStr(addMonths(ym, 1), 1);
+const next = dayStr(periodAdd(ym, 1), 1);
 const n = daysIn(ym);
 // Occupied nights only exist up to today; booked nights cover the whole month (they are future nights too).
 // 'projected': the nights up to day D that are booked (future ones too), counting only stays that
@@ -239,8 +260,8 @@ if (s.status === 'cancelled' && (!s.cancelledOn || s.cancelledOn <= D)) return;
 const from = s.checkin > first ? s.checkin : first;
 const to = s.checkout < limit ? s.checkout : (limit < next ? limit : next);
 if (to <= from) return;
-const startDay = Number(from.slice(8, 10));
-const endDay = to >= next ? n + 1 : Number(to.slice(8, 10));
+const startDay = dayIdx(ym, from);
+const endDay = to >= next ? n + 1 : dayIdx(ym, to);
 const room = roomKeyFor(s.listingId);
 for (let day = startDay; day < endDay; day++) { const k = `${room}|${day}`; if (!keys.has(k)) keys.set(k, channelOf(s)); }
 });
@@ -309,7 +330,7 @@ const day = dayStr(ym, d);
 if (state.channel && (it.platform === 'other' ? 'other' : 'airbnb') !== state.channel) return;
 if (it.start) { sum += countFor({ checkin: it.start, checkout: it.end, income: it.gross, status: 'stay' }, ym, d, 'revenue', today, project); return; }
 // No nights to spread it over: a payout lands on its own date, all at once, once that date has passed.
-if (it.date.slice(0, 7) === ym && it.date <= day && it.date <= today) sum += it.gross;
+if (inPeriod(ym, it.date) && it.date <= day && it.date <= today) sum += it.gross;
 });
 } else {
 sum = distinctRoomNights(stays, ym, d, project ? 'projected' : metric, today);
@@ -325,7 +346,7 @@ return out;
 function coverageFor(stays, ym, metric) {
 if (metric === 'revenue' || metric === 'avgnight') {
 // Revenue exists from the first income item onward; before that there is nothing to compare with.
-const next = dayStr(addMonths(ym, 1), 1);
+const next = dayStr(periodAdd(ym, 1), 1);
 return (stays.items || []).some((it) => (it.start || it.date) < next) ? 1 : 0;
 }
 let total = 0; let known = 0;
@@ -340,11 +361,13 @@ return total ? known / total : 0;
 }
 
 function compareMonths(ym, mode) {
-if (mode === 'lastyear') return [addMonths(ym, -12)];
-if (mode === 'prev3') return [addMonths(ym, -1), addMonths(ym, -2), addMonths(ym, -3)];
-return [addMonths(ym, -1)];
+if (mode === 'lastyear') return [periodAdd(ym, -12)];
+if (mode === 'prev3') return [periodAdd(ym, -1), periodAdd(ym, -2), periodAdd(ym, -3)];
+return [periodAdd(ym, -1)];
 }
-const COMPARE_LABEL = { prev: 'last month', prev3: 'the last 3 months (average)', lastyear: 'this month last year' };
+const COMPARE_LABEL_MONTH = { prev: 'last month', prev3: 'the last 3 months (average)', lastyear: 'this month last year' };
+const COMPARE_LABEL_ROLL = { prev: 'the 30 days before', prev3: 'the 90 days before (average per 30)', lastyear: 'the same 30 days last year' };
+const COMPARE_LABEL = new Proxy({}, { get: (_t, k) => (isRolling(state.ym) ? COMPARE_LABEL_ROLL : COMPARE_LABEL_MONTH)[k] });
 
 function comparisonSeries(stays, ym, mode, metric, today) {
 const months = compareMonths(ym, mode);
@@ -405,12 +428,12 @@ function currentYm() { return todayStr().slice(0, 7); }
 
 function monthOptions() {
 const cur = currentYm();
-const opts = [{ ym: addMonths(cur, 1), label: `Next month (${longMonth(addMonths(cur, 1))})` }, { ym: cur, label: `This month (${longMonth(cur)})` }, { ym: addMonths(cur, -1), label: `Last month (${longMonth(addMonths(cur, -1))})` }];
-opts.unshift({ ym: addMonths(cur, 2), label: longMonth(addMonths(cur, 2)) });
+const opts = [{ ym: periodAdd(cur, 1), label: `Next month (${longMonth(periodAdd(cur, 1))})` }, { ym: cur, label: `This month (${longMonth(cur)})` }, { ym: periodAdd(cur, -1), label: `Last month (${longMonth(periodAdd(cur, -1))})` }];
+opts.unshift({ ym: periodAdd(cur, 2), label: longMonth(periodAdd(cur, 2)) });
 // Further months, when the saved projection reaches them.
 const p = latestProjection();
-for (let i = 3; i <= 12; i++) if (projectionForMonth(addMonths(cur, i)) || (p && p.months && p.months[addMonths(cur, i)])) opts.unshift({ ym: addMonths(cur, i), label: longMonth(addMonths(cur, i)) });
-for (let i = 2; i <= 13; i++) opts.push({ ym: addMonths(cur, -i), label: longMonth(addMonths(cur, -i)) });
+for (let i = 3; i <= 12; i++) if (projectionForMonth(periodAdd(cur, i)) || (p && p.months && p.months[periodAdd(cur, i)])) opts.unshift({ ym: periodAdd(cur, i), label: longMonth(periodAdd(cur, i)) });
+for (let i = 2; i <= 13; i++) opts.push({ ym: periodAdd(cur, -i), label: longMonth(periodAdd(cur, -i)) });
 return opts;
 }
 
@@ -436,6 +459,7 @@ return `<div class="letting-chart-wrap" id="letting-occupancy-section">
 <div class="settings-note" style="margin:0 0 6px;">The <strong>room box</strong> next to the month narrows everything here (the timeline, the pace line, its projection, the voids and plans below) to one room; a cancellation payout or ledger entry that could not be placed on a room only counts under all rooms. Top: each room is a lane and each booking a line from check-in to check-out, so turnovers show as a gap. Hatched lines are cancelled bookings (recorded from the day they leave the Airbnb feed; older ones appear only when they have a cancellation payout, and show as a single night). Bottom: the same month as a cumulative line against a comparison month, with the gap shaded and named. <strong>Nights booked</strong> zooms out: its axis starts a week or so before the first booking for the month (or the comparison month) appears, up to 16 weeks before the 1st, and runs through the month, showing how many of the month's nights were already booked at each point, against the comparison month at the same distance from its own 1st (so you can see whether next month is filling faster or slower than last month did). A booking counts from the day it was confirmed (its confirmation email) and a cancelled one is taken back out from the day it was cancelled; booking dates are only known for stays seen since this was added, so the comparison is always drawn, and the nights with no booking date are shown as a shaded band above each line (they could have been booked at any point, so the line is the least that was booked by then). The text under the chart says how much of each month's booked nights have a booking date, and how much was known at the same point last month. <strong>Nights occupied</strong> and <strong>Revenue earned</strong> compare straight away, and for a month not yet over a dotted line carries them to the month's end using only stays already booked and confirmed (revenue counts the income entered for them; a stay with none adds nothing, and unconfirmed enquiries are left out).</div>
 </details>
 <div class="sync-row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
+<select id="occ-period" class="mini" title="A calendar month, or a rolling 30 days from today or up to today"><option value="month">Calendar month</option><option value="next30">Next 30 days</option><option value="last30">Last 30 days</option></select>
 <select id="occ-month" class="mini" title="The month both charts show"></select>
 <select id="occ-room" class="mini" title="Show every room, or just one: the bookings, the projection, the voids and the pace line all follow it"></select>
 <span class="settings-note" id="occ-summary" style="margin:0;"></span>
@@ -541,7 +565,7 @@ const { ctx, width, height } = s;
 const c = palette();
 const ym = state.ym;
 const n = daysIn(ym);
-const proj = projectionForMonth(ym);
+const proj = projFor(ym);
 const narrow = width < 520;
 const left = narrow ? 64 : 120;
 const right = 8;
@@ -579,9 +603,9 @@ ctx.fillText(ownersText.length > 20 ? `${ownersText.slice(0, 19)}…` : ownersTe
 ctx.font = '11px Inter, sans-serif';
 }
 // Nights Airbnb's feed marks "Not available" (host blocks): greyed and hatched, not offered for booking.
-roomBlocks(data.airbnbBlocks, room.members.some((l) => l.id === inUse(room, stays) && l.icsUrl) ? [inUse(room, stays)] : []).filter((b) => b.to > dayStr(ym, 1) && b.from < dayStr(addMonths(ym, 1), 1)).forEach((b) => {
-const startD = b.from < dayStr(ym, 1) ? 1 : Number(b.from.slice(8, 10));
-const endD = b.to >= dayStr(addMonths(ym, 1), 1) ? n + 1 : Number(b.to.slice(8, 10));
+roomBlocks(data.airbnbBlocks, room.members.some((l) => l.id === inUse(room, stays) && l.icsUrl) ? [inUse(room, stays)] : []).filter((b) => b.to > dayStr(ym, 1) && b.from < dayStr(periodAdd(ym, 1), 1)).forEach((b) => {
+const startD = b.from < dayStr(ym, 1) ? 1 : dayIdx(ym, b.from);
+const endD = b.to >= dayStr(periodAdd(ym, 1), 1) ? n + 1 : dayIdx(ym, b.to);
 const x1 = xDay(startD); const x2 = xDay(endD);
 ctx.fillStyle = hatch(ctx, c.muted); ctx.globalAlpha = 0.55;
 ctx.fillRect(x1, top + 3, Math.max(3, x2 - x1), laneH - 6);
@@ -596,8 +620,8 @@ stays.filter((st) => roomKeyFor(st.listingId) === room.key && nightsInMonth(st, 
 const own = room.members.find((l) => l.id === st.listingId);
 const color = resolveColor(listingColorVar((own && own.colour) || room.colour));
 // A stay runs from the middle of check-in day to the middle of check-out day, so a same-day turnover shows as a gap.
-const startD = st.checkin < dayStr(ym, 1) ? 0.5 : (Number(st.checkin.slice(8, 10)) + 0.5);
-const endD = st.checkout >= dayStr(addMonths(ym, 1), 1) ? n + 1 : (Number(st.checkout.slice(8, 10)) + 0.5);
+const startD = st.checkin < dayStr(ym, 1) ? 0.5 : (dayIdx(ym, st.checkin) + 0.5);
+const endD = st.checkout >= dayStr(periodAdd(ym, 1), 1) ? n + 1 : (dayIdx(ym, st.checkout) + 0.5);
 const x1 = left + (startD - 1) * colW;
 const x2 = left + (endD - 1) * colW;
 const cancelled = st.status === 'cancelled';
@@ -623,8 +647,8 @@ hits.push({ x1, x2: Math.max(x1 + 3, x2), y: y - h / 2 - 3, y2: y + h / 2 + 3, s
 const lateHits = [];
 if (proj && state.channel !== 'other') {
 const monthFirst = dayStr(ym, 1);
-const nextFirst = dayStr(addMonths(ym, 1), 1);
-const dayOf = (date) => Number(date.slice(8, 10));
+const nextFirst = dayStr(periodAdd(ym, 1), 1);
+const dayOf = (date) => dayIdx(ym, date);
 proj.voids.filter((v) => v.roomKey === room.key && v.to > monthFirst && v.from < nextFirst).forEach((v) => {
 const dead = isDeadVoid(v);
 let vx1 = Infinity; let vx2 = -Infinity;
@@ -667,8 +691,8 @@ hits.push({ x1, x2: Math.max(x1 + 3, x2), y: yy - hh / 2 - 3, y2: yy + hh / 2 + 
 }
 hits.push(...lateHits);
 });
-if (today.startsWith(ym)) {
-const x = xDay(Number(today.slice(8, 10))) + colW / 2;
+if (inPeriod(ym, today)) {
+const x = xDay(dayIdx(ym, today)) + colW / 2;
 ctx.strokeStyle = c.ink; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
 ctx.beginPath(); ctx.moveTo(x, headH); ctx.lineTo(x, height); ctx.stroke(); ctx.setLineDash([]);
 }
@@ -758,7 +782,7 @@ return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * mag;
 // it, the Direct-only channel view, or a month that is over).
 function projectedPace(ym, metric, cur, proj, lead, today) {
 if (state.channel === 'other') return null;
-const pj = projectionForMonth(ym);
+const pj = projFor(ym);
 if (!pj) return null;
 const n = cur.length;
 const first = dayStr(ym, 1);
@@ -794,7 +818,7 @@ for (let k = 0; k < AVG_DAYS; k++) { const dd = dateStrAdd(date, -k); if (dd > t
 out[i] = Math.round((proj[i] + add / AVG_DAYS) * 100) / 100;
 } else {
 const e = byDate.get(date);
-if (e && date.slice(0, 7) === ym) run += metric === 'revenue' ? e.income : e.nights;
+if (e && inPeriod(ym, date)) run += metric === 'revenue' ? e.income : e.nights;
 out[i] = Math.round((proj[i] + run) * 100) / 100;
 }
 }
@@ -841,7 +865,7 @@ let delta = null;
 if (lastIdx >= 0 && cmp.values && cmp.values[lastIdx] !== null) {
 delta = cur[lastIdx] - cmp.values[lastIdx];
 const off = lastIdx - lead; // days from the 1st
-const where = off < 0 ? `at the same point, ${-off} day${off === -1 ? '' : 's'} before it starts` : (ym === currentYm() ? `by day ${off + 1}` : 'over the whole month');
+const where = off < 0 ? `at the same point, ${-off} day${off === -1 ? '' : 's'} before it starts` : (inPeriod(ym, today) ? `by day ${off + 1}` : isRolling(ym) ? 'over the whole 30 days' : 'over the whole month');
 const mag = fmtVal(Math.abs(delta));
 verdict = Math.abs(delta) < (money ? 1 : 0.05)
 ? `&#9644; Level with ${COMPARE_LABEL[state.compare]} ${where}.`
@@ -859,7 +883,7 @@ if (metric === 'bookings') {
 const kThis = knowledgeFor(stays, ym);
 const kCmp = compareMonths(ym, state.compare).filter((m) => stays.some((x) => nightsInMonth(x, m) > 0)).map((m) => ({ m, ...knowledgeFor(stays, m) }));
 const pctOf = (k) => `${Math.round(k.share * 100)}% of its ${k.total} night${k.total === 1 ? "" : "s"} still booked`;
-const month = (m) => escapeHtml(longMonth(m).split(' ')[0]);
+const month = (m) => escapeHtml(periodShort(m));
 const bits = [`<strong>${month(ym)}</strong> ${pctOf(kThis)}`, ...kCmp.map((k) => `<strong>${month(k.m)}</strong> ${pctOf(k)}`)];
 let atPoint = '';
 const lo = cmp.values && lastIdx >= 0 ? cmp.values[lastIdx] : null;
@@ -873,7 +897,7 @@ if (kThis.known < kThis.total || (hi !== null && hi > lo)) atPoint += ' Shaded b
 verdict += `<br><span class="settings-note" style="margin:0;">Booking date known for: ${bits.join('; ')}.${atPoint}</span>`;
 }
 const projEnd = proj ? proj[n - 1] : null;
-if (ym > currentYm() && metric !== 'bookings') {
+if (dayStr(ym, 1) > today && metric !== 'bookings') {
 verdict = projEnd ? `This month has not started, so there is no pace to compare yet. The dotted line is what is already booked: ${fmtVal(projEnd)}.` : 'This month has not started, so there is no pace to compare yet. The timeline above shows what is already booked.';
 } else if (projEnd !== null && lastIdx >= 0 && projEnd > cur[lastIdx] + 1e-9) {
 const full = cmp.values && cmp.values[n - 1] !== null ? `, against ${fmtVal(cmp.values[n - 1])} for ${COMPARE_LABEL[state.compare]} in full` : '';
@@ -1012,7 +1036,7 @@ usedY.push(y);
 ctx.fillText(text, flip ? X(idx) - 8 : X(idx) + 8, y);
 };
 const behind = lastIdx >= 0 && cmp.values && cmp.values[lastIdx] !== null && cur[lastIdx] < cmp.values[lastIdx];
-if (lastIdx >= 0) putLabel(`${longMonth(ym).split(' ')[0]} ${fmtVal(cur[lastIdx]).replace(/ nights?/, '')}`, lastIdx, cur[lastIdx], c.ink, behind ? 12 : -10);
+if (lastIdx >= 0) putLabel(`${isRolling(ym) ? (rollStart(ym) >= today ? 'Next 30d' : 'Last 30d') : longMonth(ym).split(' ')[0]} ${fmtVal(cur[lastIdx]).replace(/ nights?/, '')}`, lastIdx, cur[lastIdx], c.ink, behind ? 12 : -10);
 if (proj && proj[n - 1] !== null && proj[n - 1] > 0 && (lastIdx < 0 || proj[n - 1] > cur[lastIdx] + 1e-9)) putLabel(`Booked ${fmtVal(proj[n - 1]).replace(/ nights?/, '')}`, n - 1, proj[n - 1], c.ink, -10);
 if (projPlus && projPlus[n - 1] !== null && projPlus[n - 1] > 0) putLabel(`Projected ${fmtVal(projPlus[n - 1]).replace(/ nights?/, '')}`, n - 1, projPlus[n - 1], c.good, 12);
 if (cmp.values && lastIdx >= 0 && cmp.values[lastIdx] !== null) putLabel(`${state.compare === 'lastyear' ? 'Last yr' : state.compare === 'prev3' ? 'Avg 3m' : 'Last mo'} ${fmtVal(cmp.values[lastIdx]).replace(/ nights?/, '')}`, lastIdx, cmp.values[lastIdx], c.muted, behind ? -10 : 12);
@@ -1065,8 +1089,8 @@ return `<span class="letting-chart-legend-item">${escapeHtml(r.label || 'Room')}
 Object.values(CHANNELS).forEach((ch) => items.push(`<span class="letting-chart-legend-item"><span class="${ch.striped ? 'occ-key-striped' : 'occ-key-solid'}"></span>${escapeHtml(ch.label)}</span>`));
 items.push('<span class="letting-chart-legend-item"><span class="occ-key-hatch"></span>Cancelled</span>');
 if ((data.airbnbBlocks || []).length) items.push('<span class="letting-chart-legend-item"><span class="occ-key-blocked"></span>Blocked on Airbnb</span>');
-if (projectionForMonth(state.ym)) items.push('<span class="letting-chart-legend-item"><span class="occ-key-proj"></span>Projected: free nights shaded by chance of being booked, one possible fill dashed</span>');
-if (projectionForMonth(state.ym) && deadVoidsOf().filter(inPickedRoom).length) items.push('<span class="letting-chart-legend-item"><span class="occ-key-dead"></span>Dead void: expected to fill under a night</span>');
+if (projFor(state.ym)) items.push('<span class="letting-chart-legend-item"><span class="occ-key-proj"></span>Projected: free nights shaded by chance of being booked, one possible fill dashed</span>');
+if (projFor(state.ym) && deadVoidsOf().filter(inPickedRoom).length) items.push('<span class="letting-chart-legend-item"><span class="occ-key-dead"></span>Dead void: expected to fill under a night</span>');
 el.innerHTML = items.join('');
 const sum = document.getElementById('occ-summary');
 if (sum) {
@@ -1080,7 +1104,7 @@ const split = Object.keys(byChannel).length > 1 ? `; ${Object.entries(byChannel)
 const cancelled = stays.filter((s) => s.status === 'cancelled' && nightsInMonth(s, state.ym) > 0).length;
 const roomNights = (state.room ? 1 : (nightRateRooms().length || 1)) * daysIn(state.ym);
 const unplaced = stays.unplacedCancellations ? `; ${stays.unplacedCancellations} older cancellation payout${stays.unplacedCancellations === 1 ? '' : 's'} couldn't be placed on a room` : '';
-const payouts = (stays.items || []).filter((it) => !it.start && it.date.slice(0, 7) === state.ym);
+const payouts = (stays.items || []).filter((it) => !it.start && inPeriod(state.ym, it.date));
 const payoutNote = state.metric === 'revenue' && payouts.length ? `. Revenue includes £${Math.round(payouts.reduce((a, p) => a + p.gross, 0)).toLocaleString('en-GB')} from ${payouts.length} payout${payouts.length === 1 ? '' : 's'} with no stay dates (cancellations and historic entries)` : '';
 const undrawn = stays.unplacedIncome ? `; ${stays.unplacedIncome} ledger income entr${stays.unplacedIncome === 1 ? 'y' : 'ies'} couldn't be placed on a room (counted in revenue, not drawn)` : '';
 const check = reconcileNote(stays);
@@ -1092,6 +1116,7 @@ sum.textContent = `${inMonth.length} booking${inMonth.length === 1 ? '' : 's'}, 
 // chart so a gap between the two shows up here rather than being taken on trust.
 function reconcileNote(stays) {
 if (state.metric !== 'revenue' || state.channel || state.room) return ''; // Income by month counts every channel and room
+if (isRolling(state.ym)) return ''; // Income by month is by calendar month: nothing to check a rolling period against
 const months = [state.ym, ...compareMonths(state.ym, state.compare)].filter((m) => m < currentYm());
 return months.map((ym) => {
 const series = seriesFor(stays, ym, 'revenue', todayStr());
@@ -1110,9 +1135,9 @@ function renderIncomeTrace(stays) {
 const el = document.getElementById('occ-income-trace');
 if (!el) return;
 const first = dayStr(state.ym, 1);
-const next = dayStr(addMonths(state.ym, 1), 1);
+const next = dayStr(periodAdd(state.ym, 1), 1);
 const rows = (stays.trace || [])
-.filter(({ it }) => (it.start ? it.start < next && it.end > first : (it.date || '').slice(0, 7) === state.ym))
+.filter(({ it }) => (it.start ? it.start < next && it.end > first : inPeriod(state.ym, it.date || '')))
 .sort((a, b) => (a.it.start || a.it.date).localeCompare(b.it.start || b.it.date));
 const roomName = (id) => ((data.airbnbListings || []).find((l) => l.id === id) || {}).label || 'a room';
 const goto = '<span class="inline-goto-link" role="button" tabindex="0" data-goto-tab="finances" data-goto-target="#letting-list">Letting income</span>';
@@ -1179,7 +1204,7 @@ const nBad = list.filter((s) => gapsOf(s).includes('baddate')).length;
 const rows = list.map((s) => {
 const gaps = gapsOf(s);
 const room = (data.airbnbListings || []).find((l) => l.id === s.listingId);
-const where = months.map((m) => ({ m, n: nightsInMonth(s, m) })).filter((x) => x.n > 0).map((x) => `${x.n} night${x.n === 1 ? '' : 's'} in ${escapeHtml(longMonth(x.m).split(' ')[0])}`).join(', ');
+const where = months.map((m) => ({ m, n: nightsInMonth(s, m) })).filter((x) => x.n > 0).map((x) => `${x.n} night${x.n === 1 ? '' : 's'} in ${escapeHtml(periodShort(x.m))}`).join(', ');
 const entryOnly = String(s.id).startsWith('led:');
 const kind = s.status === 'cancelled' ? 'cancelled' : entryOnly ? 'income entry only' : 'stay';
 const link = entryOnly
@@ -1397,6 +1422,22 @@ state.ym = currentYm();
 const monthSel = document.getElementById('occ-month');
 fillMonthSelect();
 monthSel.addEventListener('change', () => { state.ym = monthSel.value; renderLettingOccupancy(); });
+// v955: the Period box. A rolling period replaces the month for both charts; the month box is put aside.
+const periodSel = document.getElementById('occ-period');
+const applyPeriod = () => {
+const v = periodSel.value;
+monthSel.disabled = v !== 'month';
+if (v === 'next30') state.ym = `R:${todayStr()}`;
+else if (v === 'last30') state.ym = `R:${dateStrAdd(todayStr(), -(ROLL_DAYS - 1))}`;
+else state.ym = monthSel.value || currentYm();
+const cmp = document.getElementById('pace-compare');
+if (cmp) [...cmp.options].forEach((o) => { o.textContent = (v === 'month' ? { prev: 'Last month', prev3: 'Last 3 months (average)', lastyear: 'This month last year' } : { prev: 'The 30 days before', prev3: 'The 90 days before (average)', lastyear: 'Same 30 days last year' })[o.value]; });
+try { localStorage.setItem('occ-period', v); } catch (err) { /* private window */ }
+renderLettingOccupancy();
+};
+try { const saved = localStorage.getItem('occ-period'); if (saved) periodSel.value = saved; } catch (err) { /* private window */ }
+periodSel.addEventListener('change', applyPeriod);
+if (periodSel.value !== 'month') applyPeriod();
 try { state.room = localStorage.getItem('occ-room') || ''; } catch (err) { state.room = ''; }
 document.getElementById('occ-room').addEventListener('change', (e) => {
 state.room = e.target.value;

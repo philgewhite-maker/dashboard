@@ -14,6 +14,7 @@
 // charged, and the sweep skips anything already written. It runs on app
 // open, so a stay that ended while you were away is picked up the next
 // time you look rather than needing a button.
+import { createMonthWindow } from './monthwindow.js';
 import { data, queueSave } from '../state.js';
 import { createViewGate } from '../viewstamp.js';
 import { escapeHtml, uid, logoBadgeHtml, bindLogoFallbacks } from '../utils.js';
@@ -1343,6 +1344,10 @@ renderLettingTaxSettings();
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LETTING_CHART_MONTHS_BACK = 14; // + the current month itself = 15
 const LETTING_CHART_MONTHS_FORWARD = 6;
+// v955: both month charts scroll and zoom (monthwindow.js). The constants above are their default view;
+// they can be moved back up to ten years and forward up to 12 months (the weekly long projection's reach).
+const incomeWindow = createMonthWindow({ key: 'income', span: LETTING_CHART_MONTHS_BACK + 1 + LETTING_CHART_MONTHS_FORWARD, end: LETTING_CHART_MONTHS_FORWARD, maxForward: 12 });
+const nightRateWindow = createMonthWindow({ key: 'night-rate', span: LETTING_CHART_MONTHS_BACK + 1 + LETTING_CHART_MONTHS_FORWARD, end: LETTING_CHART_MONTHS_FORWARD, maxForward: 12 });
 
 // Two flat monthly targets per owner-group, regardless of days-in-month
 // -- "per calendar month" means the same number every month, not
@@ -1574,8 +1579,9 @@ return items;
 // just where the money actually goes.
 function lettingChartData() {
 const current = currentMonthYm();
-const baseStart = addMonths(current, -LETTING_CHART_MONTHS_BACK);
-const endYm = addMonths(current, LETTING_CHART_MONTHS_FORWARD);
+const win = incomeWindow.offsets();
+const baseStart = addMonths(current, -win.back);
+const endYm = addMonths(current, win.forward);
 const baseMonthSet = new Set(monthRange(baseStart, endYm));
 
 const groupMeta = lettingChartGroups();
@@ -2148,6 +2154,8 @@ lettingChartHoverIndex = (i >= 0 && i < months.length) ? i : null;
 renderLettingChart();
 });
 canvas.addEventListener('pointerleave', () => { lettingChartHoverIndex = null; renderLettingChart(); });
+incomeWindow.bind(document.getElementById('letting-chart-window'), canvas, () => (lettingChartLastPlot ? lettingChartLastPlot.bw : 0));
+incomeWindow.onChange(() => { lettingChartHoverIndex = null; renderLettingChart(); });
 // A canvas measured while its tab is hidden gets 0x0 -- re-render once the
 // Finances tab is actually shown, same fix updateTabBarHeightVar (app.js)
 // already uses for its own hidden-on-load measurement.
@@ -2448,8 +2456,9 @@ return b && b.stayCount > 0 ? b.nightsSum / b.stayCount : null;
 
 function nightRateChartData() {
 const current = currentMonthYm();
-const baseStart = addMonths(current, -LETTING_CHART_MONTHS_BACK);
-const endYm = addMonths(current, LETTING_CHART_MONTHS_FORWARD);
+const win = nightRateWindow.offsets();
+const baseStart = addMonths(current, -win.back);
+const endYm = addMonths(current, win.forward);
 const months = monthRange(baseStart, endYm);
 const listings = nightRateListings();
 const perListingByMonth = new Map();
@@ -3043,6 +3052,8 @@ nightRateChartHoverIndex = (i >= 0 && i < months.length) ? i : null;
 renderNightRateChart();
 });
 canvas.addEventListener('pointerleave', () => { nightRateChartHoverIndex = null; renderNightRateChart(); });
+nightRateWindow.bind(document.getElementById('night-rate-chart-window'), canvas, () => (nightRateChartLastPlot ? nightRateChartLastPlot.bw : 0));
+nightRateWindow.onChange(() => { nightRateChartHoverIndex = null; renderNightRateChart(); });
 document.querySelectorAll('[data-night-rate-mode]').forEach((btn) => {
 btn.addEventListener('click', () => {
 nightRateChartMode = btn.dataset.nightRateMode;
