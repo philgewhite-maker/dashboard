@@ -146,13 +146,18 @@ out.push({ t, temp: h.temperature_2m[i], rh: h.relative_humidity_2m[i], dew: h.d
 return out;
 }
 
+// v966: the range is captured when the load starts. Before, picking 2d while the 7d load was still running dropped
+// the 2d request, and the 7d answer was then filed under whatever range was selected when it arrived (2d), so 2d
+// showed a week. A range picked mid-load now loads as soon as the current one finishes.
+let histWanted = null;
 async function loadHistory(force = false) {
-const cached = histCache[range];
+const want = range;
+const cached = histCache[want];
 if (!force && cached && Date.now() - cached.at < 10 * 60 * 1000) { renderHistory(); return; }
-if (histBusy) return;
+if (histBusy) { histWanted = { range: want, force }; renderHistory(); return; }
 histBusy = true; histError = '';
 renderHistory();
-const days = RANGES.find((r) => r[0] === range)[1];
+const days = RANGES.find((r) => r[0] === want)[1];
 const to = Math.floor(Date.now() / 1000);
 const from = to - days * 86400;
 try {
@@ -160,13 +165,15 @@ const [hist, outdoor] = await Promise.all([
 run('climate.history', { from, to }, { timeoutMs: 60000 }),
 fetchOutdoor(from, to).catch((e) => ({ error: e.message })),
 ]);
-histCache[range] = { at: Date.now(), hist, outdoor };
+histCache[want] = { at: Date.now(), hist, outdoor };
 } catch (err) {
 const m = (err && err.message) || String(err);
 histError = /doesn't know the verb/i.test(m) ? 'The home agent needs updating to 1.23 to keep a history.' : m;
 } finally {
 histBusy = false;
 }
+const next = histWanted; histWanted = null;
+if (next && next.range === range) { loadHistory(next.force); return; }
 renderHistory();
 }
 
