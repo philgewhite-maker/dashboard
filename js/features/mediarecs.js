@@ -20,7 +20,7 @@
 import { safeHref, todayStr } from '../utils.js';
 import { data, queueSave, blankMediaRecCandidate, MEDIA_KINDS } from '../state.js';
 import { escapeHtml, stripHtmlForExtraction } from '../utils.js';
-import { searchTitle, watchProviders, subscriptionFor, collapseProviders, shortProviderName } from '../catalogue.js';
+import { splitSeason, titleKey, searchTitle, watchProviders, subscriptionFor, collapseProviders, shortProviderName } from '../catalogue.js';
 
 const KIND_LABEL = Object.fromEntries(MEDIA_KINDS.map((k) => [k.kind, k.label]));
 
@@ -252,8 +252,11 @@ async function resolveCandidate(raw, prefs) {
 const kind = raw.kind;
 let matched = null;
 try {
-const candidates = await searchTitle(kind, raw.title);
-matched = candidates.find((c) => c.title.trim().toLowerCase() === raw.title.trim().toLowerCase()) || candidates[0] || null;
+let candidates = await searchTitle(kind, raw.title);
+// v964: "Percy Jackson and the Olympians Season 3" finds nothing on TMDb as typed; the series does.
+const bare = splitSeason(raw.title).title;
+if (!candidates.length && bare !== raw.title) candidates = await searchTitle(kind, bare);
+matched = candidates.find((c) => titleKey(c.title) === titleKey(bare)) || candidates[0] || null;
 } catch (err) {
 console.error(`Catalogue lookup failed for "${raw.title}":`, err);
 }
@@ -464,8 +467,50 @@ return changed;
 // self-healing shape as dedupeCandidates() below.
 const NON_PREFERRED_GENRE_CAP = 3;
 
+// v964: a candidate saved without a TMDb match (the check ran on a device without the TMDb key, TMDb was down,
+// or the title carried a season qualifier) is looked up again in the background, a few per render, and again a
+// week after a miss. Only a confident match is applied (catalogue.js confidentMatch).
+const candidateAttempted = new Set();
+const CANDIDATE_RETRY_DAYS = 7;
+async function fillCandidate(c) {
+const { confidentMatch } = await import('../catalogue.js');
+let match;
+try { match = await confidentMatch(c.kind, c.title, c.year); } catch (err) {
+if (err && err.name === 'MissingTmdbKeyError') return; // leave it for a device that has the key
+console.warn(`Catalogue lookup failed for "${c.title}":`, err);
+return;
+}
+c.catalogueTriedAt = new Date().toISOString();
+if (match) {
+const season = seasonNote(c.title, match.title);
+c.title = match.title;
+if (season && !c.seasonNote) c.seasonNote = season;
+c.externalIds = { ...(c.externalIds || {}), ...match.externalIds };
+if (!c.imageUrl) c.imageUrl = match.imageUrl || '';
+if (!c.link) c.link = match.link || '';
+if (!c.year) c.year = match.year || '';
+if (!(c.genres || []).length) c.genres = match.genres || [];
+if (!c.rating) c.rating = match.rating || 0;
+try {
+const where = await watchProviders(c.externalIds);
+if (where) { c.providers = collapseProviders(where.flatrate); c.onSubscription = c.providers.filter((name) => subscriptionFor(name, data.subscriptions || [])); }
+} catch (err) { console.warn(`Streaming availability lookup failed for "${c.title}":`, err); }
+c.score = scoreCandidate(c, data.prefs.mediaPreferences || {});
+}
+queueSave();
+renderMediaRecs();
+}
+function fillPendingCandidates() {
+const due = (c) => !c.catalogueTriedAt || (Date.now() - Date.parse(c.catalogueTriedAt)) / 86400000 >= CANDIDATE_RETRY_DAYS;
+(data.mediaRecCandidates || [])
+.filter((c) => c.status === 'pending' && (c.kind === 'film' || c.kind === 'tv') && !(c.externalIds || {}).tmdb && due(c) && !candidateAttempted.has(c.id))
+.slice(0, 4)
+.forEach((c) => { candidateAttempted.add(c.id); fillCandidate(c); });
+}
+
 function pendingSorted() {
 dedupeCandidates();
+fillPendingCandidates();
 const pending = (data.mediaRecCandidates || []).filter((c) => c.status === 'pending').sort((a, b) => b.score - a.score);
 const prefGenres = ((data.prefs.mediaPreferences || {}).genres || []).map((g) => g.toLowerCase());
 if (!prefGenres.length) return pending;

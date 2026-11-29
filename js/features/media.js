@@ -22,6 +22,7 @@ const STATUS_LABEL = Object.fromEntries(MEDIA_STATUSES.map((s) => [s.status, s.l
 // Watched and dropped are both "finished with", so the default view is
 // everything still outstanding rather than a status-by-status filter.
 const OPEN_STATUSES = ['wanted', 'available'];
+const CATALOGUE_RETRY_DAYS = 7;
 
 let kindFilter = 'all';
 let showFinished = false;
@@ -302,6 +303,7 @@ return collapseProviders(w.flatrate).some((name) => subscriptionFor(name, data.s
 }
 
 function renderMedia() {
+mergeExistingDuplicates();
 const list = document.getElementById('media-list');
 if (!list) return; // tab not in this build's DOM
 if (editingId) {
@@ -430,7 +432,84 @@ const enrichAttempted = new Set();
 // a series with a catalogue id -- and sharing one set would let whichever
 // ran first silence the other.
 const tvdbAttempted = new Set();
+const catalogueAttempted = new Set();
+
+// v964: a film or series added by title alone (a pasted list, Telegram, a recommendation TMDb hadn't matched
+// yet) has no catalogue id, so no poster, year or where-to-watch. Looked up in the background by its title,
+// season qualifier dropped; only a confident match is applied (catalogue.js confidentMatch). A miss is tried
+// again after a week. If the match is a series already on the list, the two are merged (mergeMediaDuplicate).
+async function fillCatalogue(item) {
+const { confidentMatch, splitSeason } = await import('../catalogue.js');
+let match = null;
+try {
+match = await confidentMatch(item.kind, item.title, item.year);
+} catch (err) {
+if (err instanceof MissingTmdbKeyError) return;
+console.warn(`Catalogue lookup failed for "${item.title}":`, err);
+return;
+}
+const live = data.mediaItems.find((m) => m.id === item.id);
+if (!live) return;
+live.catalogueTriedAt = new Date().toISOString();
+if (!match) { queueSave(); return; }
+const { season } = splitSeason(live.title);
+live.externalIds = { ...(live.externalIds || {}), ...match.externalIds };
+if (!live.imageUrl && match.imageUrl) live.imageUrl = match.imageUrl;
+if (!live.link && match.link) live.link = match.link;
+if (!live.year && match.year) live.year = match.year;
+if (season) {
+live.title = match.title;
+if (!String(live.notes || '').includes(season)) live.notes = [`${season} recommended.`, live.notes].filter(Boolean).join(' ');
+}
+const other = data.mediaItems.find((m) => m.id !== live.id && (m.externalIds || {}).tmdb === live.externalIds.tmdb);
+const kept = other ? mergeMediaDuplicate(other, live) : live;
+queueSave();
+renderMedia();
+if (kept.externalIds.tmdb && !kept.whereToWatch) fillWhereToWatch(kept);
+}
+
+// v964: two rows for the same work (the series and "… Season 3", or one title added twice). The older row is kept
+// with its Plex, monitoring and watch state; the newer one's notes, photos and source are folded into it, then
+// it is removed. Returns the row kept.
+function mergeMediaDuplicate(keep, drop) {
+const order = ['wanted', 'available', 'done', 'dropped'];
+const notes = [keep.notes, drop.notes].map((n) => String(n || '').trim()).filter(Boolean);
+keep.notes = [...new Set(notes)].join(' ');
+keep.photoIds = [...new Set([...(keep.photoIds || []), ...(drop.photoIds || [])])];
+if (!keep.imageUrl && drop.imageUrl) keep.imageUrl = drop.imageUrl;
+if (!keep.source && drop.source) keep.source = drop.source;
+if (!keep.requestedBy && drop.requestedBy) keep.requestedBy = drop.requestedBy;
+keep.externalIds = { ...(drop.externalIds || {}), ...(keep.externalIds || {}) };
+// A newer row marked done (you watched it) beats an older one still wanted.
+if (order.indexOf(drop.status) > order.indexOf(keep.status) && drop.status === 'done') { keep.status = 'done'; keep.doneAt = drop.doneAt || todayStr(); }
+data.mediaItems = data.mediaItems.filter((m) => m.id !== drop.id);
+console.info(`Media: "${drop.title}" merged into "${keep.title}" (same TMDb entry ${keep.externalIds.tmdb}).`);
+return keep;
+}
+
+// v964: rows already sharing a TMDb id (from before the merge existed), merged once per render pass.
+function mergeExistingDuplicates() {
+const byTmdb = new Map();
+let changed = false;
+[...data.mediaItems].reverse().forEach((m) => { // oldest first, so the older row is the one kept
+const id = (m.externalIds || {}).tmdb;
+if (!id) return;
+const first = byTmdb.get(id);
+if (first) { mergeMediaDuplicate(first, m); changed = true; } else byTmdb.set(id, m);
+});
+if (changed) queueSave();
+return changed;
+}
+
 function enrichPending() {
+const dueAgain = (m) => !m.catalogueTriedAt || (Date.now() - Date.parse(m.catalogueTriedAt)) / 86400000 >= CATALOGUE_RETRY_DAYS;
+data.mediaItems
+.filter((m) => (m.kind === 'film' || m.kind === 'tv') && !(m.externalIds || {}).tmdb && !looksLikeUrl(m.title) && dueAgain(m) && !catalogueAttempted.has(m.id))
+.slice(0, 3)
+.forEach((m) => {
+catalogueAttempted.add(m.id);
+fillCatalogue(m);
+});
 data.mediaItems
 .filter((m) => m.link && (looksLikeUrl(m.title) || !m.imageUrl) && !enrichAttempted.has(m.id))
 .slice(0, 3)

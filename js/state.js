@@ -869,6 +869,9 @@ watchlistAddedAt: '',
 // row so "when did I watch / read / hear that" has an answer.
 doneAt: '',
 whereToWatch: null, // {checkedAt, region, flatrate[], rent[], buy[], link} from TMDb
+// v964: when a film/series with no catalogue id was last looked up on TMDb by its title (ISO). A miss is retried
+// after a week, since a title announced before TMDb lists it appears there later.
+catalogueTriedAt: '',
 // Monitoring in Sonarr/Radarr, once you have said yes to it:
 // {service, tvdbId, filter:[session names], askedAt, enabledAt, lastRun}.
 // `filter` is the sessions worth keeping for a series that puts several
@@ -973,6 +976,7 @@ providers: [], // every streaming provider TMDb lists for it (collapseProviders'
 onSubscription: [], // the subset of `providers` already matched to a data.subscriptions row
 score: 0, aiPick: false,
 sourceLabel: '', sourceUrl: '',
+catalogueTriedAt: '', // v964: last background TMDb lookup of a candidate saved without a match (mediarecs.js fillCandidate)
 status: 'pending', // pending | added | dismissed
 foundAt: new Date().toISOString(),
 ...fields,

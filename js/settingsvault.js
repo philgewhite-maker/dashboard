@@ -25,6 +25,9 @@ import { hashValue } from './sync/collections.js';
 // to be able to read the vault at all, and pairing already carries them.
 const SYNCABLE = [
 { key: 'anthropicApiKey', label: 'Anthropic API key', domId: 'anthropic-key-input', secret: true, byDefault: true },
+// v964: carried so every device can look titles up (a recommendations check on a device without it matched nothing).
+// followIfEmpty: a device with no value of its own takes it from the vault even if it had chosen its list before.
+{ key: 'tmdbApiKey', label: 'TMDb API key', domId: 'tmdb-key-input', secret: true, byDefault: true, followIfEmpty: true },
 { key: 'notionProxyUrl', label: 'Notion proxy URL', domId: 'notion-url-input', byDefault: true },
 { key: 'notionDatabaseId', label: 'Notion database id', domId: 'notion-db-input', byDefault: true },
 { key: 'telegramBotUrl', label: 'Telegram bot URL', domId: 'telegrambot-url-input' },
@@ -64,7 +67,8 @@ let vaultChanged = false, optedChanged = false, metaChanged = false;
 for (const item of SYNCABLE) {
 const key = item.key;
 const entry = entries()[key];
-const mine = opted.includes(key);
+let mine = opted.includes(key);
+if (!mine && item.followIfEmpty && entry && entry.env && !entry.removed && !String(settings[key] || '')) { opted.push(key); optedChanged = true; mine = true; }
 
 if (entry && entry.removed) {
 // Another device stopped syncing this one: follow, keep the local value.

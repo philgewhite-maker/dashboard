@@ -604,6 +604,43 @@ function genreNames(ids) {
 return (ids || []).map((id) => TMDB_GENRES[id]).filter(Boolean);
 }
 
+// v964: a title as a recommendation names it, minus a season qualifier ("Percy Jackson and the Olympians Season 3",
+// "MobLand: Series 2", "Stranger Things S5"), so it finds the series and can be matched to the one already listed.
+// Returns {title, season} with season '' when there was none. A bare trailing number is NOT stripped: shows are
+// genuinely titled that way ("Stranger Things 4" aside, "12 12 12" is a title).
+function splitSeason(title) {
+const t = String(title || '').trim();
+const m = t.match(/^(.*?)[\s:,\-\u2013\u2014(]+(?:season|series)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\)?$/i)
+|| t.match(/^(.*?)[\s:,\-\u2013\u2014]+S(\d{1,2})$/);
+if (!m || !m[1].trim()) return { title: t, season: '' };
+return { title: m[1].trim(), season: `Season ${m[2].replace(/^./, (c) => c.toUpperCase())}` };
+}
+
+// Title comparison key: case, punctuation, "&"/"and" and a leading "The" don't matter.
+function titleKey(t) {
+return String(t || '').toLowerCase().replace(/&/g, 'and').replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+// v964: the one TMDb entry a bare title (and year, if known) confidently means, or null. Confident = the same
+// title once normalised, and within a year of the year given; with several such, the year decides, else the
+// most voted-on. Never a near-miss: a wrong poster is worse than none.
+async function confidentMatch(kind, title, year) {
+const { getLocalSettings } = await import('./state.js');
+// Thrown rather than an empty answer: a device without the key must not mark the title as looked up.
+if (!(await getLocalSettings()).tmdbApiKey) throw new MissingTmdbKeyError();
+const { title: base, season } = splitSeason(title);
+const results = await searchTmdb(base, kind);
+const want = titleKey(base);
+// A season's year is when that season airs, not when the series began, so it can't rule a series out.
+const y = season ? NaN : parseInt(year, 10);
+const same = results.filter((r) => titleKey(r.title) === want && (!y || !parseInt(r.year, 10) || Math.abs(parseInt(r.year, 10) - y) <= 1));
+if (!same.length) return null;
+if (same.length === 1) return same[0];
+const exactYear = y ? same.filter((r) => parseInt(r.year, 10) === y) : [];
+if (exactYear.length === 1) return exactYear[0];
+return (exactYear.length ? exactYear : same).slice().sort((a, b) => (b.votes || 0) - (a.votes || 0))[0];
+}
+
 async function searchTitle(kind, query) {
 const q = String(query || '').trim();
 if (!q) return [];
@@ -645,6 +682,7 @@ link: `https://www.themoviedb.org/${isTv ? 'tv' : 'movie'}/${r.id}`,
 // unchanged, long-stable search result shape.
 genres: genreNames(r.genre_ids),
 rating: r.vote_average || 0,
+votes: r.vote_count || 0,
 };
 })
 .filter((c) => c.title);
@@ -688,4 +726,4 @@ link: `https://musicbrainz.org/release-group/${g.id}`,
 })).filter((c) => c.title);
 }
 
-export { identifyUrl, catalogueLabel, artworkUrl, linkMetadata, ogImageFrom, searchTitle, watchProviders, subscriptionFor, collapseProviders, shortProviderName, tvdbSeriesInfo, tvdbSessions, tvdbSeasonNumbers, tvdbIdViaTmdb, defaultSessionFilter, CATALOGUE_LABELS, MissingTmdbKeyError, TMDB_GENRES, genreNames };
+export { splitSeason, titleKey, confidentMatch, identifyUrl, catalogueLabel, artworkUrl, linkMetadata, ogImageFrom, searchTitle, watchProviders, subscriptionFor, collapseProviders, shortProviderName, tvdbSeriesInfo, tvdbSessions, tvdbSeasonNumbers, tvdbIdViaTmdb, defaultSessionFilter, CATALOGUE_LABELS, MissingTmdbKeyError, TMDB_GENRES, genreNames };
