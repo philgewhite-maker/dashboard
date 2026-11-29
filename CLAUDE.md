@@ -261,7 +261,7 @@ current `rev`, then `POST {rev, action:"append", field:"agentInbox", value}`
 with header `X-Agent-Secret`. Batch shape and the projectKey/groupKey slug
 convention are documented at the top of `server/agent-write.php`
 (use `projectKey: "dashboard"`, groups `build` / `test-deploy`, contexts
-`With Claude` for build steps). State the returned batch id in chat. Only runs
+`With Claude` for build steps). In chat, name the batch by its label and the time it was pushed (UK time, from the response's `updatedAt`), never by its id: the user can't see ids in the app. Only runs
 from a session on this PC — a cloud session has no access to that file.
 
 **Do this by default, without asking.** Whenever work leaves a step only the
@@ -269,7 +269,7 @@ user can do (uploading a server file they must deploy,
 running a command on the NAS/web host, a data update or migration they must
 trigger, a device they must reload or test, a decision they owe), push it to
 the agent inbox as a task in the same turn, then say in the reply that you
-did and give the batch id. One batch per piece of work, at the end of it,
+did and name it by label and push time (not id). One batch per piece of work, at the end of it,
 not one per step. Server deployments go under the `test-deploy` group; things
 Claude still has to build go under `build` with `With Claude`. Before pushing,
 `GET ?fields=agentInbox` and skip anything already pending there, so repeated
