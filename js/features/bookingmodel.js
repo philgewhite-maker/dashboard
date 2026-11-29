@@ -2339,7 +2339,8 @@ out.adj = raw.N.map((n, m) => (n + MONTH_SHRINK_K) / (out.L * XS[m] + MONTH_SHRI
 const expR = raw.Xr.reduce((a, x, m) => a + out.L * out.adj[m] * x, 0);
 S = Math.min(STEP_MAX, Math.max(STEP_MIN, (raw.nr + STEP_K) / (expR + STEP_K)));
 }
-const r = stepRampOf(ctx)(dayNum(ctx.today));
+// ctx.stepAt (hindcast only, modelbacktest.js): the day whose ramp the level is set at, instead of today.
+const r = stepRampOf(ctx)(dayNum(ctx.stepAt || ctx.today));
 out.step = { S, nr: raw.nr, Lpre: out.L, r };
 out.L *= 1 + (S - 1) * r; // today's footing: the projection runs at the level reached by today
 }
@@ -3010,7 +3011,8 @@ let autoDemandMemo = { key: '', value: null };
 function autoDemandFor(rooms, stays, today) {
 const projections = (data.bookingProjections || []).filter((p) => (p.modelVersion || 1) === MODEL_VERSION);
 const last = projections.reduce((m, p) => (String(p.madeAt) > m ? String(p.madeAt) : m), '');
-const key = `${today}|${projections.length}|${last}|${stays.length}|${stays.reduce((a, x) => a + (x.status === 'stay' ? 1 : 0), 0)}`;
+const hc = data.bookingHindcast && Number(data.bookingHindcast.modelVersion) === MODEL_VERSION && Array.isArray(data.bookingHindcast.rows) ? data.bookingHindcast : null;
+const key = `${today}|${projections.length}|${last}|${hc ? hc.madeAt : ''}|${stays.length}|${stays.reduce((a, x) => a + (x.status === 'stay' ? 1 : 0), 0)}`;
 if (autoDemandMemo.key === key) return autoDemandMemo.value;
 const roomOf = new Map();
 rooms.forEach((r) => r.listingIds.forEach((id) => roomOf.set(id, r.key)));
@@ -3036,7 +3038,18 @@ if (!seen.has(k)) seen.set(k, { p: (v.nightProb || [])[i] || 0, d, booked: booke
 }
 });
 });
-const value = autoDemandFrom([...seen.values()]);
+// Hindcast seed (modelbacktest.js hindcastSeed): this model version replayed from past dates, scored the same way.
+// It fills only nights no saved projection of this version covered, so real projections take over as they pass.
+let hindcast = 0;
+if (hc) hc.rows.forEach((r) => {
+const n = dayNum(r.date);
+if (!Number.isFinite(n) || n >= T) return;
+const k = `${r.roomKey}|${n}`;
+if (seen.has(k)) return;
+seen.set(k, { p: Number(r.p) || 0, d: 1, booked: booked.has(k) });
+hindcast++;
+});
+const value = { ...autoDemandFrom([...seen.values()]), hindcast, hindcastMadeAt: hc ? hc.madeAt : '' };
 autoDemandMemo = { key, value };
 return value;
 }

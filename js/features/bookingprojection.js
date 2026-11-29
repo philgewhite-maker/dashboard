@@ -215,15 +215,19 @@ return { error: String(err.message || err) };
 }
 }
 
+// A long run (LONG_SPAN) of the current model version made in the last LONG_EVERY_DAYS. v959: the version counts too,
+// so a model upgrade re-runs the far months instead of leaving them on the old model's long run.
+function hasFreshLong(model, today = todayStr()) {
+const longEnd = model.defaultProjectionEnd(today, LONG_SPAN);
+return (data.bookingProjections || []).some((x) => String(x.to) >= longEnd && Number(x.modelVersion || 1) === Number(model.MODEL_VERSION) && daysBetween(x.today || today, today) < LONG_EVERY_DAYS);
+}
 // v953: the scheduled task (scheduled.js 'projection'). A standard run when there is none from today or the
 // model has changed since the latest; a long run when none reaching LONG_SPAN was made in LONG_EVERY_DAYS.
 async function scheduledProjection() {
 const model = await import('./bookingmodel.js');
 const today = todayStr();
 const p = latestProjection();
-const longEnd = model.defaultProjectionEnd(today, LONG_SPAN);
-const hasLong = (data.bookingProjections || []).some((x) => String(x.to) >= longEnd && daysBetween(x.today || today, today) < LONG_EVERY_DAYS);
-if (!hasLong) return refreshProjection({ months: LONG_SPAN });
+if (!hasFreshLong(model, today)) return refreshProjection({ months: LONG_SPAN });
 if (!p || p.today !== today || Number(p.modelVersion || 1) !== Number(model.MODEL_VERSION)) return refreshProjection();
 return { skipped: true };
 }
@@ -233,8 +237,39 @@ async function refreshIfModelChanged() {
 const p = latestProjection();
 if (!p) return;
 const model = await import('./bookingmodel.js');
-if (Number(p.modelVersion || 1) !== Number(model.MODEL_VERSION)) await refreshProjection();
+// v959: a new version re-runs the long projection (it covers the standard months too), not just the standard one.
+if (!hasFreshLong(model)) await refreshProjection({ months: LONG_SPAN });
+else if (Number(p.modelVersion || 1) !== Number(model.MODEL_VERSION)) await refreshProjection();
+await ensureHindcast();
 }
+
+// The hindcast seed for the bled-in demand factor (modelbacktest.js hindcastSeed): run once per model version,
+// after its first projection, or on demand from the model review. When it moves the factor, the projection is
+// re-run so the charts use it.
+let hindcastBusy = null;
+async function runHindcast(onProgress) {
+if (hindcastBusy) return hindcastBusy;
+hindcastBusy = (async () => {
+const model = await import('./bookingmodel.js');
+const before = model.buildContext().scale.demand || 1;
+const { hindcastSeed } = await import('./modelbacktest.js');
+const r = await hindcastSeed({ onProgress });
+data.bookingHindcast = r;
+queueSave();
+const after = model.buildContext().scale.demand || 1;
+if (Math.abs(after / before - 1) > 0.005 && latestProjection()) await refreshProjection({ months: LONG_SPAN });
+document.dispatchEvent(new CustomEvent('hindcast-updated'));
+return { result: r, before, after };
+})();
+try { return await hindcastBusy; } finally { hindcastBusy = null; }
+}
+async function ensureHindcast() {
+const model = await import('./bookingmodel.js');
+const h = data.bookingHindcast;
+if (h && Number(h.modelVersion) === Number(model.MODEL_VERSION)) return;
+try { await runHindcast(); } catch (err) { console.error('Hindcast failed:', err); }
+}
+const hindcastRunning = () => !!hindcastBusy;
 
 // The month whose model review is due: in the first ten days of a month, last month, if saved
 // projections cover at least ten of its nights that have now passed and the review hasn't been opened
@@ -254,4 +289,4 @@ const asked = (data.bookingRequests || []).filter((q) => String(q.receivedAt || 
 return asked >= 5 ? prev : '';
 }
 
-export { scheduledProjection, refreshIfModelChanged, STANDARD_SPAN, LONG_SPAN, latestProjection, projectionForMonth, projectedNights, projectedByDate, runProjection, refreshProjection, isDeadVoid, deadVoidsOf, DEAD_VOID_NIGHTS, statusText, ageDays, showProjection, reviewDueMonth, STALE_DAYS };
+export { runHindcast, hindcastRunning, scheduledProjection, refreshIfModelChanged, STANDARD_SPAN, LONG_SPAN, latestProjection, projectionForMonth, projectedNights, projectedByDate, runProjection, refreshProjection, isDeadVoid, deadVoidsOf, DEAD_VOID_NIGHTS, statusText, ageDays, showProjection, reviewDueMonth, STALE_DAYS };

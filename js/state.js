@@ -2797,6 +2797,8 @@ climateReading: null,
 climateSensorZones: {},
 // Last command the dashboard sent each blind {blindId: {cmd, at}}, js/features/blinds.js: shown on RTS blinds' buttons, which can't report a position.
 blindLastSent: {},
+// Hindcast seed for the bled-in demand factor (modelbacktest.js hindcastSeed): {modelVersion, madeAt, today, asOf[], runs, rows:[{roomKey, date, p}], perDate[]}, or null.
+bookingHindcast: null,
 // Hosts that refused the web host with a 403 -- {host: {at}}. Remembered
 // so a check goes straight to the home agent for them instead of
 // spending a doomed request and its spacing on every URL first. Re-tried
@@ -3014,6 +3016,7 @@ if (data.heatingReading === undefined) data.heatingReading = null;
 if (data.climateReading === undefined) data.climateReading = null;
 if (!data.climateSensorZones || typeof data.climateSensorZones !== 'object') data.climateSensorZones = {};
 if (!data.blindLastSent || typeof data.blindLastSent !== 'object') data.blindLastSent = {};
+if (data.bookingHindcast && (typeof data.bookingHindcast !== 'object' || !Array.isArray(data.bookingHindcast.rows))) data.bookingHindcast = null;
 if (!data.proxyRefusals || typeof data.proxyRefusals !== 'object') data.proxyRefusals = {};
 if (!Array.isArray(data.lettingLedger)) data.lettingLedger = [];
 if (!Array.isArray(data.loans)) data.loans = [];

@@ -167,7 +167,8 @@ const f = demandInForce();
 const a = f.auto;
 if (f.manual) return [{ kind: 'note', text: `Held at ×${f.factor.toFixed(2)}, a factor you applied. The scored nights would give ×${a ? a.factor.toFixed(2) : '1.00'} by now; go back to that below.` }];
 if (!a || !a.n) return [{ kind: 'note', text: 'Demand factor ×1.00: no scored nights yet. It starts moving by itself as soon as projected nights pass.' }];
-return [{ kind: 'note', text: `Demand factor ×${a.factor.toFixed(2)}, bled in from ${a.n} scored night${a.n === 1 ? '' : 's'}: ${a.emptyAct} stayed empty against ${a.emptyExp.toFixed(1)} expected at ×1.00, which on its own says ×${a.raw.toFixed(2)}. It counts ${Math.round(a.weight * 100)}% of that so far (${a.n} nights against ${AUTO_DEMAND_K} pseudo-nights at ×1.00) and moves further with every night that passes.` }];
+const seeded = a.hindcast ? ` ${a.hindcast} of them come from replaying this model version from past dates (the hindcast below); the rest from its own saved projections, which take over night by night.` : '';
+return [{ kind: 'note', text: `Demand factor ×${a.factor.toFixed(2)}, bled in from ${a.n} scored night${a.n === 1 ? '' : 's'}: ${a.emptyAct} stayed empty against ${a.emptyExp.toFixed(1)} expected at ×1.00, which on its own says ×${a.raw.toFixed(2)}. It counts ${Math.round(a.weight * 100)}% of that so far (${a.n} nights against ${AUTO_DEMAND_K} pseudo-nights at ×1.00) and moves further with every night that passes.${seeded}` }];
 }
 
 // ---- Accepted and declined estimates against outcomes --------------------------------------------
@@ -355,6 +356,7 @@ else lines.push(`<div class="sync-row" style="align-items:center;margin:2px 0;">
 if (dif.manual || cal.history.length) {
 lines.push(`<div class="sync-row" style="align-items:center;margin:2px 0;"><span class="settings-note" style="margin:0;">Applied by you so far: ${cal.history.length ? cal.history.map((h) => `${escapeHtml(h.on)} ×${Number(h.demand).toFixed(2)} (${h.note ? escapeHtml(h.note) : `from ${h.n} nights`})`).join('; ') : 'none'}.</span>${dif.manual ? '<button class="sync-btn sm inline" type="button" data-mr-reset>Back to the bled-in factor</button>' : ''}</div>`);
 }
+lines.push(hindcastHtml());
 lines.push(recentHtml());
 lines.push(earlyBlockHtml());
 // Requests.
@@ -372,6 +374,39 @@ return `<tr><td><span class="inline-goto-link" data-mr-open-request="${escapeHtm
 }).join('')}</tbody></table></div>`);
 }
 return lines.join('');
+}
+
+// The hindcast seed (bookingprojection.js runHindcast): what it replayed, and a button to replay again.
+const hindcastUi = { busy: false, msg: '', error: '' };
+function hindcastHtml() {
+const h = data.bookingHindcast && Number(data.bookingHindcast.modelVersion) === MODEL_VERSION ? data.bookingHindcast : null;
+const head = `<div style="margin:12px 0 4px;"><b style="font-size:12px;">Hindcast: this model replayed from past dates</b></div><div class="settings-note" style="margin:2px 0 6px;">A new model version has no saved projections of its own yet, so the demand factor above would sit at ×1.00 for weeks. Instead this model is run as if standing on past dates (weekly, from two weeks into the demand step in the settings above), using only what was known on each date, and the free nights it forecast are scored against what was booked. Its nights count in the factor exactly like the saved projections' do, and only for nights none of those covered. It runs by itself once per model version.</div>`;
+const btn = `<button class="sync-btn sm inline" type="button" data-mr-hindcast${hindcastUi.busy ? ' disabled' : ''}>${h ? 'Replay again' : 'Replay this model from past dates'}</button>`;
+const status = hindcastUi.busy ? escapeHtml(hindcastUi.msg || 'Replaying…') : hindcastUi.error ? `<span style="color:var(--red);">${escapeHtml(hindcastUi.error)}</span>` : escapeHtml(hindcastUi.msg);
+if (!h) return `${head}<div class="sync-row" style="align-items:center;margin:2px 0;">${btn}<span class="settings-note" style="margin:0;">${status || `Not run yet for model v${MODEL_VERSION}.`}</span></div>`;
+const rows = (h.perDate || []).map((d) => `<tr><td>${escapeHtml(short(d.asOf))}</td><td class="num">${d.error ? '–' : d.nights}</td><td class="num">${d.error ? '–' : d.booked}</td><td class="settings-note">${d.error ? escapeHtml(d.error) : ''}</td></tr>`).join('');
+const exp = (h.rows || []).reduce((a, r) => a + (Number(r.p) || 0), 0);
+const made = String(h.madeAt || '').slice(0, 10);
+return `${head}<div style="overflow-x:auto;"><table class="limits-table be-table"><thead><tr><th>Standing on</th><th class="num" title="Free nights first forecast from this date">New nights scored</th><th class="num">Booked since</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="sync-row" style="align-items:center;margin:4px 0;">${btn}<span class="settings-note" style="margin:0;">${status || `Replayed ${escapeHtml(made ? short(made) : '')} at ${h.runs} runs a date: ${(h.rows || []).length} free nights, ${exp.toFixed(1)} expected booked.`}</span></div>`;
+}
+async function runHindcastFromReview() {
+if (hindcastUi.busy) return;
+hindcastUi.busy = true; hindcastUi.error = ''; hindcastUi.msg = 'Replaying…';
+renderModelReview();
+try {
+const { runHindcast } = await import('./bookingprojection.js');
+const r = await runHindcast((done, total, asOf) => {
+hindcastUi.msg = `Replaying from ${short(asOf)} (${done} of ${total})…`;
+const el = document.querySelector('#model-review-body [data-mr-hindcast]');
+if (el && el.nextElementSibling) el.nextElementSibling.textContent = hindcastUi.msg;
+});
+hindcastUi.msg = r && Math.abs(r.after / r.before - 1) > 0.005 ? `Done: the demand factor moved ×${r.before.toFixed(2)} → ×${r.after.toFixed(2)}, and the projection was re-run with it.` : `Done: the demand factor stays ×${r ? r.after.toFixed(2) : '1.00'}.`;
+} catch (err) {
+hindcastUi.error = `The replay failed: ${err && err.message ? err.message : err}`;
+hindcastUi.msg = '';
+}
+hindcastUi.busy = false;
+renderModelReview();
 }
 
 let bound = false;
@@ -408,6 +443,7 @@ renderModelReview();
 return;
 }
 if (e.target.closest('[data-mr-early]')) { runEarly(); return; }
+if (e.target.closest('[data-mr-hindcast]')) { runHindcastFromReview(); return; }
 if (e.target.closest('[data-mr-recent-apply]')) { applyRecent(root); return; }
 if (e.target.closest('[data-mr-recent]')) { runRecent(); return; }
 if (e.target.closest('[data-mr-reset]')) {

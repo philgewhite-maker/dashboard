@@ -343,4 +343,79 @@ bias: r2(xs.reduce((a, z) => a + z.e, 0) / (xs.length || 1) * 100) / 100,
 return { today, asOf, horizon, staysScored, table, detail: acc };
 }
 
-export { backtest, priceBacktest };
+// Hindcast seed for the bled-in demand factor (bookingmodel.js autoDemandFor). A new model version starts with no
+// saved projections of its own, so the factor would sit at x1.00 until weeks of its own forecasts had passed. This
+// replays the current model from past dates instead: for each date T it rebuilds the world as known on T (truncate),
+// projects T .. today, and keeps each free night's forecast chance. A night is scored from the LATEST date at least
+// HINDCAST_MIN_LEAD days before it (else the first date that covered it): later dates have seen more of the step, so
+// their fitted step is nearer the one the model uses today. (The live scoring takes each night's earliest forecast;
+// here that would be the first date, which has seen two weeks of the step and would under-forecast the later nights.)
+// Whether the night was booked is read live from the stays when the factor is worked out.
+// Dates: weekly, from two weeks into the demand step (Settings: demandStepFrom) or 120 days back if later, to a week
+// before today. Starting inside the step, not before it, matters: a forecast from before the step would under-forecast
+// the nights after it, and the factor would count the step a second time on top of the step the model now fits.
+// During the step's ramp the model's level is set at the ramp's value halfway between T and today (ctx.stepAt), the
+// level those nights were actually under; the step's size itself is fitted only on what was known by T.
+// Returns { modelVersion, madeAt, today, asOf, runs, rows: [{roomKey, date, p}], perDate: [{asOf, nights, booked}] }.
+//   const r = await (await import('./js/features/modelbacktest.js')).hindcastSeed(); r
+const HINDCAST_FIRST_GAP = 14;
+const HINDCAST_BACK = 120;
+const HINDCAST_EVERY = 7;
+const HINDCAST_MIN_WINDOW = 7;
+const HINDCAST_MIN_LEAD = 7;
+async function hindcastSeed(opts = {}) {
+const model = opts.model || await import('./bookingmodel.js');
+const { MODEL_VERSION, buildContext, calibrate, makeProjection } = model;
+const runs = Math.max(50, Number(opts.runs) || 600);
+const full = buildContext(opts.today ? { today: opts.today } : {});
+const today = full.today;
+const TT = dayNum(today);
+const s = full.s || {};
+const stepFrom = validDay(s.demandStepFrom) ? s.demandStepFrom : '2026-10-01';
+const start = Math.max(dayNum(stepFrom) + HINDCAST_FIRST_GAP, TT - HINDCAST_BACK);
+const asOf = [];
+for (let T = start; T <= TT - HINDCAST_MIN_WINDOW; T += HINDCAST_EVERY) asOf.push(dayStr(T));
+const roomOf = new Map();
+full.rooms.forEach((r) => r.listingIds.forEach((id) => roomOf.set(id, r.key)));
+const bookedNow = new Set();
+full.stays.forEach((x) => {
+if (x.status !== 'stay' || x.unconfirmed || !roomOf.has(x.listingId) || !validDay(x.checkin) || !validDay(x.checkout)) return;
+for (let d = dayNum(x.checkin); d < dayNum(x.checkout); d++) bookedNow.add(`${roomOf.get(x.listingId)}|${d}`);
+});
+const seen = new Map();
+const perDate = [];
+for (let i = 0; i < asOf.length; i++) {
+const date = asOf[i];
+const T = dayNum(date);
+const ctx = truncate(full, date, {}, {});
+ctx.stepAt = dayStr(Math.round((T + TT) / 2));
+const entry = { asOf: date, nights: 0, booked: 0 };
+perDate.push(entry);
+try {
+const params = calibrate(ctx);
+const p = makeProjection(ctx, { from: date, to: today, runs, params });
+if (p.error) { entry.error = p.error; continue; }
+while (!p.step(250)) await new Promise((res) => setTimeout(res, 0));
+const proj = p.finish();
+(proj.voids || []).forEach((v) => {
+const from = dayNum(v.from);
+for (let k = 0; k < v.nights; k++) {
+const n = from + k;
+if (n <= T || n >= TT) continue;
+const key = `${v.roomKey}|${n}`;
+if (seen.has(key) && n - T < HINDCAST_MIN_LEAD) continue;
+seen.set(key, { roomKey: v.roomKey, date: dayStr(n), p: r2((v.nightProb || [])[k] || 0), asOf: date });
+}
+});
+} catch (e) {
+entry.error = String(e && e.message ? e.message : e);
+}
+if (opts.onProgress) opts.onProgress(i + 1, asOf.length, date);
+await new Promise((res) => setTimeout(res, 0));
+}
+[...seen.entries()].forEach(([key, r]) => { const e = perDate.find((d) => d.asOf === r.asOf); if (!e) return; e.nights++; if (bookedNow.has(key)) e.booked++; });
+const rows = [...seen.values()].map(({ asOf: _a, ...r }) => r).sort((a, b) => (a.date === b.date ? a.roomKey.localeCompare(b.roomKey) : a.date.localeCompare(b.date)));
+return { modelVersion: MODEL_VERSION, madeAt: new Date().toISOString(), today, asOf, runs, rows, perDate };
+}
+
+export { backtest, priceBacktest, hindcastSeed };
