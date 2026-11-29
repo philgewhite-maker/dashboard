@@ -95,7 +95,8 @@ import * as v8model from './bookingmodel-v8.js'; // selfTest only: the pooling c
 import { basketReference, basketOfRoom, hotelPriceAt, HOTELS } from './hotelbasket.js';
 import { priceBasisOf, normaliseBasis } from './pricebasis.js';
 
-const MODEL_VERSION = 9;
+// v10 (29 Nov 2026): a step change in each room's demand level, tapered in over Settings' demand-step dates (flag step).
+const MODEL_VERSION = 10;
 // v9 attribution switches (backtest diagnostics; the app runs V9_DEFAULTS, the selfTest runs every switch on). Each one turns
 // a v9 change back to v8's behaviour so a backtest can be run with the changes toggled one at a time and the move in
 // each room's figures attributed: fix1 (own-price reference, audit 1), fix2 (unlisted months' weeks skipped, audit 2),
@@ -113,7 +114,7 @@ const MODEL_VERSION = 9;
 // towards the house rate (the backtest's Double took most of the En-Suite's demand); under poolW a quiet month on
 // offer is full evidence that the room sits where its own occupancy says. Case 42 shows the difference.
 // step (v10): a step change in each room's demand level, tapered in over a date range (demandFor). Off until backtested.
-const V9_DEFAULTS = Object.freeze({ fix1: true, fix2: true, fix3: true, fix4: true, fix6: false, pool: false, poolW: false, market: true, step: false });
+const V9_DEFAULTS = Object.freeze({ fix1: true, fix2: true, fix3: true, fix4: true, fix6: false, pool: false, poolW: false, market: true, step: true });
 const V9_FLAGS = { ...V9_DEFAULTS };
 const flagsOf = (ctx) => (ctx && ctx.v9flags ? { ...V9_FLAGS, ...ctx.v9flags } : V9_FLAGS);
 function setV9Flags(partial) {
@@ -209,7 +210,7 @@ const LAMBDA_MAX = 4;
 // The review's demand factor multiplies the request rate. One fitted under an earlier model version meant something else
 // (it divided the empty nights of an occupancy target), so it is not carried over.
 // v7/v8: a factor fitted under v6 or v7 is carried over, because the demand level is v6's by construction (see the header).
-const demandFactorOf = (cal) => (cal && [MODEL_VERSION, 6, 7, 8].includes(Number(cal.modelVersion)) ? Number(cal.demand) || 1 : 1);
+const demandFactorOf = (cal) => (cal && [MODEL_VERSION, 6, 7, 8, 9].includes(Number(cal.modelVersion)) ? Number(cal.demand) || 1 : 1);
 const DAY_MS = 86400000;
 // Spread of the lead-time curve (log scale). Lead times are shaped like a wide lognormal on (days ahead + 0.5): the
 // bookings per day keep rising towards arrival, and a narrow curve badly understates the last week (your own stays and
@@ -4070,7 +4071,7 @@ requests.push({ id: `r${i}`, listingId: lid, kind: 'request', receivedAt: `${day
 return { ...c, params: undefined, gridCache: undefined, demandCache: undefined, stays, requests };
 };
 const both = (world) => {
-const c9 = { ...world }; calibrate(c9);
+const c9 = { ...world, v9flags: { ...(world.v9flags || {}), step: false } }; calibrate(c9); // v10's step is tested on its own; this compares the pooling with v8
 const c8 = { ...world }; v8model.calibrate(c8);
 return world.rooms.map((_, ri) => { const d9 = demandFor(c9, c9.params, ri); const d8 = v8model.driftKit.demandFor(c8, c8.params, ri); return { L9: d9.L, L8: d8.L, n: d9.n, n8: d8.n, L0: d9.L0, L08: d8.L0, prior: d9.prior }; });
 };
