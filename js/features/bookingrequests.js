@@ -130,6 +130,8 @@ known.add(m.id);
 added++;
 }
 data.prefs.bookingRequestsSkipped = [...skipped];
+// v953: a new enquiry is demand the projection should see.
+if (added) import('./bookingprojection.js').then((m) => m.refreshProjection()).catch(() => {});
 return { added, unmatchedListing };
 }
 

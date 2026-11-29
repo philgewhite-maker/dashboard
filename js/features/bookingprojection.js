@@ -1,4 +1,4 @@
-// Saved projections of the voids (the free nights between now and the end of the third month): run on
+// Saved projections of the voids (the free nights between now and the end of the sixth full month, or 13 months for the weekly long run): run on
 // request, kept in data.bookingProjections, drawn onto the Letting charts, and compared with what
 // happened by the monthly model review (js/features/modelreview.js). The engine is
 // js/features/bookingmodel.js (makeProjection).
@@ -8,6 +8,13 @@ import { todayStr, dateStrAdd } from '../utils.js';
 const KEEP_DAYS = 400;
 // A projection this many days old is called stale on the charts: the calendar has moved on.
 const STALE_DAYS = 7;
+// v953: the standard run covers the rest of this month plus SIX full calendar months (span 7 in
+// defaultProjectionEnd's terms); a LONG run, made by the scheduled task about weekly, reaches 13 months
+// so the income chart's year ahead has something to draw. A shorter run never hides a longer one's far
+// months: projectionForMonth picks, per month, the newest projection that covers it.
+const STANDARD_SPAN = 7;
+const LONG_SPAN = 13;
+const LONG_EVERY_DAYS = 7;
 
 const daysBetween = (a, b) => Math.round((new Date(`${b}T00:00:00Z`) - new Date(`${a}T00:00:00Z`)) / 86400000);
 
@@ -27,7 +34,12 @@ return list[0] || null;
 function projectionForMonth(ym) {
 if (!showProjection()) return null;
 const p = latestProjection();
-return p && p.months && p.months[ym] ? p : null;
+if (p && p.months && p.months[ym]) return p;
+// A month past the latest one's reach: the newest projection that does cover it (the weekly long run).
+const today = todayStr();
+const list = (data.bookingProjections || []).filter((x) => x.to && x.to > today && x.months && x.months[ym]);
+list.sort((a, b) => String(b.today).localeCompare(String(a.today)) || String(b.madeAt).localeCompare(String(a.madeAt)));
+return list[0] || null;
 }
 
 function ageDays(p) { return Math.max(0, daysBetween(String(p.madeAt).slice(0, 10) || p.today, todayStr())); }
@@ -159,13 +171,11 @@ if (!inflight) inflight = runProjectionOnce(opts).finally(() => { inflight = nul
 return inflight;
 }
 
-// `months`: 3 (to the end of the third month) or 6 (the three after that too). Left out, a re-run covers what the
-// latest projection covers, so a refresh after a booking doesn't drop the far months you asked for.
+// `months`: the span in defaultProjectionEnd's terms (STANDARD_SPAN, or LONG_SPAN for the weekly long run).
 async function runProjectionOnce({ onProgress = () => {}, months = null } = {}) {
 const model = await import('./bookingmodel.js');
 const ctx = model.buildContext();
-const prev = latestProjection();
-const span = months || (prev && prev.to > model.defaultProjectionEnd(ctx.today, 3) ? 6 : 3);
+const span = months || STANDARD_SPAN;
 const proj = model.makeProjection(ctx, { to: model.defaultProjectionEnd(ctx.today, span) });
 if (proj.error) return { error: proj.error };
 while (!proj.step(25)) {
@@ -178,9 +188,10 @@ delete result.stayEnds; // for the Superhost forecast only, not kept with the pr
 await attachPlans(result, ctx, proj, model);
 const record = blankBookingProjection({ ...result, madeAt: new Date().toISOString() });
 try { await assessDeadVoids(record, ctx, proj.params, model); } catch (err) { console.error('Dead void check failed:', err); }
-// One per day: a re-run replaces today's, and older ones past the retention are dropped.
+// One per day: a re-run replaces today's, unless today's already reaches further (a long run), so a
+// standard re-run after a booking never wipes the far months. Older ones past the retention are dropped.
 const cutoff = dateStrAdd(todayStr(), -KEEP_DAYS);
-data.bookingProjections = (data.bookingProjections || []).filter((p) => p.today !== record.today && String(p.today) >= cutoff);
+data.bookingProjections = (data.bookingProjections || []).filter((p) => (p.today !== record.today || String(p.to) > String(record.to)) && String(p.today) >= cutoff);
 data.bookingProjections.push(record);
 queueSave();
 import('./superhost.js').then((m) => m.invalidateSuperhostProjection()).catch(() => {}); // the Superhost forecast re-projects too
@@ -190,9 +201,9 @@ return { record };
 
 // Re-runs the projection after something changed the bookings (a stay pushed to the calendar) and
 // redraws everything that shows it. Quiet: a failure here is only logged.
-async function refreshProjection() {
+async function refreshProjection(opts = {}) {
 try {
-const r = await runProjection();
+const r = await runProjection(opts);
 if (r.error) return r;
 const occ = await import('./lettingoccupancy.js');
 occ.renderLettingOccupancy();
@@ -202,6 +213,27 @@ return r;
 console.error('Projection refresh failed:', err);
 return { error: String(err.message || err) };
 }
+}
+
+// v953: the scheduled task (scheduled.js 'projection'). A standard run when there is none from today or the
+// model has changed since the latest; a long run when none reaching LONG_SPAN was made in LONG_EVERY_DAYS.
+async function scheduledProjection() {
+const model = await import('./bookingmodel.js');
+const today = todayStr();
+const p = latestProjection();
+const longEnd = model.defaultProjectionEnd(today, LONG_SPAN);
+const hasLong = (data.bookingProjections || []).some((x) => String(x.to) >= longEnd && daysBetween(x.today || today, today) < LONG_EVERY_DAYS);
+if (!hasLong) return refreshProjection({ months: LONG_SPAN });
+if (!p || p.today !== today || Number(p.modelVersion || 1) !== Number(model.MODEL_VERSION)) return refreshProjection();
+return { skipped: true };
+}
+
+// v953: on app start, if the model has been upgraded since the latest projection, re-run it (quietly).
+async function refreshIfModelChanged() {
+const p = latestProjection();
+if (!p) return;
+const model = await import('./bookingmodel.js');
+if (Number(p.modelVersion || 1) !== Number(model.MODEL_VERSION)) await refreshProjection();
 }
 
 // The month whose model review is due: in the first ten days of a month, last month, if saved
@@ -222,4 +254,4 @@ const asked = (data.bookingRequests || []).filter((q) => String(q.receivedAt || 
 return asked >= 5 ? prev : '';
 }
 
-export { latestProjection, projectionForMonth, projectedNights, projectedByDate, runProjection, refreshProjection, isDeadVoid, deadVoidsOf, DEAD_VOID_NIGHTS, statusText, ageDays, showProjection, reviewDueMonth, STALE_DAYS };
+export { scheduledProjection, refreshIfModelChanged, STANDARD_SPAN, LONG_SPAN, latestProjection, projectionForMonth, projectedNights, projectedByDate, runProjection, refreshProjection, isDeadVoid, deadVoidsOf, DEAD_VOID_NIGHTS, statusText, ageDays, showProjection, reviewDueMonth, STALE_DAYS };

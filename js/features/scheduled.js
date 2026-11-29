@@ -43,6 +43,18 @@ id: 'airbnb', label: 'Airbnb calendars', buttonId: 'airbnb-sync-btn', needsGoogl
 note: 'The ICS feeds always run; the external-booking and cleaner scans need Google.',
 },
 {
+// v953: keeps the booking projection current without anyone pressing the button: today's run if
+// none was made today or the model has changed, and about weekly a 13-month run for the year ahead.
+// The NAS app runner runs this too, so the slow long run needn't happen on a phone.
+id: 'projection', label: 'Booking projection', needsGoogle: false,
+note: 'Re-runs the 6-month booking projection once a day (and after a model upgrade), and a 13-month one about weekly.',
+run: async () => {
+const { scheduledProjection } = await import('./bookingprojection.js');
+const r = await scheduledProjection();
+if (r && r.error) throw new Error(r.error);
+},
+},
+{
 // The odd one out: a real function rather than a button, because
 // there's no single button that means "check every want" -- each want
 // has its own, and the whole point is doing them together so a page
