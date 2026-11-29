@@ -67,6 +67,49 @@ const COLLECTIONS = [
 { key: 'blindLastSent', kind: 'singleton', tab: 'overview', label: 'Blinds: last command sent' },
 // Booking model (v960)
 { key: 'bookingHindcast', kind: 'singleton', tab: 'finances', label: 'Booking model hindcast' },
+// v961, batch 1 of the move out of the whole document (collections.js NOT_YET). 'records' where every item is
+// given an id when the data loads (js/state.js); everything else one row for the whole value.
+// Jobs, mail, media, shopping, Telegram
+{ key: 'jobs', kind: 'records', tab: 'jobhunt', label: 'Jobs' },
+{ key: 'mailSearches', kind: 'records', tab: 'overview', label: 'Mail searches' },
+{ key: 'mailTopics', kind: 'records', tab: 'settings', label: 'Mail topics' },
+{ key: 'mailRules', kind: 'records', tab: 'settings', label: 'Mail rules' },
+{ key: 'mailDismissed', kind: 'singleton', tab: 'settings', label: 'Dismissed mail' },
+{ key: 'mailLedger', kind: 'singleton', tab: 'settings', label: 'Mail ledger' },
+{ key: 'readingList', kind: 'records', tab: 'media', label: 'Reading list' },
+{ key: 'books', kind: 'records', tab: 'media', label: 'Books' },
+{ key: 'mediaItems', kind: 'records', tab: 'media', label: 'Media items' },
+{ key: 'mediaRecSources', kind: 'records', tab: 'media', label: 'Media recommendation sources' },
+{ key: 'mediaRecCandidates', kind: 'records', tab: 'media', label: 'Media recommendation candidates' },
+{ key: 'apOrders', kind: 'records', tab: 'shopping', label: 'Agent Provocateur orders' },
+{ key: 'inventory', kind: 'records', tab: 'shopping', label: 'Inventory' },
+{ key: 'cashbackRates', kind: 'singleton', tab: 'finances', label: 'Cashback rates' },
+{ key: 'cashbackTracked', kind: 'singleton', tab: 'finances', label: 'Cashback tracked' },
+{ key: 'ebayResaleEstimates', kind: 'singleton', tab: 'shopping', label: 'eBay resale estimates' },
+{ key: 'setCompletionFinds', kind: 'singleton', tab: 'shopping', label: 'Set completion finds' },
+{ key: 'telegramThreads', kind: 'records', tab: 'settings', label: 'Telegram threads' },
+{ key: 'telegramUnclaimed', kind: 'singleton', tab: 'settings', label: 'Telegram unclaimed' },
+{ key: 'pendingImports', kind: 'records', tab: 'dating', label: 'Pending imports' },
+// Settings-like lists and small values
+{ key: 'calendars', kind: 'singleton', tab: 'overview', label: 'Calendars' },
+{ key: 'ratingCategories', kind: 'singleton', tab: 'dating', label: 'Rating categories' },
+{ key: 'recipeRatingCategories', kind: 'singleton', tab: 'menu', label: 'Recipe rating categories' },
+{ key: 'ingredientReference', kind: 'singleton', tab: 'menu', label: 'Ingredient reference' },
+{ key: 'ingredientAliases', kind: 'singleton', tab: 'menu', label: 'Ingredient aliases' },
+{ key: 'flagRules', kind: 'singleton', tab: 'settings', label: 'Flag rules' },
+{ key: 'loyaltyLabelKinds', kind: 'singleton', tab: 'finances', label: 'Loyalty label kinds' },
+{ key: 'cassParticipants', kind: 'singleton', tab: 'finances', label: 'Cass participants' },
+{ key: 'dayQueue', kind: 'singleton', tab: 'dating', label: 'Day queue' },
+{ key: 'reachOutStageDays', kind: 'singleton', tab: 'dating', label: 'Reach-out stage days' },
+{ key: 'ticker', kind: 'singleton', tab: 'overview', label: 'Ticker settings' },
+{ key: 'hotelPrices', kind: 'singleton', tab: 'finances', label: 'Hotel prices' },
+{ key: 'schoolCalendarUpdates', kind: 'singleton', tab: 'family', label: 'School calendar updates' },
+{ key: 'claudeAnswers', kind: 'singleton', tab: 'settings', label: 'Claude answers' },
+{ key: 'myName', kind: 'singleton', tab: 'settings', label: 'Your name' },
+{ key: 'myPhone', kind: 'singleton', tab: 'settings', label: 'Your phone' },
+{ key: 'myEmail', kind: 'singleton', tab: 'settings', label: 'Your email' },
+{ key: 'myAddress', kind: 'singleton', tab: 'settings', label: 'Your address' },
+{ key: 'myCity', kind: 'singleton', tab: 'settings', label: 'Your city' },
 // People. Until switched over, connections also keep their older sync
 // (js/sync/connectionsync.js -> sync-connections.php); switching them over
 // here retires that path.
@@ -86,17 +129,8 @@ CONNECTIONS_ENTRY,
 // unregisteredKeys() lists any key in none of them; the app logs it as an error at load and Settings -> Record
 // store shows it in red, so a new data type can't quietly stay outside the record store.
 const NOT_YET = {
-providers: 'Providers', habits: 'Habits', goals: 'Goals', jobs: 'Jobs', calendars: 'Calendars', businessIdeas: 'Business ideas',
-enhancementIdeas: 'Enhancement ideas', mailSearches: 'Mail searches', mailTopics: 'Mail topics', mailRules: 'Mail rules',
-mailDismissed: 'Dismissed mail', mailLedger: 'Mail ledger', recipes: 'Recipes', recipeRatingCategories: 'Recipe rating categories',
-ingredientReference: 'Ingredient reference', ingredientAliases: 'Ingredient aliases', ratingCategories: 'Rating categories',
-inventory: 'Inventory', readingList: 'Reading list', books: 'Books', mediaItems: 'Media items', mediaRecSources: 'Media recommendation sources',
-mediaRecCandidates: 'Media recommendation candidates', telegramThreads: 'Telegram threads', telegramUnclaimed: 'Telegram unclaimed',
-apOrders: 'Agent Provocateur orders', cashbackRates: 'Cashback rates', cashbackTracked: 'Cashback tracked', ebayResaleEstimates: 'eBay resale estimates',
-setCompletionFinds: 'Set completion finds', schoolCalendarUpdates: 'School calendar updates', claudeAnswers: 'Claude answers',
-flagRules: 'Flag rules', loyaltyLabelKinds: 'Loyalty label kinds', cassParticipants: 'Cass participants', dayQueue: 'Day queue',
-reachOutStageDays: 'Reach-out stage days', ticker: 'Ticker settings', hotelPrices: 'Hotel prices', pendingImports: 'Pending imports',
-myName: 'Your name', myPhone: 'Your phone', myEmail: 'Your email', myAddress: 'Your address', myCity: 'Your city',
+// Batch 2: created with ids, but older items aren't guaranteed one at load yet; that comes first.
+habits: 'Habits', goals: 'Goals', recipes: 'Recipes', providers: 'Providers', businessIdeas: 'Business ideas', enhancementIdeas: 'Enhancement ideas',
 };
 const WHOLE_DOC = {
 schemaVersion: 'document format version',
