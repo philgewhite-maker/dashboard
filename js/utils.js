@@ -1235,6 +1235,9 @@ const BAND_MAX_TRIM_FRACTION = 0.45;
 // lets the scan skip over an icon-sized blip and keep trimming into the
 // flat margin beyond it.
 const BAND_CONTENT_RUN = 6;
+const BAND_MAX_CHROMA = 18; // max channel spread of a bar's average colour
+const BAND_DARK_LUMA = 70;
+const BAND_LIGHT_LUMA = 240;
 
 function contentCropBounds(img) {
 const w = img.naturalWidth, h = img.naturalHeight;
@@ -1248,6 +1251,21 @@ ctx.drawImage(img, 0, 0, sw, sh);
 const { data } = ctx.getImageData(0, 0, sw, sh);
 const px = (x, y) => (y * sw + x) * 4;
 
+// Smooth isn't enough: a clear sky or a plain wall is just as smooth as a
+// bar (confirmed live: the blue sky above a photo-viewer screenshot was
+// trimmed away with the black bar, chopping the photo's top). A real bar or
+// viewer scrim is neutral (black, white or grey) and dark or very light, so
+// a smooth row only counts as bar when its average colour is that.
+const bandColoured = (idxs) => {
+let r = 0, g = 0, b = 0;
+for (const i of idxs) { r += data[i]; g += data[i + 1]; b += data[i + 2]; }
+const n = idxs.length || 1;
+r /= n; g /= n; b /= n;
+const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+return chroma <= BAND_MAX_CHROMA && (luma <= BAND_DARK_LUMA || luma >= BAND_LIGHT_LUMA);
+};
+
 const rowFlat = (y) => {
 if (sw < 2) return true;
 let total = 0;
@@ -1255,7 +1273,8 @@ for (let x = 1; x < sw; x++) {
 const i = px(x, y), p = px(x - 1, y);
 total += Math.abs(data[i] - data[p]) + Math.abs(data[i + 1] - data[p + 1]) + Math.abs(data[i + 2] - data[p + 2]);
 }
-return total / (sw - 1) <= BAND_FLATNESS_THRESHOLD;
+if (total / (sw - 1) > BAND_FLATNESS_THRESHOLD) return false;
+return bandColoured(Array.from({ length: sw }, (_, x) => px(x, y)));
 };
 const colFlat = (x) => {
 if (sh < 2) return true;
@@ -1264,7 +1283,8 @@ for (let y = 1; y < sh; y++) {
 const i = px(x, y), p = px(x, y - 1);
 total += Math.abs(data[i] - data[p]) + Math.abs(data[i + 1] - data[p + 1]) + Math.abs(data[i + 2] - data[p + 2]);
 }
-return total / (sh - 1) <= BAND_FLATNESS_THRESHOLD;
+if (total / (sh - 1) > BAND_FLATNESS_THRESHOLD) return false;
+return bandColoured(Array.from({ length: sh }, (_, y) => px(x, y)));
 };
 
 // Scans inward from an edge, trimming flat samples. A non-flat sample only
