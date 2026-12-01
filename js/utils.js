@@ -1236,8 +1236,9 @@ const BAND_MAX_TRIM_FRACTION = 0.45;
 // flat margin beyond it.
 const BAND_CONTENT_RUN = 6;
 const BAND_MAX_CHROMA = 18; // max channel spread of a bar's average colour
-const BAND_DARK_LUMA = 70;
-const BAND_LIGHT_LUMA = 240;
+const BAND_EDGE_DARK = 22; // a bar at the image edge is this dark...
+const BAND_EDGE_LIGHT = 235; // ...or this light
+const BAND_LUMA_DRIFT = 25; // how far the bar's brightness may drift inward (a fading scrim)
 
 function contentCropBounds(img) {
 const w = img.naturalWidth, h = img.naturalHeight;
@@ -1251,53 +1252,56 @@ ctx.drawImage(img, 0, 0, sw, sh);
 const { data } = ctx.getImageData(0, 0, sw, sh);
 const px = (x, y) => (y * sw + x) * 4;
 
-// Smooth isn't enough: a clear sky or a plain wall is just as smooth as a
-// bar (confirmed live: the blue sky above a photo-viewer screenshot was
-// trimmed away with the black bar, chopping the photo's top). A real bar or
-// viewer scrim is neutral (black, white or grey) and dark or very light, so
-// a smooth row only counts as bar when its average colour is that.
-const bandColoured = (idxs) => {
-let r = 0, g = 0, b = 0;
-for (const i of idxs) { r += data[i]; g += data[i + 1]; b += data[i + 2]; }
+// Smooth isn't enough: a clear sky, a plain wall or shadowed paving is just
+// as smooth as a bar once downsampled (confirmed live: the blue sky above a
+// photo-viewer screenshot, and the dark paving below it, were both trimmed
+// away with the black bars, chopping the photo top and bottom). So a sample
+// is described by its smoothness AND its average colour, and an edge is only
+// trimmed when it starts with a real bar: neutral and near-black or
+// near-white. Trimming then continues only while the colour stays close to
+// that bar's, so it stops where the photo begins rather than wherever the
+// photo happens to be smooth.
+const stat = (idxs, step) => {
+let total = 0, r = 0, g = 0, b = 0;
+for (let k = 0; k < idxs.length; k++) {
+const i = idxs[k];
+r += data[i]; g += data[i + 1]; b += data[i + 2];
+if (k) { const q = idxs[k - 1]; total += Math.abs(data[i] - data[q]) + Math.abs(data[i + 1] - data[q + 1]) + Math.abs(data[i + 2] - data[q + 2]); }
+}
 const n = idxs.length || 1;
 r /= n; g /= n; b /= n;
-const chroma = Math.max(r, g, b) - Math.min(r, g, b);
-const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-return chroma <= BAND_MAX_CHROMA && (luma <= BAND_DARK_LUMA || luma >= BAND_LIGHT_LUMA);
+return {
+flat: n < 2 || total / (n - 1) <= BAND_FLATNESS_THRESHOLD,
+chroma: Math.max(r, g, b) - Math.min(r, g, b),
+luma: 0.299 * r + 0.587 * g + 0.114 * b,
 };
+};
+const rowStat = (y) => stat(Array.from({ length: sw }, (_, x) => px(x, y)));
+const colStat = (x) => stat(Array.from({ length: sh }, (_, y) => px(x, y)));
+const isBarStart = (st) => st.flat && st.chroma <= BAND_MAX_CHROMA && (st.luma <= BAND_EDGE_DARK || st.luma >= BAND_EDGE_LIGHT);
 
-const rowFlat = (y) => {
-if (sw < 2) return true;
-let total = 0;
-for (let x = 1; x < sw; x++) {
-const i = px(x, y), p = px(x - 1, y);
-total += Math.abs(data[i] - data[p]) + Math.abs(data[i + 1] - data[p + 1]) + Math.abs(data[i + 2] - data[p + 2]);
-}
-if (total / (sw - 1) > BAND_FLATNESS_THRESHOLD) return false;
-return bandColoured(Array.from({ length: sw }, (_, x) => px(x, y)));
-};
-const colFlat = (x) => {
-if (sh < 2) return true;
-let total = 0;
-for (let y = 1; y < sh; y++) {
-const i = px(x, y), p = px(x, y - 1);
-total += Math.abs(data[i] - data[p]) + Math.abs(data[i + 1] - data[p + 1]) + Math.abs(data[i + 2] - data[p + 2]);
-}
-if (total / (sh - 1) > BAND_FLATNESS_THRESHOLD) return false;
-return bandColoured(Array.from({ length: sh }, (_, y) => px(x, y)));
-};
-
-// Scans inward from an edge, trimming flat samples. A non-flat sample only
+// Scans inward from an edge, trimming bar samples. A non-bar sample only
 // ends the trim if it starts a run of at least BAND_CONTENT_RUN consecutive
-// non-flat samples (real content); a shorter run is a blip -- skipped over,
-// scan continues past it. `index(i)` maps a 0-based scan step to the actual
-// row/column, so the same logic serves all four edges.
-function findEdge(maxTrim, isFlat, index) {
+// non-bar samples (real content); a shorter run is a blip (a status-bar
+// icon) -- skipped over, scan continues past it. `index(i)` maps a 0-based
+// scan step to the actual row/column, so the same logic serves all four
+// edges.
+function findEdge(maxTrim, statAt, index) {
+let ref = null;
+for (let i = 0; i < Math.min(BAND_CONTENT_RUN, maxTrim) && !ref; i++) {
+const st = statAt(index(i));
+if (isBarStart(st)) ref = st.luma;
+}
+if (ref === null) return 0;
+const isBar = (j) => {
+const st = statAt(j);
+return st.flat && st.chroma <= BAND_MAX_CHROMA && Math.abs(st.luma - ref) <= BAND_LUMA_DRIFT;
+};
 let i = 0;
 while (i < maxTrim) {
-if (isFlat(index(i))) { i++; continue; }
+if (isBar(index(i))) { i++; continue; }
 let run = 0;
-while (i + run < maxTrim && !isFlat(index(i + run))) run++;
+while (i + run < maxTrim && !isBar(index(i + run))) run++;
 if (run >= BAND_CONTENT_RUN) return i;
 i += run;
 }
@@ -1306,10 +1310,10 @@ return maxTrim;
 
 const maxTopBottom = Math.floor(sh * BAND_MAX_TRIM_FRACTION);
 const maxLeftRight = Math.floor(sw * BAND_MAX_TRIM_FRACTION);
-const top = findEdge(maxTopBottom, rowFlat, (i) => i);
-const bottom = sh - 1 - findEdge(maxTopBottom, rowFlat, (i) => sh - 1 - i);
-const left = findEdge(maxLeftRight, colFlat, (i) => i);
-const right = sw - 1 - findEdge(maxLeftRight, colFlat, (i) => sw - 1 - i);
+const top = findEdge(maxTopBottom, rowStat, (i) => i);
+const bottom = sh - 1 - findEdge(maxTopBottom, rowStat, (i) => sh - 1 - i);
+const left = findEdge(maxLeftRight, colStat, (i) => i);
+const right = sw - 1 - findEdge(maxLeftRight, colStat, (i) => sw - 1 - i);
 
 if (bottom <= top || right <= left) return { x: 0, y: 0, w: 1, h: 1 };
 return { x: left / sw, y: top / sh, w: (right - left + 1) / sw, h: (bottom - top + 1) / sh };
