@@ -1238,6 +1238,9 @@ const BAND_CONTENT_RUN = 6;
 const BAND_MAX_CHROMA = 18; // max channel spread of a bar's average colour
 const BAND_EDGE_DARK = 22; // a bar at the image edge is this dark...
 const BAND_EDGE_LIGHT = 235; // ...or this light
+const PHONE_SCREEN_MIN_RATIO = 1.9; // height/width of a full-screen phone screenshot;
+const PHONE_SCREEN_MAX_RATIO = 2.4; // camera photos (4:3, 16:9) sit below this range
+const STATUS_BAR_OF_WIDTH = 0.095;
 const BAND_LUMA_DRIFT = 25; // how far the bar's brightness may drift inward (a fading scrim)
 
 function contentCropBounds(img) {
@@ -1310,7 +1313,15 @@ return maxTrim;
 
 const maxTopBottom = Math.floor(sh * BAND_MAX_TRIM_FRACTION);
 const maxLeftRight = Math.floor(sw * BAND_MAX_TRIM_FRACTION);
-const top = findEdge(maxTopBottom, rowStat, (i) => i);
+let top = findEdge(maxTopBottom, rowStat, (i) => i);
+// A full-screen phone screenshot whose photo runs right up to the top has
+// the status bar (clock, icons) drawn over the photo, with no bar colour to
+// detect. When the image has a phone screen's shape and nothing was trimmed
+// at the top, cut the status bar's usual height instead (about 9.5% of the
+// screen's width on Android, confirmed against a real 1080x2340 one).
+if (top === 0 && h / w >= PHONE_SCREEN_MIN_RATIO && h / w <= PHONE_SCREEN_MAX_RATIO) {
+top = Math.round(sw * STATUS_BAR_OF_WIDTH);
+}
 const bottom = sh - 1 - findEdge(maxTopBottom, rowStat, (i) => sh - 1 - i);
 const left = findEdge(maxLeftRight, colStat, (i) => i);
 const right = sw - 1 - findEdge(maxLeftRight, colStat, (i) => sw - 1 - i);
