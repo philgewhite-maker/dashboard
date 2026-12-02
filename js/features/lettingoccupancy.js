@@ -17,7 +17,7 @@ import { listingColorVar, resolveColor, addMonths, monthLabel, ownerKeyFor, owne
 import { isUnconfirmedStay, roomBlocks } from '../icsparse.js';
 import { activeListingId } from '../roomowner.js';
 import { partySizeOf, setPartySize } from './partysize.js';
-import { latestProjection, projectionForMonth, projectedNights, projectedByDate, runProjection, refreshProjection, statusText, isDeadVoid, deadVoidsOf, showProjection as showProjectionOn } from './bookingprojection.js';
+import { latestProjection, projectionForMonth, projectedNights, projectedByDate, bookedNightKeys, runProjection, refreshProjection, statusText, isDeadVoid, deadVoidsOf, showProjection as showProjectionOn } from './bookingprojection.js';
 
 const DAY_MS = 86400000;
 const MIN_COVERAGE = 0.8; // share of a month's nights that must have a known income/dates before it is compared
@@ -219,6 +219,8 @@ nightRateRooms().forEach((room) => room.listingIds.forEach((id) => roomKeys.set(
 }
 return roomKeys.get(listingId) || listingId;
 }
+// Room-nights booked now, so a saved projection's voids skip the ones filled since it was made.
+const bookedNow = () => bookedNightKeys(data.airbnbReservations, roomKeyFor);
 
 // Nights booked / occupied, counted the way the occupancy bars on the night-rate chart count them:
 // a set of (room, night) pairs, so a room is never more than one night occupied per night however
@@ -649,11 +651,15 @@ if (proj && state.channel !== 'other') {
 const monthFirst = dayStr(ym, 1);
 const nextFirst = dayStr(periodAdd(ym, 1), 1);
 const dayOf = (date) => dayIdx(ym, date);
+const booked = bookedNow();
 proj.voids.filter((v) => v.roomKey === room.key && v.to > monthFirst && v.from < nextFirst).forEach((v) => {
 const dead = isDeadVoid(v);
 let vx1 = Infinity; let vx2 = -Infinity;
+let left$ = 0; let bookedSince = 0;
 for (let k = 0; k < v.nights; k++) {
 const date = dateStrAdd(v.from, k);
+if (booked.has(`${v.roomKey}|${date}`)) { bookedSince++; continue; }
+left$ += v.nightIncome[k] || 0;
 if (date < monthFirst || date >= nextFirst) continue;
 const x = xDay(dayOf(date)) + colW / 2;
 ctx.fillStyle = dead ? c.bad : c.good; ctx.globalAlpha = dead ? 0.3 : 0.07 + 0.4 * (v.nightProb[k] || 0);
@@ -665,14 +671,15 @@ if (vx1 === Infinity) return;
 ctx.strokeStyle = dead ? c.bad : c.good; ctx.globalAlpha = 0.7; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
 ctx.strokeRect(vx1 + 0.5, top + 3.5, vx2 - vx1 - 1, laneH - 7);
 ctx.setLineDash([]); ctx.globalAlpha = 1;
-if (vx2 - vx1 > 34 && v.expected >= 1) {
+const shown = bookedSince ? left$ : v.expected;
+if (vx2 - vx1 > 34 && shown >= 1) {
 ctx.fillStyle = c.muted; ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'left';
-ctx.fillText(`£${Math.round(v.expected).toLocaleString('en-GB')}`, vx1 + 4, top + 11);
+ctx.fillText(`£${Math.round(shown).toLocaleString('en-GB')}`, vx1 + 4, top + 11);
 ctx.font = '11px Inter, sans-serif';
 }
 lateHits.push({ x1: vx1, x2: vx2, y: top + 3, y2: top + laneH - 3, void: v, room });
 });
-(proj.scenario || []).filter((b) => b.roomKey === room.key && b.to > monthFirst && b.from < nextFirst && !proj.voids.some((v) => v.roomKey === room.key && isDeadVoid(v) && b.from >= v.from && b.to <= v.to)).forEach((b) => {
+(proj.scenario || []).filter((b) => b.roomKey === room.key && b.to > monthFirst && b.from < nextFirst && !Array.from({ length: Math.min(60, Math.max(0, Math.round((new Date(`${b.to}T00:00:00Z`) - new Date(`${b.from}T00:00:00Z`)) / 86400000))) }, (_, k) => dateStrAdd(b.from, k)).some((d) => booked.has(`${b.roomKey}|${d}`)) && !proj.voids.some((v) => v.roomKey === room.key && isDeadVoid(v) && b.from >= v.from && b.to <= v.to)).forEach((b) => {
 const own = room.members.find((l) => l.id === b.listingId);
 const color = resolveColor(listingColorVar((own && own.colour) || room.colour));
 const startD = b.from < monthFirst ? 0.5 : dayOf(b.from) + 0.5;
@@ -787,7 +794,7 @@ if (!pj) return null;
 const n = cur.length;
 const first = dayStr(ym, 1);
 const dateAt = (i) => dateStrAdd(first, i - lead);
-const byDate = projectedByDate(pj, state.room);
+const byDate = projectedByDate(pj, state.room, bookedNow());
 const out = new Array(n).fill(null);
 if (metric === 'bookings') {
 // Nights booked so far, plus the arrivals the projection expects from now on (counted from today even

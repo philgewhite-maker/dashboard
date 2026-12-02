@@ -4,6 +4,7 @@
 // js/features/bookingmodel.js (makeProjection).
 import { data, queueSave, blankBookingProjection } from '../state.js';
 import { todayStr, dateStrAdd } from '../utils.js';
+import { isUnconfirmedStay } from '../icsparse.js';
 
 const KEEP_DAYS = 400;
 // A projection this many days old is called stale on the charts: the calendar has moved on.
@@ -62,13 +63,29 @@ for (let i = 0; i < v.nights; i++) out.set(`${v.roomKey}|${dateStrAdd(v.from, i)
 return out;
 }
 
+// The room-nights booked right now, as `${roomKey}|${date}`. A saved projection only knows the bookings
+// there were when it was made; a stay that came in since sits on nights it still counts as free (confirmed
+// live: an En-Suite stay drawn under a projected void, its income counted twice on the pace line). Every
+// reader of a saved projection skips these nights. Cancelled stays and unconfirmed enquiries don't count.
+function bookedNightKeys(reservations, roomKeyOf) {
+const out = new Set();
+(reservations || []).forEach((s) => {
+if (!s || s.status === 'cancelled' || !s.checkin || !s.checkout || isUnconfirmedStay(s)) return;
+const rk = roomKeyOf(s.listingId);
+for (let d = s.checkin, k = 0; d < s.checkout && k < 400; d = dateStrAdd(d, 1), k++) out.add(`${rk}|${d}`);
+});
+return out;
+}
+
 // Expected projected nights and income by date (all rooms, or one room), for the pace charts.
-function projectedByDate(p, roomKey = '') {
+// `booked` (from bookedNightKeys) leaves out nights booked since the projection was made.
+function projectedByDate(p, roomKey = '', booked = null) {
 const out = new Map();
 (p.voids || []).forEach((v) => {
 if (roomKey && v.roomKey !== roomKey) return;
 for (let i = 0; i < v.nights; i++) {
 const d = dateStrAdd(v.from, i);
+if (booked && booked.has(`${v.roomKey}|${d}`)) continue;
 const cur = out.get(d) || { nights: 0, income: 0 };
 cur.nights += v.nightProb[i] || 0; cur.income += v.nightIncome[i] || 0;
 out.set(d, cur);
@@ -289,4 +306,4 @@ const asked = (data.bookingRequests || []).filter((q) => String(q.receivedAt || 
 return asked >= 5 ? prev : '';
 }
 
-export { runHindcast, hindcastRunning, scheduledProjection, refreshIfModelChanged, STANDARD_SPAN, LONG_SPAN, latestProjection, projectionForMonth, projectedNights, projectedByDate, runProjection, refreshProjection, isDeadVoid, deadVoidsOf, DEAD_VOID_NIGHTS, statusText, ageDays, showProjection, reviewDueMonth, STALE_DAYS };
+export { runHindcast, hindcastRunning, scheduledProjection, refreshIfModelChanged, STANDARD_SPAN, LONG_SPAN, latestProjection, projectionForMonth, projectedNights, projectedByDate, bookedNightKeys, runProjection, refreshProjection, isDeadVoid, deadVoidsOf, DEAD_VOID_NIGHTS, statusText, ageDays, showProjection, reviewDueMonth, STALE_DAYS };

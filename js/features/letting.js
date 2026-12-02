@@ -22,7 +22,7 @@ import { matchBrandLogo } from '../brandLogos.js';
 import { splitLedgerNote } from '../migrations.js';
 import { partySizeOf, setPartySize, partyLabel, isLongLetPayment } from './partysize.js';
 import { priceBasisOf, setPriceBasis, priceBasisLabel } from './pricebasis.js';
-import { projectionForMonth, statusText, latestProjection, showProjection } from './bookingprojection.js';
+import { projectionForMonth, statusText, latestProjection, showProjection, bookedNightKeys } from './bookingprojection.js';
 import { assessmentFor, superhostChipHtml, superhostPanelHtml, bindSuperhost, ratingControlHtml } from './superhost.js';
 
 // Per-device view state, not data: which people's sections are folded away
@@ -649,10 +649,13 @@ if (inc > 0 && ty) aheadOf(ty).booked += inc;
 const proj = showProjection() ? latestProjection() : null;
 if (proj) {
 const listingOfRoom = new Map((proj.rooms || []).map((rm) => [rm.key, (data.airbnbListings || []).find((l) => l.id === rm.listingId)]));
+const roomOf = new Map(); nightRateRooms().forEach((rm) => rm.listingIds.forEach((id) => roomOf.set(id, rm.key)));
+const booked = bookedNightKeys(data.airbnbReservations, (id) => roomOf.get(id) || id); // filled since the projection was made
 (proj.voids || []).forEach((v) => {
 const listing = listingOfRoom.get(v.roomKey);
 if (!listing || ownerKeyFor(listing) !== key) return;
 for (let i = 0; i < v.nights; i++) {
+if (booked.has(`${v.roomKey}|${addDaysIso(v.from, i)}`)) continue;
 const inc = Number((v.nightIncome || [])[i]) || 0;
 const ty = taxYearFor(addDaysIso(v.from, i));
 if (inc > 0 && ty) aheadOf(ty).projected += inc;
