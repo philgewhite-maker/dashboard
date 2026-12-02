@@ -2584,10 +2584,15 @@ ctx.fillStyle = muted;
 ctx.font = "9px 'Inter', sans-serif";
 ctx.textAlign = 'right';
 ctx.textBaseline = 'middle';
-[0, 1].forEach((t) => {
+[0, 0.7, 0.8, 0.9, 1].forEach((t) => {
 const y = barArea.y + barArea.h - t * barArea.h;
+const target = t > 0 && t < 1; // the 70/80/90% occupancy targets: dashed, so they read as guides
+ctx.save();
+if (target) { ctx.setLineDash([2, 3]); ctx.globalAlpha = 0.8; }
 ctx.beginPath(); ctx.moveTo(barArea.x, y); ctx.lineTo(barArea.x + barArea.w, y); ctx.stroke();
-ctx.fillText(`${Math.round(t * 100)}%`, barArea.x - 6, y);
+ctx.restore();
+// The target labels need ~13px between them; on a short subplot keep only 80% so they don't overlap.
+if (!target || barArea.h * 0.1 >= 13 || t === 0.8) ctx.fillText(`${Math.round(t * 100)}%`, barArea.x - 6, y);
 });
 
 if (hoverIndex != null) {
@@ -2685,6 +2690,58 @@ if (!parts.length) return null;
 return `${label}: ${parts.join(' · ')}`;
 }
 
+// Nightly rates below this aren't worth axis space: the rate axis starts here, and a month below it is
+// pinned to the bottom edge as a hollow marker (the tooltip still gives the real figure).
+const RATE_AXIS_FLOOR = 50;
+
+// Rate axis from RATE_AXIS_FLOOR to a round step above the highest value. Returns the clamped
+// scale plus the tick values to draw (the floor itself, then each step multiple clear of it).
+function rateAxisFor(values, plot) {
+const vals = values.filter((v) => v != null && Number.isFinite(v));
+const bottom = RATE_AXIS_FLOOR;
+const hi = Math.max(...vals, bottom + 20);
+const step = niceLettingAxisStep((hi - bottom) / 5);
+const top = Math.ceil((hi + step * 0.25) / step) * step;
+const ticks = [bottom];
+for (let v = Math.ceil(bottom / step) * step; v <= top + 0.001; v += step) if (v - bottom >= step * 0.6) ticks.push(v);
+const span = top - bottom || 1;
+const scaleY = (v) => plot.y + plot.h - ((Math.min(Math.max(v, bottom), top) - bottom) / span) * plot.h;
+return { bottom, top, ticks, scaleY };
+}
+
+// A smooth trend through one room's monthly rates: a Gaussian-weighted average of the nearby months
+// (weighted by nights let, so a one-night month counts for little), evaluated at every month between
+// the room's first and last stay. Months with no stay contribute nothing rather than a zero.
+const RATE_TREND_SIGMA = 1.6; // months
+function rateTrend(rates, weights) {
+const idx = rates.map((v, i) => (v != null ? i : -1)).filter((i) => i >= 0);
+if (idx.length < 3) return [];
+const out = [];
+for (let i = idx[0]; i <= idx[idx.length - 1]; i++) {
+const prev = Math.max(...idx.filter((j) => j <= i)), next = Math.min(...idx.filter((j) => j >= i));
+if (next - prev > 3) { if (out[out.length - 1] !== null) out.push(null); continue; } // 3+ empty months: break the curve
+let sw = 0, sv = 0;
+idx.forEach((j) => {
+const w = Math.exp(-((i - j) ** 2) / (2 * RATE_TREND_SIGMA ** 2)) * Math.max(1, weights[j] || 1);
+sw += w; sv += w * rates[j];
+});
+if (sw > 0) out.push({ i, v: sv / sw });
+}
+return out;
+}
+
+// Draws points as a smooth curve (midpoint quadratic segments) -- path only, caller strokes.
+function smoothPath(ctx, pts) {
+if (!pts.length) return;
+ctx.moveTo(pts[0].x, pts[0].y);
+for (let k = 1; k < pts.length - 1; k++) {
+const mx = (pts[k].x + pts[k + 1].x) / 2, my = (pts[k].y + pts[k + 1].y) / 2;
+ctx.quadraticCurveTo(pts[k].x, pts[k].y, mx, my);
+}
+const last = pts[pts.length - 1];
+ctx.lineTo(last.x, last.y);
+}
+
 function drawNightRateChart(canvas, chartData) {
 const { months, listings: allListings, perListingByMonth, occupancy, nowIndex } = chartData;
 const listings = allListings.filter((l) => nightRateSelectedListings.has(l.key));
@@ -2718,21 +2775,16 @@ const occPlot = { x: padLeft, y: padTop + rateH + occGap, w: plot.w, h: occH };
 // Per-listing, per-month rate -- null where there's no stay that month,
 // which is what lets the line below break instead of implying a flat
 // rate across a gap it has no data for.
-const series = listings.map((l) => ({
+const series = listings.map((l) => {
+const buckets = months.map((ym) => perListingByMonth.get(l.key).get(ym));
+return {
 l,
-rates: months.map((ym) => {
-const bucket = perListingByMonth.get(l.key).get(ym);
-return bucket && bucket.nights > 0 ? bucket.net / bucket.nights : null;
-}),
-}));
+rates: buckets.map((b) => (b && b.nights > 0 ? b.net / b.nights : null)),
+nights: buckets.map((b) => (b ? b.nights : 0)),
+};
+});
 const allRates = series.flatMap((s) => s.rates).filter((v) => v != null);
-const rawMax = Math.max(...allRates, 1);
-const rawMin = Math.min(...allRates, 0);
-const axisStep = niceLettingAxisStep((rawMax - Math.min(0, rawMin)) / 4);
-const axisTop = (Math.floor(rawMax / axisStep) + 1) * axisStep;
-const axisBottom = rawMin < 0 ? -(Math.floor(-rawMin / axisStep) + 1) * axisStep : 0;
-const span = axisTop - axisBottom || 1;
-const scaleY = (v) => plot.y + plot.h - ((v - axisBottom) / span) * plot.h;
+const { bottom: axisBottom, ticks, scaleY } = rateAxisFor(allRates, plot);
 
 ctx.strokeStyle = lineColor;
 ctx.lineWidth = 1;
@@ -2740,20 +2792,11 @@ ctx.fillStyle = muted;
 ctx.font = "10px 'Inter', sans-serif";
 ctx.textAlign = 'right';
 ctx.textBaseline = 'middle';
-for (let v = axisBottom; v <= axisTop + 0.001; v += axisStep) {
+ticks.forEach((v) => {
 const y = scaleY(v);
 ctx.beginPath(); ctx.moveTo(plot.x, y); ctx.lineTo(plot.x + plot.w, y); ctx.stroke();
 ctx.fillText(money0(v), plot.x - 6, y);
-}
-// Zero line drawn a touch heavier, since a negative night rate (the
-// cleaning cost exceeding the stay's gross) is the one value on this
-// chart worth a reader noticing at a glance.
-if (axisBottom < 0) {
-ctx.strokeStyle = muted;
-ctx.lineWidth = 1.5;
-const y0 = scaleY(0);
-ctx.beginPath(); ctx.moveTo(plot.x, y0); ctx.lineTo(plot.x + plot.w, y0); ctx.stroke();
-}
+});
 
 const n = months.length;
 const bw = plot.w / n;
@@ -2780,10 +2823,14 @@ ctx.globalAlpha = 1;
 // broken at any month with no stay rather than interpolated across it,
 // and a >=7px marker at every real data point -- a gap in the data is
 // a real gap, not a rate that happened to sit between two known ones.
-series.forEach(({ l, rates }) => {
+// The month-to-month line is drawn thin and faint; the trend curve through it (rateTrend) carries
+// the series at full weight, so the direction of each room's rate reads over the monthly noise.
+series.forEach(({ l, rates, nights }) => {
 const color = resolveColor(listingColorVar(l.colour));
+ctx.save();
 ctx.strokeStyle = color;
-ctx.lineWidth = 2;
+ctx.globalAlpha = 0.35;
+ctx.lineWidth = 1;
 ctx.beginPath();
 let drawing = false;
 rates.forEach((v, i) => {
@@ -2793,14 +2840,27 @@ const y = scaleY(v);
 if (!drawing) { ctx.moveTo(x, y); drawing = true; } else { ctx.lineTo(x, y); }
 });
 ctx.stroke();
-ctx.fillStyle = color;
+ctx.restore();
+
+// One curve per unbroken run of the trend (rateTrend leaves a null across a long gap with no stays).
+const runs = [[]];
+rateTrend(rates, nights).forEach((p) => {
+if (!p) { runs.push([]); return; }
+runs[runs.length - 1].push({ x: plot.x + (p.i + 0.5) * bw, y: scaleY(p.v) });
+});
+ctx.strokeStyle = color;
+ctx.lineWidth = 2;
+ctx.lineJoin = 'round';
+runs.filter((r) => r.length > 1).forEach((r) => { ctx.beginPath(); smoothPath(ctx, r); ctx.stroke(); });
+
 rates.forEach((v, i) => {
 if (v == null) return;
 const x = plot.x + (i + 0.5) * bw;
 const y = scaleY(v);
 ctx.beginPath();
 ctx.arc(x, y, 3.5, 0, Math.PI * 2);
-ctx.fill();
+if (v < axisBottom) { ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke(); } // below the floor: hollow, pinned to the edge
+else { ctx.fillStyle = color; ctx.fill(); }
 });
 });
 
@@ -2897,13 +2957,7 @@ const plot = { x: padLeft, y: padTop, w: Math.max(10, width - padLeft - padRight
 const occPlot = { x: padLeft, y: padTop + rateH + occGap, w: plot.w, h: occH };
 
 const allValues = rooms.flatMap((s) => s.statsByMonth.filter(Boolean).flatMap((st) => [st.high, st.low]));
-const rawMax = Math.max(...allValues, 1);
-const rawMin = Math.min(...allValues, 0);
-const axisStep = niceLettingAxisStep((rawMax - Math.min(0, rawMin)) / 4);
-const axisTop = (Math.floor(rawMax / axisStep) + 1) * axisStep;
-const axisBottom = rawMin < 0 ? -(Math.floor(-rawMin / axisStep) + 1) * axisStep : 0;
-const span = axisTop - axisBottom || 1;
-const scaleY = (v) => plot.y + plot.h - ((v - axisBottom) / span) * plot.h;
+const { ticks, scaleY } = rateAxisFor(allValues, plot);
 
 ctx.strokeStyle = lineColor;
 ctx.lineWidth = 1;
@@ -2911,17 +2965,11 @@ ctx.fillStyle = muted;
 ctx.font = "10px 'Inter', sans-serif";
 ctx.textAlign = 'right';
 ctx.textBaseline = 'middle';
-for (let v = axisBottom; v <= axisTop + 0.001; v += axisStep) {
+ticks.forEach((v) => {
 const y = scaleY(v);
 ctx.beginPath(); ctx.moveTo(plot.x, y); ctx.lineTo(plot.x + plot.w, y); ctx.stroke();
 ctx.fillText(money0(v), plot.x - 6, y);
-}
-if (axisBottom < 0) {
-ctx.strokeStyle = muted;
-ctx.lineWidth = 1.5;
-const y0 = scaleY(0);
-ctx.beginPath(); ctx.moveTo(plot.x, y0); ctx.lineTo(plot.x + plot.w, y0); ctx.stroke();
-}
+});
 
 const n = months.length;
 const bw = plot.w / n;
