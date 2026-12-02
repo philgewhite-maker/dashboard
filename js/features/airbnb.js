@@ -2720,6 +2720,7 @@ if (!byEventId.has(r.googleEventId)) byEventId.set(r.googleEventId, []);
 byEventId.get(r.googleEventId).push(r);
 });
 let missing = 0;
+let named = 0;
 for (const [eventId, group] of byEventId) {
 let event;
 try {
@@ -2753,13 +2754,22 @@ calendarDrift.delete(group[0].id);
 // the difference is remembered (memory only) so the row can show it and offer "Update calendar event".
 const range = eventDayRange(event);
 const r0 = data.airbnbReservations.find((x) => x.id === group[0].id) || group[0];
+// The event was written by pushReservation as "<prefix> — <guest name>", so a stay whose name has gone
+// blank since (confirmed live: three stays with "ES-L — Jt Dhaliwal" etc. on the calendar and no name in
+// the dashboard) takes it back from there. Only fills a blank, never overwrites, and skips the
+// "Guest" placeholder a stay pushed without a name gets.
+if (!r0.guestName) {
+const listing = (data.airbnbListings || []).find((l) => l.id === r0.listingId);
+const name = listing ? externalNameFromSummary(event.summary, listing.prefix || listing.label) : '';
+if (name && name !== 'Guest' && name !== event.summary) { r0.guestName = name; named++; }
+}
 if (range.checkin !== r0.checkin || range.checkout !== r0.checkout) {
 calendarDrift.set(r0.id, { eventId, calendarId: r0.googleCalendarId, checkin: range.checkin, checkout: range.checkout, allDay: !!event.start?.date });
 } else calendarDrift.delete(r0.id);
 }
 }
-if (missing) queueSave();
-return { checked: candidates.length, missing, drifted: calendarDrift.size };
+if (missing || named) queueSave();
+return { checked: candidates.length, missing, drifted: calendarDrift.size, named };
 }
 
 // Populates the calendar picker from the real Google Calendar list.
@@ -2893,6 +2903,7 @@ const verifyNote = verifyResult.missing
 ? ` ${verifyResult.missing} booking${verifyResult.missing === 1 ? "'s calendar event wasn't" : "s' calendar events weren't"} actually there any more — marked as needing a push again.`
 : "";
 const driftNote = verifyResult.drifted ? ` ${verifyResult.drifted} pushed stay${verifyResult.drifted === 1 ? " has" : "s have"} dates that differ from ${verifyResult.drifted === 1 ? "its" : "their"} Google Calendar event — see the flagged row${verifyResult.drifted === 1 ? "" : "s"} below.` : "";
+const namedNote = verifyResult.named ? ` ${verifyResult.named} stay${verifyResult.named === 1 ? "'s" : "s'"} missing guest name${verifyResult.named === 1 ? " was" : "s were"} restored from ${verifyResult.named === 1 ? "its" : "their"} Google Calendar event.` : "";
 const unownedNote = cancelResult.unowned
 ? ` ${cancelResult.unowned} cancellation payout${cancelResult.unowned === 1 ? "" : "s"} not posted: the listing has no owner. Set one in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#airbnb-listings">Settings → Airbnb listings</span> and Sync again.`
 : "";
@@ -2912,7 +2923,7 @@ if (feedTotals.added) feedParts.push(`${feedTotals.added} new booking${feedTotal
 if (feedTotals.updated) feedParts.push(`${feedTotals.updated} changed`);
 if (feedTotals.removed) feedParts.push(`${feedTotals.removed} gone (cancelled or finished)`);
 const feedNote = feedParts.length ? feedParts.join(', ') + '.' : 'No change to bookings.';
-const message = `${feedNote}${guestNote}${reviewNote}${dateNote}${cancelNote}${unownedNote}${refundNote}${refundProblemNote}${verifyNote}${driftNote}${stepErrorNote}${signedOutNote}`;
+const message = `${feedNote}${guestNote}${reviewNote}${dateNote}${cancelNote}${unownedNote}${refundNote}${refundProblemNote}${verifyNote}${driftNote}${namedNote}${stepErrorNote}${signedOutNote}`;
 const letting = [{ tab: 'finances', target: '#letting-panel', label: 'Letting income' }];
 const payouts = (cancelResult.posted || 0) + (refundResult.posted || 0);
 // Payouts were posted to the ledger: refresh the Letting panel (and the loans that read it) now, not on reload.
