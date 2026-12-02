@@ -2712,7 +2712,32 @@ out.textContent = `Couldn't push: ${err.message || err}`;
 // Scoped to upcoming reservations only (checkout >= today) -- a past
 // stay's event disappearing or drifting changes nothing worth
 // re-pushing for.
+// Diagnostic for stays whose guest name went blank (v981): what the name repair found for each one this
+// sync, and whether a later step blanked it again. Shown in the sync result.
+let nameDiag = [];
+const stayTag = (r) => {
+const l = (data.airbnbListings || []).find((x) => x.id === r.listingId);
+return `${(l && (l.prefix || l.label)) || 'Stay'} ${formatAirbnbDate(r.checkin)}`;
+};
+function noteNameDiag(r, outcome) {
+let d = nameDiag.find((x) => x.id === r.id);
+if (!d) { d = { id: r.id, tag: stayTag(r), outcome: '' }; nameDiag.push(d); }
+d.outcome = outcome;
+}
+// After each later sync step: a name restored earlier in this sync that is blank again says which step did it.
+function checkRestoredNames(step) {
+nameDiag.filter((d) => d.restored && !d.lostAt).forEach((d) => {
+const live = data.airbnbReservations.find((x) => x.id === d.id);
+if (!live) d.lostAt = `${step} (record gone)`;
+else if (!live.guestName) d.lostAt = step;
+});
+}
+
 async function verifyPushedEvents() {
+nameDiag = [];
+data.airbnbReservations.filter((r) => !r.guestName && r.status !== 'cancelled' && r.checkout >= todayStr() && !isUnconfirmedStay(r)).forEach((r) => {
+noteNameDiag(r, !r.googleEventId ? 'no calendar event linked' : r.googleCalendarId ? 'not reached' : 'no calendar id stored, so not checked');
+});
 const candidates = data.airbnbReservations.filter((r) => r.googleEventId && r.googleCalendarId && r.checkout >= todayStr());
 const byEventId = new Map();
 candidates.forEach((r) => {
@@ -2730,9 +2755,11 @@ event = await getEvent(group[0].googleCalendarId, eventId);
 // the event still exists -- left alone rather than wrongly
 // un-pushing a booking just because this one check failed.
 console.error(`Verifying the calendar event ${eventId} failed:`, err);
+group.filter((r) => !r.guestName).forEach((r) => noteNameDiag(r, `calendar lookup failed (${err.message || err})`));
 continue;
 }
 const gone = !event || event.status === 'cancelled';
+group.filter((r) => !r.guestName).forEach((r) => noteNameDiag(r, gone ? 'its calendar event is gone' : group.length > 1 ? `its calendar event is shared by ${group.length} stays` : 'checked'));
 if (group.length > 1) {
 // A real conflict: clear it for every reservation except the one
 // (if any) whose own dates actually match the event's real ones.
@@ -2761,7 +2788,11 @@ const r0 = data.airbnbReservations.find((x) => x.id === group[0].id) || group[0]
 if (!r0.guestName) {
 const listing = (data.airbnbListings || []).find((l) => l.id === r0.listingId);
 const name = listing ? externalNameFromSummary(event.summary, listing.prefix || listing.label) : '';
-if (name && name !== 'Guest' && name !== event.summary) { r0.guestName = name; named++; }
+if (name && name !== 'Guest' && name !== event.summary) {
+r0.guestName = name; named++;
+noteNameDiag(r0, `restored "${name}"`);
+nameDiag.find((x) => x.id === r0.id).restored = true;
+} else noteNameDiag(r0, `event title "${event.summary || ''}" gave no name (listing prefix "${listing ? (listing.prefix || listing.label) : 'no listing'}")`);
 }
 if (range.checkin !== r0.checkin || range.checkout !== r0.checkout) {
 calendarDrift.set(r0.id, { eventId, calendarId: r0.googleCalendarId, checkin: range.checkin, checkout: range.checkout, allDay: !!event.start?.date });
@@ -2853,10 +2884,13 @@ t.step(3, STEPS, 'Checking pushed calendar events still exist…');
 const verifyResult = await verifyPushedEvents();
 t.step(4, STEPS, 'Reading cleaner events…');
 await syncCleanerEvents();
+checkRestoredNames('reading cleaner events');
 t.step(5, STEPS, 'Reading hand-typed external bookings…');
 await syncExternalBookings();
+checkRestoredNames('reading hand-typed external bookings');
 t.step(6, STEPS, 'Reading booking confirmation emails for guest names…');
 const guestResult = await syncGuestNamesFromEmail();
+checkRestoredNames('reading guest names from email');
 await backfillConfirmationCodes();
 const dateResult = await backfillBookingDates();
 // Party sizes for the earnings-export rows (the booking evaluator's extra-guest charge).
@@ -2866,8 +2900,10 @@ await backfillEarningGuests().catch((err) => console.error('Party-size backfill 
 const requestsMod = await import('./bookingrequests.js');
 await requestsMod.syncBookingRequestsFromEmail();
 requestsMod.renderBookingRequests();
+checkRestoredNames('backfilling codes, dates, party sizes and booking requests');
 t.step(7, STEPS, 'Reading guest review emails…');
 const reviewResult = await import('./airbnbreviews.js').then((m) => m.syncReviewsFromEmail());
+checkRestoredNames('reading review emails');
 renderAirbnb();
 // Nights newly blocked (or unblocked) on Airbnb change which nights are free: redo the projection and redraw the timeline.
 if (JSON.stringify(data.airbnbBlocks || []) !== blocksBefore) {
@@ -2903,6 +2939,7 @@ const verifyNote = verifyResult.missing
 ? ` ${verifyResult.missing} booking${verifyResult.missing === 1 ? "'s calendar event wasn't" : "s' calendar events weren't"} actually there any more — marked as needing a push again.`
 : "";
 const driftNote = verifyResult.drifted ? ` ${verifyResult.drifted} pushed stay${verifyResult.drifted === 1 ? " has" : "s have"} dates that differ from ${verifyResult.drifted === 1 ? "its" : "their"} Google Calendar event — see the flagged row${verifyResult.drifted === 1 ? "" : "s"} below.` : "";
+const diagNote = nameDiag.length ? ` Stays with no guest name: ${nameDiag.map((d) => `${escapeHtml(d.tag)}: ${escapeHtml(d.outcome)}${d.lostAt ? `, then blanked again while ${escapeHtml(d.lostAt)}` : ''}`).join('; ')}.` : '';
 const namedNote = verifyResult.named ? ` ${verifyResult.named} stay${verifyResult.named === 1 ? "'s" : "s'"} missing guest name${verifyResult.named === 1 ? " was" : "s were"} restored from ${verifyResult.named === 1 ? "its" : "their"} Google Calendar event.` : "";
 const unownedNote = cancelResult.unowned
 ? ` ${cancelResult.unowned} cancellation payout${cancelResult.unowned === 1 ? "" : "s"} not posted: the listing has no owner. Set one in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#airbnb-listings">Settings → Airbnb listings</span> and Sync again.`
@@ -2923,7 +2960,7 @@ if (feedTotals.added) feedParts.push(`${feedTotals.added} new booking${feedTotal
 if (feedTotals.updated) feedParts.push(`${feedTotals.updated} changed`);
 if (feedTotals.removed) feedParts.push(`${feedTotals.removed} gone (cancelled or finished)`);
 const feedNote = feedParts.length ? feedParts.join(', ') + '.' : 'No change to bookings.';
-const message = `${feedNote}${guestNote}${reviewNote}${dateNote}${cancelNote}${unownedNote}${refundNote}${refundProblemNote}${verifyNote}${driftNote}${namedNote}${stepErrorNote}${signedOutNote}`;
+const message = `${feedNote}${guestNote}${reviewNote}${dateNote}${cancelNote}${unownedNote}${refundNote}${refundProblemNote}${verifyNote}${driftNote}${namedNote}${diagNote}${stepErrorNote}${signedOutNote}`;
 const letting = [{ tab: 'finances', target: '#letting-panel', label: 'Letting income' }];
 const payouts = (cancelResult.posted || 0) + (refundResult.posted || 0);
 // Payouts were posted to the ledger: refresh the Letting panel (and the loans that read it) now, not on reload.
