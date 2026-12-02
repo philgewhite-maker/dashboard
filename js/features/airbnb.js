@@ -617,6 +617,20 @@ if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
 return d.toLocaleDateString('en-GB', opts);
 }
 
+// A stay's dates for its row badge, with the year at most once: "21–27 Apr 2027", "30 Jun → 7 Jul 2027",
+// "30 Dec → 2 Jan 2027". Writing the year on both ends ("21 Apr 2027 → 27 Apr 2027") made the badge so wide
+// that it squeezed the guest-name box beside it to nothing (confirmed live: three named stays looked blank).
+function formatAirbnbRange(checkin, checkout) {
+const a = new Date(`${checkin}T00:00:00`); const b = new Date(`${checkout}T00:00:00`);
+if (isNaN(a) || isNaN(b)) return `${formatAirbnbDate(checkin)} → ${formatAirbnbDate(checkout)}`;
+const thisYear = new Date().getFullYear();
+const mon = (d) => d.toLocaleDateString('en-GB', { month: 'short' });
+if (a.getFullYear() !== b.getFullYear()) return `${formatAirbnbDate(checkin)} → ${b.getDate()} ${mon(b)} ${b.getFullYear()}`;
+const yr = b.getFullYear() !== thisYear ? ` ${b.getFullYear()}` : '';
+if (a.getMonth() === b.getMonth()) return `${a.getDate()}–${b.getDate()} ${mon(b)}${yr}`;
+return `${a.getDate()} ${mon(a)} → ${b.getDate()} ${mon(b)}${yr}`;
+}
+
 // ---- Cleaner events (read-only Google Calendar search) -------------------
 
 // Independent of nudges.js's own AIRBNB_CLEAN_LEAD_DAYS (a "remind me to
@@ -873,7 +887,7 @@ return `<div class="cal-row stay-row" data-airbnb-row="${r.id}">
 <div class="cal-head">
 <span class="cal-name" title="${escapeHtml(label)}"><span class="dot ${escapeHtml(listing.colour)}"></span>${escapeHtml(shortListingLabel(label))}</span>
 <input type="text" autocomplete="off" class="tag-add-input stay-guest${wifi ? (wifi.live ? ' wifi-live' : ' wifi-seen') : ''}"${wifi ? ` title="${wifi.live ? 'On the guest Wi-Fi now' : 'Devices seen on the guest Wi-Fi'}: open the stay's details for times"` : ''} placeholder="${escapeHtml(pend && pend.guestName ? `${pend.guestName} (pending)` : 'Guest name')}" data-airbnb-res-field="guestName" data-airbnb-res-id="${r.id}" value="${escapeHtml(r.guestName)}">
-<span class="cal-badge ${escapeHtml(listing.colour)}" title="${escapeHtml(lengthLabel)}">${formatAirbnbDate(r.checkin)} &rarr; ${formatAirbnbDate(r.checkout)} &middot; ${nights <= 0 ? 'day' : `${nights}n`}</span>
+<span class="cal-badge ${escapeHtml(listing.colour)}" title="${escapeHtml(lengthLabel)}">${escapeHtml(formatAirbnbRange(r.checkin, r.checkout))} &middot; ${nights <= 0 ? 'day' : `${nights}n`}</span>
 </div>
 <div class="cal-turn-row">
 ${isLong ? `<span class="settings-note" style="margin:0;" title="One let paid by a schedule of income entries in Letting income. The entries are unchanged; this stay only says the nights are one let.">Long let &middot; ${r.paymentIds.length} payments</span>` : `<input type="number" step="0.01" min="0" class="tag-add-input" placeholder="${escapeHtml(pend && pend.payout != null ? `£${Math.round(pend.payout)} if accepted` : 'Income £')}" data-airbnb-res-field="income" data-airbnb-res-id="${r.id}" value="${r.income ?? ''}" style="max-width:86px;" title="What this stay earned. The owner's share becomes a debt on the checkout date — see Letting income on Finances.">`}

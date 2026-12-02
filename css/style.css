@@ -4743,7 +4743,9 @@ background:var(--slate-bg);color:var(--slate);
 .stay-row{padding:7px 0;}
 .stay-row .cal-head{gap:8px;}
 .stay-row .cal-head .cal-name{flex:0 0 auto;white-space:nowrap;}
-.stay-row .stay-guest{flex:1 1 60px;min-width:0;max-width:none;}
+/* Wraps rather than squeezing: the name box keeps room for a name, and a long date badge drops to the next line. */
+.stay-row .cal-head{flex-wrap:wrap;}
+.stay-row .stay-guest{flex:1 1 90px;min-width:90px;max-width:none;}
 .stay-row .cal-turn-row{margin-top:4px;}
 .stay-row .cal-turn-row .key-drop-zone:empty{flex:1 1 40px;}
 .stay-row .sync-status:empty{display:none;}
