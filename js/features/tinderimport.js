@@ -804,6 +804,15 @@ const hit = m[0];
 if (cityMap.has(hit.toLowerCase())) {
 const original = cityMap.get(hit.toLowerCase());
 out += `<span class="tinder-city-hit" data-tinder-city="${escapeHtml(original)}" title="Click to set as City">${escapeHtml(hit)}</span>`;
+} else if (countryNameMap.has(hit.toLowerCase()) && /^[A-Z]/.test(hit)) {
+// A country or nationality word always means Nationality (a language is offered in Clues), whichever
+// flag rule or other connection's field also lists the word. Kept the rule's colour if it has one.
+const { nat } = countryNameMap.get(hit.toLowerCase());
+const fc = flagMap.get(hit.toLowerCase());
+const cls = fc ? `tinder-flag-hit tinder-flag-hit-${fc.color}` : 'tinder-city-hit';
+out += looksLikeQuestion
+? `<span class="${cls}" title="Mentioned, not added: this looks like a question, not a statement about them">${escapeHtml(hit)}</span>`
+: `<span class="${cls}" data-tinder-add-label="Nationality" data-tinder-add-value="${escapeHtml(nat)}" title="Click to add ${escapeHtml(nat)} to Nationality">${escapeHtml(hit)}</span>`;
 } else if (flagMap.has(hit.toLowerCase())) {
 const { color, field } = flagMap.get(hit.toLowerCase());
 // A value already colour-flagged (e.g. a Nationality rule covering
@@ -987,7 +996,7 @@ const alreadyHasLang = pending.languagesOverride.some((l) => l.toLowerCase() ===
 // throwaway preview.
 const alreadySaved = pending.fields[i].value.includes(t.translation);
 return `<div class="tinder-translate-result">${badge}`
-+ (alreadyHasLang ? '' : ` <button type="button" class="sync-btn tinder-inline-btn" data-tinder-translate-add="${escapeHtml(t.language)}">+ add ${escapeHtml(t.language)}</button>`)
++ (alreadyHasLang ? '' : ' <span class="tinder-field-note">(in Clues above)</span>')
 + (alreadySaved ? '' : ` <button type="button" class="sync-btn tinder-inline-btn" data-tinder-translate-save="${i}">+ save both</button>`)
 + `</div>`;
 }
@@ -1040,7 +1049,7 @@ const nationality = nationalityForCountry(c.country);
 const alreadyNational = pending.nationalityOverride.some((n) => n.toLowerCase() === nationality.toLowerCase());
 return `<div class="tinder-translate-result">→ <strong>${escapeHtml(c.country)}</strong>`
 + (alreadyAppended ? '' : ` <button type="button" class="sync-btn tinder-inline-btn" data-tinder-country-append="${i}">+ append</button>`)
-+ (alreadyNational ? '' : ` <button type="button" class="sync-btn tinder-inline-btn" data-tinder-country-nationality="${i}">+ add ${escapeHtml(nationality)}</button>`)
++ (alreadyNational ? '' : ' <span class="tinder-field-note">(nationality in Clues above)</span>')
 + `</div>`;
 }
 
@@ -1250,7 +1259,7 @@ const countryResultBlock = countryResultHtml(f, i);
 // here. Confirmed live: "Orientation: Straight (see Relationship field
 // above)" sat there with zero buttons, just restating what the chip
 // editor already said.
-if (CHIP_OVERRIDE_LABELS[f.label] && !translateHtml && !countryHtml && !cyrillicHtml && !flagHtml && !natLangHtml && !translateResultHtml && !countryResultBlock) {
+if (CHIP_OVERRIDE_LABELS[f.label] && !translateHtml && !countryHtml && !translateResultHtml && !countryResultBlock) {
 return '';
 }
 const flagColor = isChat ? null : fieldFlagColor(f);
@@ -1269,11 +1278,7 @@ return `<div class="tinder-field-item${isChat ? ' tinder-field-item-full' : ''}"
 </label>
 ${translateHtml}
 ${countryHtml}
-${cyrillicHtml}
-${flagHtml}
-${natLangHtml}
 </div>
-${f.label === 'Distance' ? proposedCityHtml() : ''}
 ${isChat ? `<div class="tinder-chat-block">${chatHistoryHtml(f.value)}</div>` : ''}
 ${translateResultHtml}
 ${countryResultBlock}
@@ -1648,6 +1653,287 @@ function addCityValue(value) {
 addChipValue('cityOverride', value);
 }
 
+// ---- Clues: everything this profile says about where she's from, what she speaks and where she lives ----
+// One collector instead of a "+ add" button under whichever field each detector happened to fire in. Each
+// clue keeps the evidence it came from; clues about the same country are grouped (a flag, a school in that
+// country and text in its language are three clues for one answer), so a well-supported answer stands out
+// and can be set in one click. Nothing is set without a click.
+const NATIONALITY_WORD_SET = new Set([...Object.values(COUNTRY_NAME_TO_NATIONALITY), ...Object.values(FLAG_EMOJI_TO_NATIONALITY)]);
+// Languages spoken as a first language in many countries: knowing one says nothing about nationality.
+const MULTI_COUNTRY_LANGUAGES = new Set(['English', 'Spanish', 'Portuguese', 'French', 'Arabic', 'German', 'Russian', 'Dutch', 'Italian']);
+function nationalityForLanguage(lang) { return !MULTI_COUNTRY_LANGUAGES.has(lang) && NATIONALITY_WORD_SET.has(lang) ? lang : ''; }
+
+// Letters only one language (or one close family) uses. Two or more are needed, so one accented name doesn't count.
+const LATIN_LANGUAGE_MARKS = [
+{ lang: 'Polish', re: /[łąęśźż]/gi }, { lang: 'Hungarian', re: /[őű]/gi }, { lang: 'Czech', re: /[řěů]/gi },
+{ lang: 'Slovak', re: /[ľĺŕô]/gi }, { lang: 'Romanian', re: /[șț]/gi }, { lang: 'Turkish', re: /[ğı]/g },
+{ lang: 'Spanish', re: /[ñ¿¡]/gi }, { lang: 'Portuguese', re: /[ãõ]/gi }, { lang: 'German', re: /ß/g },
+{ lang: 'Icelandic', re: /[ðþ]/gi }, { lang: 'Lithuanian', re: /[ėųį]/gi }, { lang: 'Latvian', re: /[ļķņģ]/gi },
+{ lang: 'Vietnamese', re: /[ơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/gi },
+];
+// Whole scripts. `hint` = the script alone doesn't say which language: offer Translate instead of guessing.
+const SCRIPT_RULES = [
+{ re: /[Ͱ-Ͽ]/g, lang: 'Greek' }, { re: /[Ⴀ-ჿ]/g, lang: 'Georgian' }, { re: /[԰-֏]/g, lang: 'Armenian' },
+{ re: /[֐-׿]/g, lang: 'Hebrew' }, { re: /[฀-๿]/g, lang: 'Thai' }, { re: /[가-힯ᄀ-ᇿ]/g, lang: 'Korean' },
+{ re: /[぀-ヿ]/g, lang: 'Japanese' },
+{ re: /[؀-ۿ]/g, hint: 'Arabic script (Arabic, Persian, Urdu…)' }, { re: /[ऀ-ॿ]/g, hint: 'Devanagari script (Hindi, Marathi, Nepali…)' },
+];
+function scriptLanguages(text) {
+const t = String(text || '');
+const out = [];
+const count = (re) => (t.match(re) || []).length;
+SCRIPT_RULES.forEach((r) => { if (count(r.re) >= 2) out.push(r.lang ? { lang: r.lang, why: `${r.lang} script` } : { hint: r.hint }); });
+if (count(/[一-鿿]/g) >= 2 && !count(/[぀-ヿ]/g)) out.push({ lang: 'Chinese', why: 'Chinese characters' });
+if (count(/[Ѐ-ӿ]/g) >= 2) {
+if (/[їєґ]/i.test(t) || /[іІ]/.test(t)) out.push({ lang: 'Ukrainian', why: 'Ukrainian letters (і, ї, є)' });
+else if (/ў/i.test(t)) out.push({ lang: 'Belarusian', why: 'Belarusian letter ў' });
+else if (/[ђћљњџј]/i.test(t)) out.push({ hint: 'Serbian or Macedonian Cyrillic' });
+else if (/[ыэё]/i.test(t)) out.push({ lang: 'Russian', why: 'Russian letters (ы, э, ё)' });
+else { const g = cyrillicLanguageGuess(); out.push(g !== 'Slavic' ? { lang: g, why: `Cyrillic, and Languages lists ${g}` } : { hint: 'Cyrillic script (Russian, Ukrainian, Bulgarian…)' }); }
+}
+LATIN_LANGUAGE_MARKS.forEach((m) => { const hits = t.match(m.re) || []; if (hits.length >= 2) out.push({ lang: m.lang, why: `${m.lang} letters (${[...new Set(hits.map((h) => h.toLowerCase()))].slice(0, 3).join(', ')})` }); });
+return out;
+}
+
+let countryWordRe = null;
+function countryWordMatches(text) {
+if (!countryWordRe) {
+const words = [...new Set([...Object.keys(COUNTRY_NAME_TO_NATIONALITY), ...NATIONALITY_WORD_SET])].sort((a, b) => b.length - a.length);
+// Case-sensitive on purpose: proper nouns only, so "turkey" and "polish" (the verb) don't count.
+countryWordRe = new RegExp(`\\b(?:${words.map(escapeRegex).join('|')})\\b`, 'g');
+}
+countryWordRe.lastIndex = 0;
+return [...new Set(String(text || '').match(countryWordRe) || [])];
+}
+function nationalityOfWord(w) { return COUNTRY_NAME_TO_NATIONALITY[w] || (NATIONALITY_WORD_SET.has(w) ? w : ''); }
+
+// The text she wrote: every profile field, plus her own chat lines (not yours).
+function herTexts(p) {
+const out = [];
+p.fields.forEach((f, i) => {
+if (f.label === 'Chat history') {
+const lines = String(f.value || '').split('\n').map((line) => line.match(/^\[[^\]]*\]\s*([^:]+):\s*(.*)$/)).filter((m) => m && m[1].trim() !== 'You').map((m) => m[2]);
+if (lines.length) out.push({ label: 'her messages', text: lines.join('\n'), i, chat: true });
+} else if (String(f.value || '').trim()) out.push({ label: f.label, text: f.value, i });
+});
+return out;
+}
+
+function collectClues(p) {
+const clues = new Map(); // `${kind}|${value}` -> {kind, value, sources: []}
+const hints = []; // {text, i}: a script that needs Translate to name its language
+const add = (kind, value, source) => {
+const v = String(value || '').trim();
+if (!v) return;
+const key = `${kind}|${v.toLowerCase()}`;
+const c = clues.get(key) || { kind, value: v, sources: [] };
+if (!c.sources.includes(source)) c.sources.push(source);
+clues.set(key, c);
+};
+const cityMap = knownCityMap(data.connections);
+const cityNames = [...cityMap.values()].sort((a, b) => b.length - a.length);
+const cityRe = cityNames.length ? new RegExp(`\\b(?:${cityNames.map(escapeRegex).join('|')})\\b`, 'gi') : null;
+herTexts(p).forEach(({ label, text, i, chat }) => {
+const where = chat ? 'her messages' : label;
+if (label === 'Nationality') text.split(',').map((s) => s.trim()).filter(Boolean).forEach((n) => add('nationality', n, 'Nationality field'));
+if (label === 'Languages') text.split(',').map((s) => s.trim()).filter(Boolean).forEach((l) => add('language', l, 'Languages field'));
+for (const pair of text.match(FLAG_EMOJI_RE) || []) {
+const code = [...pair].map((ch) => String.fromCharCode(ch.codePointAt(0) - 0x1F1E6 + 65)).join('');
+const nat = FLAG_EMOJI_TO_NATIONALITY[code];
+if (nat) add('nationality', nat, `${pair} in ${where}`);
+}
+// A question ("Have you been to Brazil?") says nothing about her, so country words in one are skipped.
+const statements = text.split(/(?<=[.!?\n])\s*/).filter((s) => !s.trim().endsWith('?')).join(' ');
+if (label !== 'Nationality' && label !== 'Languages') {
+countryWordMatches(statements).forEach((w) => {
+const nat = nationalityOfWord(w);
+if (!nat) return;
+const schoolish = /school|education|university|uni\b|college/i.test(label);
+add('nationality', nat, schoolish ? `${label} mentions ${w}` : `"${w}" in ${where}`);
+});
+}
+if (label !== 'Languages') scriptLanguages(text).forEach((s) => (s.lang ? add('language', s.lang, `${s.why} in ${where}`) : hints.push({ text: `${s.hint} in ${where}`, i: chat ? null : i })));
+if (cityRe) {
+cityRe.lastIndex = 0;
+[...new Set((statements.match(cityRe) || []).map((h) => cityMap.get(h.toLowerCase()) || h))].forEach((c) => add('city', c, label === 'City' ? 'City field' : `"${c}" in ${where}`));
+}
+});
+// What the Translate and Country buttons found.
+Object.entries(p.translations || {}).forEach(([i, t]) => { if (t && t.language && !t.alreadyEnglish) add('language', t.language, `Translate: ${p.fields[i]?.label || 'text'} is ${t.language}`); });
+Object.entries(p.countries || {}).forEach(([i, c]) => {
+if (!c || !c.country) return;
+const label = p.fields[i]?.label || 'Place';
+add('nationality', nationalityForCountry(c.country), `${label} is in ${c.country}`);
+});
+// Similar people's cities/nationalities mentioned in Education/Work (tagcleanup.js), and a short distance.
+const proposal = proposalsForPerson(personShapeFromPending(p), languageFrequencies());
+(proposal?.fields || []).forEach((h) => add(h.field === 'location' ? 'city' : 'nationality', h.value, h.sourceText));
+const myCity = String(data.myCity || '').trim();
+const dist = p.fields.find((f) => f.label === 'Distance');
+const miles = dist ? distanceMiles(dist.value) : null;
+if (myCity && miles !== null && miles <= PROPOSED_CITY_MAX_MILES) add('city', myCity, `${miles} mi away`);
+return { clues: [...clues.values()], hints };
+}
+
+// Groups clues by country: a nationality and its language are one answer.
+function clueGroups(p) {
+const { clues, hints } = collectClues(p);
+const groups = new Map();
+const groupFor = (key, init) => { if (!groups.has(key)) groups.set(key, { natSources: [], langSources: [], citySources: [], ...init }); return groups.get(key); };
+clues.filter((c) => c.kind === 'nationality').forEach((c) => {
+const g = groupFor(`n|${c.value.toLowerCase()}`, { nationality: c.value, language: NATIONALITY_TO_LANGUAGE[c.value] || '' });
+g.natSources.push(...c.sources);
+});
+clues.filter((c) => c.kind === 'language').forEach((c) => {
+const nat = nationalityForLanguage(c.value);
+const existing = [...groups.values()].find((g) => g.language && g.language.toLowerCase() === c.value.toLowerCase());
+const g = existing || groupFor(nat ? `n|${nat.toLowerCase()}` : `l|${c.value.toLowerCase()}`, { nationality: nat, language: c.value });
+if (!g.language) g.language = c.value;
+g.langSources.push(...c.sources);
+});
+clues.filter((c) => c.kind === 'city').forEach((c) => {
+const g = groupFor(`c|${c.value.toLowerCase()}`, { city: c.value });
+g.citySources.push(...c.sources);
+});
+const has = (key, v) => !!v && p[key].some((x) => x.toLowerCase() === v.toLowerCase());
+const list = [...groups.values()].map((g) => {
+const sources = [...new Set([...g.natSources, ...g.langSources, ...g.citySources])];
+return {
+...g, sources, score: sources.length,
+natSet: has('nationalityOverride', g.nationality), langSet: has('languagesOverride', g.language), citySet: has('cityOverride', g.city),
+};
+});
+list.sort((a, b) => b.score - a.score);
+return { groups: list, hints };
+}
+
+function clueGroupDone(g) {
+if (g.city) return g.citySet;
+return (!g.nationality || g.natSet) && (!g.language || g.langSet);
+}
+
+function cluesPanelHtml() {
+const { groups, hints } = clueGroups(pending);
+const open = groups.filter((g) => !clueGroupDone(g));
+const done = groups.length - open.length;
+if (!open.length && !hints.length) return done ? `<div class="tinder-clues-done">✓ ${done} clue group${done === 1 ? '' : 's'} found, all already set.</div>` : '';
+const btn = (attrs, text, primary) => `<button type="button" class="sync-btn sm inline${primary ? ' tinder-clue-primary' : ''}" ${attrs}>${escapeHtml(text)}</button>`;
+const rows = open.map((g) => {
+const gi = groups.indexOf(g);
+let title; let kinds; const actions = [];
+if (g.city) {
+title = g.city; kinds = 'city';
+actions.push(btn(`data-clue-set="cityOverride" data-clue-value="${escapeHtml(g.city)}"`, `Set city ${g.city}`, true));
+} else {
+title = g.nationality || g.language;
+kinds = [g.natSources.length ? 'nationality' : '', g.langSources.length ? 'language' : ''].filter(Boolean).join(' + ');
+const natPrimary = g.natSources.length > 0;
+if (g.nationality && !g.natSet) actions.push(btn(`data-clue-set="nationalityOverride" data-clue-value="${escapeHtml(g.nationality)}"`, natPrimary ? `Set nationality ${g.nationality}` : `Also set nationality ${g.nationality}`, natPrimary));
+if (g.language && !g.langSet) actions.push(btn(`data-clue-set="languagesOverride" data-clue-value="${escapeHtml(g.language)}"`, g.langSources.length ? `Set language ${g.language}` : `Also set language ${g.language}`, !natPrimary));
+if (g.nationality && g.language && !g.natSet && !g.langSet) actions.push(btn(`data-clue-both="${gi}"`, 'Set both', false));
+if (g.natSet) actions.push(`<span class="tinder-clue-set">✓ Nationality ${escapeHtml(g.nationality)}</span>`);
+if (g.langSet) actions.push(`<span class="tinder-clue-set">✓ Language ${escapeHtml(g.language)}</span>`);
+}
+return `<div class="tinder-clue${g.score >= 2 ? ' tinder-clue-strong' : ''}">
+<div class="tinder-clue-head"><strong>${escapeHtml(title)}</strong> <span class="tinder-clue-kind">${escapeHtml(kinds)}</span> <span class="tinder-clue-score" title="Independent clues pointing here">${g.score} clue${g.score === 1 ? '' : 's'}</span></div>
+<div class="tinder-clue-sources">${g.sources.map(escapeHtml).join(' · ')}</div>
+<div class="tinder-clue-actions">${actions.join('')}</div>
+</div>`;
+}).join('');
+const strong = open.filter((g) => g.score >= 2);
+const hintRows = hints.map((h) => `<div class="tinder-clue tinder-clue-hint"><div class="tinder-clue-sources">${escapeHtml(h.text)}: the script alone doesn't say which language.</div>${h.i != null ? `<div class="tinder-clue-actions">${btn(`data-tinder-translate="${h.i}"`, 'Translate to find out', false)}</div>` : ''}</div>`).join('');
+return `<div class="tinder-clues">
+<div class="tinder-panel-head"><strong>Clues</strong> <span class="tinder-field-note">where she's from, what she speaks, where she lives: grouped, strongest first</span>${strong.length ? ` ${btn('data-clue-all-strong="1"', `Set all with 2+ clues (${strong.length})`, false)}` : ''}</div>
+${rows}${hintRows}
+${done ? `<div class="tinder-clues-done">✓ ${done} more already set.</div>` : ''}
+</div>`;
+}
+
+function setClueGroup(g) {
+if (g.city) { addCityValue(g.city); return; }
+if (g.nationality && g.natSources.length) addChipValue('nationalityOverride', g.nationality);
+if (g.language && g.langSources.length) addChipValue('languagesOverride', g.language);
+}
+
+// ---- Check before saving: conflicts with what's on file, gaps, a doubtful match ----
+function checksPanelHtml() {
+const p = pending;
+const conn = data.connections.find((c) => c.id === p.chosenId);
+const items = [];
+if (p.risky) items.push({ sev: 'red', html: escapeHtml(p.candidates[0]?.conflict ? 'The top name match already has a different Tinder match id: probably a different person with this name.' : 'More than one connection has this name and a similar age: check the photo before saving.') });
+if (conn) {
+const known = [conn.name, conn.profileName, ...(conn.identities || []).map((r) => r.handle)].filter(Boolean).map((s) => foldDiacritics(String(s)).toLowerCase());
+const pn = foldDiacritics(String(p.name || '')).toLowerCase();
+if (pn && !known.some((k) => k === pn || k.split(/\s+/)[0] === pn.split(/\s+/)[0])) items.push({ sev: 'amber', html: `Profile name <strong>${escapeHtml(p.name)}</strong> isn't a name on file for ${escapeHtml(conn.name)}.` });
+const onFileAge = Number(displayAge(conn)) || 0;
+if (p.age && onFileAge && Math.abs(Number(p.age) - onFileAge) >= 2) items.push({ sev: 'amber', html: `Age ${escapeHtml(String(p.age))} here, ${onFileAge} on file.` });
+const cityField = p.fields.find((f) => f.label === 'City' && f.value.trim());
+const incomingCity = cityField ? transliterateCityValue(cityField.value) : '';
+if (incomingCity && (conn.location || []).length && !(conn.location || []).some((c) => c.toLowerCase() === incomingCity.toLowerCase())) items.push({ sev: 'amber', html: `City on file: ${escapeHtml(conn.location.join(', '))}; the profile says <strong>${escapeHtml(incomingCity)}</strong>. Moved, or travelling?` });
+p.fields.forEach((f, i) => {
+const target = FIELD_MAP[f.label];
+const cur = target ? String(conn[target] || '').trim() : '';
+if (!cur || !f.value.trim() || cur.toLowerCase() === f.value.trim().toLowerCase() || ALWAYS_APPLY_LABELS.has(f.label)) return;
+items.push({ sev: 'amber', html: `${escapeHtml(f.label)}: on file “${escapeHtml(cur)}”, profile “${escapeHtml(f.value.trim())}” <label class="tinder-check-use"><input type="checkbox" data-tinder-field="${i}"${f.apply ? ' checked' : ''}> use the profile's</label>` });
+});
+}
+const missing = [['City', p.cityOverride], ['Nationality', p.nationalityOverride], ['Languages', p.languagesOverride]].filter(([, v]) => !v.length).map(([k]) => k);
+if (missing.length) items.push({ sev: 'muted', html: `Still empty after saving: ${missing.join(', ')}.` });
+const photosIn = p.photos.filter((ph) => ph.apply).length;
+if (!photosIn && !(conn && conn.photoId)) items.push({ sev: 'muted', html: 'No photo will be on file.' });
+if (!items.length) return '';
+return `<div class="tinder-checks"><div class="tinder-panel-head"><strong>Check before saving</strong></div>${items.map((it) => `<div class="tinder-check tinder-check-${it.sev}">${it.html}</div>`).join('')}</div>`;
+}
+
+// The rest of the batch, so one person can be imported now (to link to a plan, a trip...) without
+// working through everyone in front of them. The one on screen goes back to the front of the queue.
+function queuePickerHtml() {
+if (!queue.length) return '';
+return `<details class="tinder-queue-pick"><summary>${queue.length} more queued (saving moves to the next). Pick one to do now</summary>
+<div class="tinder-queue-list">${queue.map((raw, i) => `<button type="button" class="tinder-hint-chip" data-tinder-queue-jump="${i}">${escapeHtml(raw?.name || '(no name)')}${raw?.age ? `, ${escapeHtml(String(raw.age))}` : ''}</button>`).join('')}</div>
+</details>`;
+}
+
+// Create a new connection for this profile, keeping everything already set here (stage, stars, 📌, travel).
+// The old "+ New" reloaded those from the brand-new empty record.
+function createNewKeepingEdits(name) {
+const p = pending;
+const keep = { stage: p.stageOverride, rating: p.ratingOverride, pin: p.priorityFlagOverride, travel: p.travelStatusOverride, until: p.travelUntilOverride };
+const userSet = p.userSet || new Set();
+const conn = createConnectionFor(name || p.name || 'Unnamed', p.name);
+createdThisSession.add(conn.id);
+p.chosenId = conn.id;
+p.matchConfirmed = true;
+refreshOverrides();
+if (userSet.has('stage')) p.stageOverride = keep.stage;
+if (userSet.has('rating')) p.ratingOverride = keep.rating;
+if (userSet.has('pin')) p.priorityFlagOverride = keep.pin;
+if (userSet.has('travel')) { p.travelStatusOverride = keep.travel; p.travelUntilOverride = keep.until; }
+return conn;
+}
+
+// Keyboard: Enter saves (onto the pick, or as a new person when there's no pick), S skips, 1-5 stars,
+// P pins, N jumps to the new-person name. Ignored while typing in a box.
+let tinderKeysBound = false;
+function bindTinderKeys() {
+if (tinderKeysBound) return;
+tinderKeysBound = true;
+document.addEventListener('keydown', (e) => {
+if (!pending || e.ctrlKey || e.metaKey || e.altKey) return;
+const el = document.getElementById('tinder-review');
+if (!el || !el.offsetParent) return;
+const t = e.target;
+if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled) { e.preventDefault(); b.click(); return true; } return false; };
+const mark = (k) => { (pending.userSet || (pending.userSet = new Set())).add(k); };
+if (e.key === 'Enter') { if (!click('tinder-save')) click('tinder-save-new'); }
+else if (e.key === 's' || e.key === 'S') click('tinder-skip');
+else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); pending.priorityFlagOverride = !pending.priorityFlagOverride; mark('pin'); render(); }
+else if (/^[1-5]$/.test(e.key)) { e.preventDefault(); const n = Number(e.key); pending.ratingOverride = pending.ratingOverride === n ? 0 : n; mark('rating'); render(); }
+else if (e.key === 'n' || e.key === 'N') { const inp = document.getElementById('tinder-new-name'); if (inp) { e.preventDefault(); inp.focus(); inp.select(); } }
+});
+}
+
 function render() {
 const el = document.getElementById('tinder-review');
 if (!el) return;
@@ -1676,67 +1962,63 @@ const secureMatch = p.match?.why === 'known match id';
 // connection and only runs on demand.
 const fillInProposal = proposalsForPerson(personShapeFromPending(p), languageFrequencies());
 
-el.innerHTML = `<div class="album-card">
-${queue.length ? `<div class="settings-note" style="margin:0 0 8px;">${queue.length} more queued in this batch — saving auto-advances to the next.</div>` : ''}
-<div class="tinder-header-row">
+el.innerHTML = `<div class="album-card tinder-review-card">
+${queuePickerHtml()}
+<div class="match-row tinder-match-row">
 ${chosenConn && chosenConn.photoId
-? `<span class="tinder-confirm-pic" data-photo-bg="${escapeHtml(chosenConn.photoId)}" data-view-photo-confirm="1" title="Click to view ${escapeHtml(chosenConn.name)}'s photo on file, full-size"></span>`
-: '<span class="tinder-confirm-pic tinder-confirm-pic-empty" title="No photo on file for the pick below yet"></span>'}
+? `<span class="tinder-confirm-pic" data-photo-bg="${escapeHtml(chosenConn.photoId)}" data-view-photo-confirm="1" title="${escapeHtml(chosenConn.name)}'s photo on file: click to open"></span>`
+: '<span class="tinder-confirm-pic tinder-confirm-pic-empty" title="No photo on file for the pick yet"></span>'}
 ${p.photos[0]
-? `<span class="tinder-confirm-pic" data-tinder-photo-view="0" style="background-image:url('${escapeHtml(p.photos[0].url)}')" title="Click to view this import's photo, full-size"></span>`
+? `<span class="tinder-confirm-pic" data-tinder-photo-view="0" style="background-image:url('${escapeHtml(p.photos[0].url)}')" title="This profile's first photo: click to open"></span>`
 : '<span class="tinder-confirm-pic tinder-confirm-pic-empty" title="No photos in this import"></span>'}
-<div class="tinder-header-id">
-<div class="album-caption"><strong>${escapeHtml(p.name || '(no name found)')}</strong>${p.age ? `, ${escapeHtml(p.age)}` : ''} <button type="button" class="planner-priority-btn${p.priorityFlagOverride ? ' active' : ''}" data-tinder-priority-toggle="1" title="${p.priorityFlagOverride ? 'Priority for the Planner — click to unset' : 'Mark as a priority for the Planner tab'}">📌</button></div>
+<div class="match-id">
+<div class="match-name">${escapeHtml(p.name || '(no name found)')}${p.age ? ` <span class="match-meta">${escapeHtml(p.age)}</span>` : ''}</div>
 ${secureMatch
 ? `<div class="tinder-field-note">Matched to <strong>${escapeHtml(chosenConn ? chosenConn.name : '')}</strong> by Tinder ID</div>`
 : connectionPickerHtml('tinder-pick', '&mdash; pick who this is &mdash;', tinderPickCandidateRowsHtml(p.candidates))}
 </div>
+<button type="button" class="planner-priority-btn${p.priorityFlagOverride ? ' active' : ''}" data-tinder-priority-toggle="1" title="${p.priorityFlagOverride ? 'Priority for the Planner: click to unset (P)' : 'Mark as a priority for the Planner tab (P)'}">📌</button>
+<div class="stars" id="tinder-rating" title="Stars (keys 1–5)">${ratingStarsHtml(p.ratingOverride)}</div>
+<div class="match-stage"><select id="tinder-stage">${CONN_STAGES.map((s) => `<option value="${escapeHtml(s)}"${s === p.stageOverride ? ' selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select></div>
 </div>
 ${flagBreakdownHtml()}
-
-${p.risky ? `<div class="tinder-field-note tinder-translate-error" style="margin:6px 0 0;">${p.candidates[0]?.conflict ? "The top name match is already linked to a different Tinder match id — this is very likely a different person with the same name, not this profile." : 'More than one connection shares this name (and a similar age) — double-check the photo before saving, this pick might be wrong.'}</div>` : ''}
-${nextStepHtml()}
-<div class="sync-row" style="margin:6px 0 8px;align-items:center;">
-<button class="add-btn tinder-save-btn${p.risky ? ' tinder-risky' : ''}" type="button" id="tinder-save"${canSave ? '' : ' disabled'} title="${escapeHtml(saveLabel)}">${escapeHtml(saveLabel)}</button>
-<button class="sync-btn" type="button" id="tinder-save-open"${canSave ? '' : ' disabled'} title="${escapeHtml(saveLabel)} & open profile">& open profile</button>
-<button class="sync-btn" type="button" id="tinder-skip">Skip</button>
-<input type="text" autocomplete="off" class="tag-add-input" id="tinder-new-name" value="${escapeHtml(p.name || '')}" placeholder="Real name" title="What to call her here. Defaults to the name on the profile — change it when that's an alias, and the profile name is kept so the next import still matches." style="max-width:120px;">
-<button class="sync-btn" type="button" id="tinder-newconn">+ New</button>
-<button class="sync-btn" type="button" id="tinder-more-info-open">More info</button>
+<div class="sync-row tinder-action-row" style="margin:8px 0;align-items:center;flex-wrap:wrap;">
+${p.chosenId ? `<button class="add-btn tinder-save-btn${p.risky ? ' tinder-risky' : ''}" type="button" id="tinder-save"${canSave ? '' : ' disabled'} title="${escapeHtml(saveLabel)} (Enter)">${escapeHtml(chosenConn ? `Save to ${chosenConn.name}${queue.length ? ' & next' : ''}` : saveLabel)}</button>
+<button class="sync-btn sm inline" type="button" id="tinder-save-open"${canSave ? '' : ' disabled'}>Save & open profile</button>` : ''}
+<button class="sync-btn sm inline" type="button" id="tinder-skip" title="Skip (S)">Skip</button>
+<button class="sync-btn sm inline" type="button" id="tinder-more-info-open">Compare candidates</button>
+${secureMatch ? '' : `<span class="tinder-new-person"><input type="text" autocomplete="off" class="tag-add-input" id="tinder-new-name" value="${escapeHtml(p.name || '')}" placeholder="Real name" title="What to call her here (N). Defaults to the profile name; the profile name is kept so the next import still matches." style="max-width:120px;"><button class="${p.chosenId ? 'sync-btn sm inline' : 'add-btn'}" type="button" id="tinder-save-new" title="Create a new person with everything set here, and save (${p.chosenId ? '' : 'Enter, '}N to edit the name)">Save as new person</button></span>`}
 </div>
-${saveBlockedNote ? `<div class="tinder-field-note" style="margin:-4px 0 8px;">${escapeHtml(saveBlockedNote)}</div>` : ''}
+${saveBlockedNote && p.chosenId ? `<div class="tinder-field-note" style="margin:-4px 0 8px;">${escapeHtml(saveBlockedNote)}</div>` : ''}
+<div class="tinder-field-note tinder-keys-note">Keys: Enter save · S skip · 1–5 stars · P pin · N new-person name</div>
 <span class="sync-status" id="tinder-save-status"></span>
-
-<div class="tinder-fields" style="margin:8px 0;">
-<label class="tinder-field-row">Stage <select id="tinder-stage">${CONN_STAGES.map((s) => `<option value="${escapeHtml(s)}"${s === p.stageOverride ? ' selected' : ''}>${escapeHtml(s)}</option>`).join('')}</select></label>
-<label class="tinder-field-row">City <span class="tag-editor">${cityChipsHtml()}</span></label>
-${fillInSuggestionHtml(fillInProposal, 'location')}
-<label class="tinder-field-row">Rating <span id="tinder-rating">${ratingStarsHtml(p.ratingOverride)}</span></label>
-<label class="tinder-field-row">Travel <select id="tinder-travel-status">
-<option value=""${!p.travelStatusOverride ? ' selected' : ''}>&mdash; normal</option>
-<option value="standby"${p.travelStatusOverride === 'standby' ? ' selected' : ''}>Standby</option>
-<option value="travelling"${p.travelStatusOverride === 'travelling' ? ' selected' : ''}>Travelling</option>
+${checksPanelHtml()}
+${cluesPanelHtml()}
+${nextStepHtml()}
+<div class="details-grid tinder-details-grid">
+<label class="full">City <div class="tag-editor">${cityChipsHtml()}</div></label>
+<label>Nationality <div class="tag-editor">${chipOverrideHtml('nationalityOverride')}</div></label>
+<label>Languages <div class="tag-editor">${chipOverrideHtml('languagesOverride')}</div></label>
+<label>Relationship <div class="tag-editor">${chipOverrideHtml('relationshipOverride')}</div></label>
+<label>Travel status <select id="tinder-travel-status">
+<option value=""${!p.travelStatusOverride ? ' selected' : ''}>&mdash; normal reach-out rotation</option>
+<option value="standby"${p.travelStatusOverride === 'standby' ? ' selected' : ''}>Standby (foreign city, no end date)</option>
+<option value="travelling"${p.travelStatusOverride === 'travelling' ? ' selected' : ''}>Travelling (auto-resumes on a date)</option>
 </select></label>
-${p.travelStatusOverride === 'travelling' ? `<label class="tinder-field-row">Until <input type="date" id="tinder-travel-until" value="${escapeHtml(p.travelUntilOverride)}"></label>` : ''}
-<label class="tinder-field-row">Languages <span class="tag-editor">${chipOverrideHtml('languagesOverride')}</span></label>
-<label class="tinder-field-row">Nationality <span class="tag-editor">${chipOverrideHtml('nationalityOverride')}</span></label>
-${fillInSuggestionHtml(fillInProposal, 'nationality')}
-<label class="tinder-field-row">Relationship <span class="tag-editor">${chipOverrideHtml('relationshipOverride')}</span></label>
+${p.travelStatusOverride === 'travelling' ? `<label>Travelling until<input type="date" id="tinder-travel-until" value="${escapeHtml(p.travelUntilOverride)}"></label>` : ''}
 </div>
-
 <div class="tinder-add-field-row">
 <select id="tinder-add-field-label">
-<option value="">Spotted something not shown above? Add it —</option>
+<option value="">Spotted something not shown? Add it to —</option>
 ${GENERIC_ADD_LABELS.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('')}
 </select>
 <input type="text" id="tinder-add-field-value" autocomplete="off" placeholder="Value">
-<button type="button" class="sync-btn tinder-inline-btn" id="tinder-add-field-btn">Add</button>
+<button type="button" class="sync-btn sm inline tinder-inline-btn" id="tinder-add-field-btn">Add</button>
 </div>
-
 ${agePreviewHtml()}
 ${p.fields.length ? clusteredFieldsHtml(p.fields) : ''}
 ${contactPreviewHtml()}
-${p.photos.length ? `<div class="settings-note" style="margin:8px 0 4px;">${p.photos.filter((ph) => ph.apply).length} of ${p.photos.length} photos will be added — click a photo to view it bigger, click the check to include/exclude:</div>
+${p.photos.length ? `<div class="settings-note" style="margin:8px 0 4px;">${p.photos.filter((ph) => ph.apply).length} of ${p.photos.length} photos will be added — click a photo to open it, click the check to include/exclude:</div>
 <div class="photo-gallery">${p.photos.map((ph, i) => `<span class="gallery-thumb tinder-photo-thumb${ph.apply ? ' tinder-photo-included' : ''}" data-tinder-photo-view="${i}" style="background-image:url('${escapeHtml(ph.url)}')"><span class="tinder-photo-toggle${ph.apply ? ' checked' : ''}" data-tinder-photo-toggle="${i}" title="${ph.apply ? 'Included — click to exclude' : 'Excluded — click to include'}">${ph.apply ? '&check;' : ''}</span></span>`).join('')}</div>` : ''}
 ${(p.videos || []).length ? `<div class="settings-note" style="margin:8px 0 4px;">${p.videos.filter((v) => v.apply).length} of ${p.videos.length} video clip${p.videos.length === 1 ? '' : 's'} will be added — click the check to include/exclude:</div>
 <div class="photo-gallery">${p.videos.map((v, i) => `<span class="gallery-thumb tinder-photo-thumb${v.apply ? ' tinder-photo-included' : ''}"><video src="${escapeHtml(v.url)}" controls muted playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;"></video><span class="tinder-photo-toggle${v.apply ? ' checked' : ''}" data-tinder-video-toggle="${i}" title="${v.apply ? 'Included — click to exclude' : 'Excluded — click to include'}">${v.apply ? '&check;' : ''}</span></span>`).join('')}</div>` : ''}
@@ -1748,6 +2030,37 @@ ${moreInfoHtml()}`;
 // first, and vanished again on the very next render (any checkbox
 // toggle, dropdown change, etc. all re-render).
 hydratePhotoBackgrounds(el);
+bindTinderKeys();
+const markSet = (k) => { (pending.userSet || (pending.userSet = new Set())).add(k); };
+const saveNewBtn = document.getElementById('tinder-save-new');
+if (saveNewBtn) saveNewBtn.addEventListener('click', () => {
+const typed = (document.getElementById('tinder-new-name')?.value || '').trim();
+createNewKeepingEdits(typed);
+save(false);
+});
+el.querySelectorAll('[data-clue-set]').forEach((b) => b.addEventListener('click', () => {
+if (b.dataset.clueSet === 'cityOverride') addCityValue(b.dataset.clueValue); else addChipValue(b.dataset.clueSet, b.dataset.clueValue);
+render();
+}));
+el.querySelectorAll('[data-clue-both]').forEach((b) => b.addEventListener('click', () => {
+const g = clueGroups(pending).groups[parseInt(b.dataset.clueBoth, 10)];
+if (g) { addChipValue('nationalityOverride', g.nationality); addChipValue('languagesOverride', g.language); }
+render();
+}));
+const allStrong = el.querySelector('[data-clue-all-strong]');
+if (allStrong) allStrong.addEventListener('click', () => {
+clueGroups(pending).groups.filter((g) => g.score >= 2 && !clueGroupDone(g)).forEach(setClueGroup);
+render();
+});
+el.querySelectorAll('[data-tinder-queue-jump]').forEach((b) => b.addEventListener('click', () => {
+const i = parseInt(b.dataset.tinderQueueJump, 10);
+const [raw] = queue.splice(i, 1);
+if (!raw) return;
+if (pending && pending.raw) queue.unshift(pending.raw);
+loadFromRaw(raw);
+render();
+document.getElementById('tinder-review')?.scrollIntoView({ block: 'start' });
+}));
 // bindConnPickers() is a document-level delegated listener, guarded
 // idempotent — safe to call on every render rather than only once.
 // setConnPickerValue restores whatever was already chosen (an earlier
@@ -1774,16 +2087,7 @@ if (skipBtn) skipBtn.addEventListener('click', () => {
 const skippedName = pending.name || '(unnamed)';
 advanceQueue(`Skipped ${skippedName}.`);
 });
-const newBtn = document.getElementById('tinder-newconn');
-if (newBtn) newBtn.addEventListener('click', () => {
-const typed = (document.getElementById('tinder-new-name')?.value || '').trim();
-const conn = createConnectionFor(typed || pending.name || 'Unnamed', pending.name);
-createdThisSession.add(conn.id);
-pending.chosenId = conn.id;
-pending.matchConfirmed = true;
-refreshOverrides();
-render();
-});
+
 const moreInfoOpenBtn = document.getElementById('tinder-more-info-open');
 if (moreInfoOpenBtn) moreInfoOpenBtn.addEventListener('click', () => { pending.showMoreInfo = true; render(); });
 const moreInfoCloseBtn = document.getElementById('tinder-more-info-close');
@@ -1791,12 +2095,8 @@ if (moreInfoCloseBtn) moreInfoCloseBtn.addEventListener('click', () => { pending
 const moreInfoNewBtn = document.getElementById('tinder-more-info-newconn');
 if (moreInfoNewBtn) moreInfoNewBtn.addEventListener('click', () => {
 const typed = (document.getElementById('tinder-more-info-new-name')?.value || '').trim();
-const conn = createConnectionFor(typed || pending.name || 'Unnamed', pending.name);
-createdThisSession.add(conn.id);
-pending.chosenId = conn.id;
-pending.matchConfirmed = true;
+createNewKeepingEdits(typed);
 pending.showMoreInfo = false;
-refreshOverrides();
 render();
 });
 el.querySelectorAll('[data-tinder-choose]').forEach((btn) => {
@@ -1889,10 +2189,11 @@ render();
 const priorityBtn = el.querySelector('[data-tinder-priority-toggle]');
 if (priorityBtn) priorityBtn.addEventListener('click', () => {
 p.priorityFlagOverride = !p.priorityFlagOverride;
+markSet('pin');
 render();
 });
 const stageSel = document.getElementById('tinder-stage');
-if (stageSel) stageSel.addEventListener('change', () => { pending.stageOverride = stageSel.value; });
+if (stageSel) stageSel.addEventListener('change', () => { pending.stageOverride = stageSel.value; markSet('stage'); });
 el.querySelectorAll('[data-tinder-city-remove]').forEach((x) => {
 x.addEventListener('click', () => {
 pending.cityOverride.splice(parseInt(x.dataset.tinderCityRemove, 10), 1);
@@ -1940,6 +2241,7 @@ btn.addEventListener('click', () => commitChipAdd(btn.dataset.tinderChipAddBtn))
 const travelSel = document.getElementById('tinder-travel-status');
 if (travelSel) travelSel.addEventListener('change', () => {
 pending.travelStatusOverride = travelSel.value;
+markSet('travel');
 // Same 30-days-out default as the Connections-screen editor -- a
 // starting point to adjust, not a real guess at when travel ends.
 if (travelSel.value === 'travelling' && !pending.travelUntilOverride) {
@@ -1973,6 +2275,7 @@ el.querySelectorAll('[data-tinder-star]').forEach((star) => {
 star.addEventListener('click', () => {
 const n = parseInt(star.dataset.tinderStar, 10);
 pending.ratingOverride = pending.ratingOverride === n ? 0 : n; // click the same star again to clear
+markSet('rating');
 render();
 });
 });
@@ -2660,6 +2963,7 @@ return parsed;
 
 function loadFromRaw(raw) {
 pending = buildPending(raw);
+pending.raw = raw; // so picking another from the queue can put this one back
 refreshOverrides();
 }
 

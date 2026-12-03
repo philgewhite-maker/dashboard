@@ -5057,3 +5057,34 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .sub-hint-signup,.sub-hint-trial{background:var(--sage-bg);color:var(--sage);}
 .sub-rule-list{margin:4px 0 8px;padding-left:0;list-style:none;display:flex;flex-direction:column;gap:3px;}
 .sub-rule-list li{display:flex;align-items:center;gap:6px;}
+
+/* Tinder import review (v991): card-style header, Clues and Check panels, queue picker. */
+.tinder-match-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.tinder-match-row .match-id{flex:1 1 180px;min-width:160px;}
+.tinder-match-row .stars{display:flex;gap:2px;cursor:pointer;}
+.tinder-new-person{display:inline-flex;gap:6px;align-items:center;}
+.tinder-keys-note{margin:-2px 0 6px;font-size:11px;}
+.tinder-clues,.tinder-checks{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;background:var(--card);}
+.tinder-panel-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;}
+.tinder-clue{padding:6px 0;border-top:1px solid var(--line);}
+.tinder-clue:first-of-type{border-top:none;}
+.tinder-clue-strong .tinder-clue-head strong{color:var(--sage);}
+.tinder-clue-kind{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;}
+.tinder-clue-score{font-size:11px;padding:1px 6px;border-radius:9px;background:var(--paper);color:var(--muted);}
+.tinder-clue-strong .tinder-clue-score{background:var(--sage-bg);color:var(--sage);}
+.tinder-clue-sources{font-size:12px;color:var(--muted);margin:2px 0 4px;}
+.tinder-clue-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.tinder-clue-primary{font-weight:600;}
+.tinder-clue-set{font-size:12px;color:var(--sage);}
+.tinder-clue-hint .tinder-clue-sources{color:var(--ink);}
+.tinder-clues-done{font-size:12px;color:var(--muted);margin:4px 0;}
+.tinder-check{font-size:12px;padding:3px 0 3px 8px;border-left:3px solid var(--line);margin:3px 0;}
+.tinder-check-red{border-left-color:var(--red);}
+.tinder-check-amber{border-left-color:var(--amber);}
+.tinder-check-muted{color:var(--muted);}
+.tinder-check-use{display:inline-flex;gap:4px;align-items:center;margin-left:6px;font-size:12px;}
+.tinder-queue-pick{margin:0 0 8px;font-size:12px;}
+.tinder-queue-pick summary{cursor:pointer;color:var(--muted);}
+.tinder-queue-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+.tinder-details-grid{margin:8px 0;}
+.conn-hero-photo[data-view-photo]{cursor:zoom-in;}
