@@ -12,11 +12,11 @@ import { offerBackup, backupOutcomePhrase } from '../backupgate.js';
 import { kvGet, kvSet, kvDeleteIf } from '../db.js';
 import { mergeDocuments } from './merge.js';
 import { redrawAfterRemote } from '../render-bus.js';
-import { ConflictError, NotConfiguredError, isConfigured, pullRemote, pushRemote, setKnownRev, getKnownRev } from './selfhost.js';
+import { ConflictError, NotConfiguredError, UpdateRequiredError, isConfigured, pullRemote, pushRemote, probeRemoteRev, serverHasFormatGate, setKnownRev, getKnownRev } from './selfhost.js';
 import { LockedError } from '../synccrypto.js';
 import { drainAgentStaging } from './agentstaging.js';
 import { flippedKeys } from './recordsync.js';
-import { isMachineWritten } from './collections.js';
+import { isMachineWritten, COLLECTIONS } from './collections.js';
 
 const PUSH_DEBOUNCE_MS = 2500;
 // Only fires while the tab is visible (see the visibilitychange handler), so
@@ -67,6 +67,22 @@ return ['connections', 'habits', 'goals', 'jobs', 'vouchers', 'businessIdeas',
 .some((key) => Array.isArray(data[key]) && data[key].length > 0);
 }
 
+// sync.php refused this build as too old (selfhost.js UpdateRequiredError). Unsent edits are already on disk
+// (the sync-dirty marker survives a reload), so the page reloads itself once per session to pick up the new
+// build; if it is still refused after that, the status line says so with a reload link.
+async function handleUpdateRequired() {
+let reloaded = false;
+try { reloaded = sessionStorage.getItem('sync-update-reload') === '1'; } catch (e) { reloaded = true; }
+if (!reloaded) {
+try { sessionStorage.setItem('sync-update-reload', '1'); } catch (e) { /* still reload once */ }
+try { if (hasPendingSave()) await flushSave(); } catch (e) { /* the reload keeps what is on disk */ }
+syncLog('server needs a newer build, reloading');
+location.reload();
+return;
+}
+setStatus('Sync paused: this copy of the dashboard is out of date. <a href="">Reload to update</a>.', 'error', { html: true });
+}
+
 function describeError(err) {
 if (err instanceof NotConfiguredError) return '';
 return err.message || String(err);
@@ -90,10 +106,31 @@ await kvSet(BASE_KEY, jsonText);
 if (sigs) baseCache = { text: jsonText, sigs };
 } catch (err) { console.warn('Could not store the sync baseline:', err); }
 }
+// The collections left out of the whole document: those read from the record store, once sync.php checks
+// formats (selfhost.js serverHasFormatGate), which shuts out older builds that would read them as empty.
+// Before that, everything is sent as it always was.
+function strippedKeys() { return serverHasFormatGate() ? flippedKeys() : []; }
+// docSignatures() of a document as it goes to (or came from) the server: without the stripped collections.
+function outgoingSigs(doc) {
+const sigs = docSignatures(doc);
+strippedKeys().forEach((k) => { delete sigs[k]; });
+return sigs;
+}
 // Serialises a document once, key by key: the baseline text and its per-key map from one pass.
 function baselineOf(doc) {
-const sigs = docSignatures(doc);
+const sigs = outgoingSigs(doc);
 return { text: joinSignatures(sigs), sigs };
+}
+// A server document with a collection missing (left out by a device reading it from the record store, or
+// written before the collection existed) never empties this device's copy: the missing list is taken from
+// here. Without this, a device that reads that list from the whole document would see it emptied, and its
+// record-store shadow would then send every row as deleted.
+const COLLECTION_KEYS = COLLECTIONS.map((e) => e.key);
+function withLocalCollections(remoteData) {
+if (!remoteData || typeof remoteData !== 'object') return remoteData;
+const out = { ...remoteData };
+COLLECTION_KEYS.forEach((k) => { if (!(k in out) && k in data) out[k] = data[k]; });
+return out;
 }
 
 // Which top-level sections of `nowText` differ from the last-synced baseline,
@@ -109,11 +146,13 @@ if (!baseText) return { hasBase: false, changed: [], meaningful: [], sameShape: 
 let baseSigs;
 if (baseCache && baseCache.text === baseText) baseSigs = baseCache.sigs;
 else { baseSigs = docSignatures(JSON.parse(baseText)); baseCache = { text: baseText, sigs: baseSigs }; }
-const nowKeys = Object.keys(nowSigs).filter((k) => nowSigs[k] !== undefined);
+const left = strippedKeys();
+const nowKeys = Object.keys(nowSigs).filter((k) => nowSigs[k] !== undefined && !left.includes(k));
+const baseKeys = Object.keys(baseSigs).filter((k) => !left.includes(k));
 const changed = nowKeys.filter((k) => nowSigs[k] !== baseSigs[k]);
 const fromStore = flippedKeys();
 const meaningful = changed.filter((k) => !VOLATILE_KEYS.includes(k) && !fromStore.includes(k));
-return { hasBase: true, changed, meaningful, sameShape: Object.keys(baseSigs).length === nowKeys.length };
+return { hasBase: true, changed, meaningful, sameShape: baseKeys.length === nowKeys.length };
 }
 
 // Clears the persisted "unsent edits" marker, but only if it still holds the
@@ -133,7 +172,7 @@ async function hasUnsentEdits() {
 if (hasPendingSave() || pushTimer) return true;
 try { if (await kvGet(SYNC_DIRTY_KEY)) return true; } catch (err) { return true; }
 try {
-const { hasBase, meaningful, sameShape } = await meaningfulChanges(docSignatures(data));
+const { hasBase, meaningful, sameShape } = await meaningfulChanges(outgoingSigs(data));
 return hasBase && (meaningful.length > 0 || !sameShape);
 } catch (err) {
 // Can't tell: err on the side of pushing, whose conflict path merges.
@@ -173,7 +212,7 @@ flippedKeys().forEach((k) => { if (k in data) kept[k] = data[k]; });
 // replaceData() swaps `data` synchronously, before its first await: the baseline is taken from that adopted
 // document right away, so a local edit made while the write and setKnownRev() run is not folded into the
 // baseline (which would make the push it triggers look like "nothing changed" and skip it).
-const replacing = replaceData(remote.data, { fromRemote: true });
+const replacing = replaceData(withLocalCollections(remote.data), { fromRemote: true });
 const adopted = baselineOf(Object.assign({}, data, kept));
 await replacing;
 Object.assign(data, kept);
@@ -201,7 +240,7 @@ return { merged: false, conflicts: [], backup };
 // Normalised in memory only: disk keeps this device's own copy (and its
 // sync-dirty marker) until the merged result is written below, so a page
 // that dies mid-merge comes back with its unsent edits intact.
-await replaceData(remote.data, { fromRemote: true, persist: false });
+await replaceData(withLocalCollections(remote.data), { fromRemote: true, persist: false });
 const theirs = JSON.parse(JSON.stringify(data));
 const fromStore = flippedKeys();
 const { merged, conflicts: allConflicts } = mergeDocuments(JSON.parse(baseText), ours, theirs, VOLATILE_KEYS.concat(fromStore, ['heatingReading']));
@@ -231,7 +270,19 @@ async function pull({ announce } = {}) {
 if (busy || !(await isConfigured())) return;
 busy = true;
 try {
+// A poll with nothing new asks for the revision alone instead of downloading the document. The full pull
+// still runs on load (announce) and whenever the revision moved.
+if (!announce) {
+const probe = await probeRemoteRev().catch((err) => { if (err instanceof UpdateRequiredError) throw err; return null; });
+if (probe && probe.rev === (await getKnownRev()) && (await kvGet(BASE_KEY))) {
+let token = null;
+try { token = await kvGet(SYNC_DIRTY_KEY); } catch (err) { token = null; }
+if (token && token !== strandedTokenTried && !pushTimer) { strandedTokenTried = token; schedulePush(); }
+return;
+}
+}
 const remote = await pullRemote();
+try { sessionStorage.removeItem('sync-update-reload'); } catch (e) { /* only arms the next auto-reload */ }
 if (remote.data === null) {
 // Server has never been written to — seed it from this device rather
 // than wiping this device with an empty document.
@@ -283,7 +334,9 @@ schedulePush();
 if (announce) setStatus('Up to date', 'ok');
 }
 } catch (err) {
-if (err instanceof LockedError) {
+if (err instanceof UpdateRequiredError) {
+await handleUpdateRequired();
+} else if (err instanceof LockedError) {
 setStatus(LOCKED_STATUS_HTML, 'error', { html: true });
 } else {
 const msg = describeError(err);
@@ -306,7 +359,7 @@ setStatus('Saving…');
 // token, which the compare-and-clear below leaves in place.
 try { token = await kvGet(SYNC_DIRTY_KEY); } catch (err) { token = null; }
 // One serialisation, key by key: `sent` is its exact text, and the same map is what the change check compares.
-const sentSigs = docSignatures(data);
+const sentSigs = outgoingSigs(data);
 const sent = joinSignatures(sentSigs);
 // Which top-level sections this push actually changed, kept in the local
 // sync log so a chatty writer (a poll, a scheduled task, another open
@@ -355,6 +408,8 @@ setStatus(`Merged with another device — one field changed on both sides, their
 setStatus('Merged with changes from another device', 'ok');
 }
 if (result.merged && attempt < 2) await push({ force: true, attempt: attempt + 1 });
+} else if (err instanceof UpdateRequiredError) {
+await handleUpdateRequired();
 } else if (err instanceof LockedError) {
 setStatus(LOCKED_STATUS_HTML, 'error', { html: true });
 console.error('Live sync push failed:', err);

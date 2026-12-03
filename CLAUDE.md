@@ -378,6 +378,18 @@ once it has matched on 3 runs over 30 minutes (`autoSwitch` in
 `recordsync.js`); one switched back by hand stays on the whole document.
 A `records` collection needs every item to have an `id` at load.
 
+**Whole-document sync leaves switched collections out** (Dec 2026). Once
+`sync.php` reports a format floor, the app stops sending every collection
+read from the record store (`flippedKeys()`) in the whole document, and a
+document missing a collection never empties the local copy
+(`withLocalCollections` in `js/sync/autosync.js`). Older builds are kept out
+by `SYNC_FORMAT` (`js/sync/selfhost.js`), sent as `?format=` on every sync
+request: `sync.php` answers 426 below the floor kept in
+`dashboard-data.format` beside the data file, and the app reloads itself
+once. Bump `SYNC_FORMAT` (the next push raises the floor) whenever the
+document's shape changes in a way an older build would misread, e.g. a key
+it relies on stops being sent. A routine deploy does not need it.
+
 ## Data model doc — keep it current
 
 `docs/data-model.html` (published as the "Dashboard data model" artifact,

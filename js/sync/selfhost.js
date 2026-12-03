@@ -24,6 +24,40 @@ this.remote = remote;
 }
 }
 
+// Thrown when sync.php says this build's sync code is older than the oldest it still accepts (HTTP 426).
+class UpdateRequiredError extends Error {
+constructor(minFormat) {
+super('This copy of the dashboard is out of date for sync. Reload the page to update it.');
+this.name = 'UpdateRequiredError';
+this.minFormat = minFormat;
+}
+}
+
+// The version of this build's sync code, sent as ?format= on every request. sync.php refuses (426) any request
+// below the lowest format it still allows. Raise this only when the document's shape changes in a way older
+// code would misread. 2: the collections read from the record store (recordsync.js flippedKeys) are left out
+// of the whole document, which an older build would read as empty lists.
+const SYNC_FORMAT = 2;
+// The lowest format the server allows, from its last reply: null until a reply says (an older sync.php never
+// does, and then nothing is left out of the document). Kept in localStorage so a push before this session's
+// first pull already knows.
+const MIN_FORMAT_LS = 'sync-min-format';
+let serverMinFormat = (() => { try { const v = localStorage.getItem(MIN_FORMAT_LS); return v === null ? null : Number(v); } catch (e) { return null; } })();
+function noteMinFormat(payload) {
+if (!payload || typeof payload !== 'object' || !('minFormat' in payload)) return;
+const v = Number(payload.minFormat);
+if (!Number.isFinite(v)) return;
+serverMinFormat = v;
+try { localStorage.setItem(MIN_FORMAT_LS, String(v)); } catch (e) { /* in memory is enough for this session */ }
+}
+// Whether the server checks formats, so this build may leave record-store collections out of what it sends:
+// it raises the floor to SYNC_FORMAT on that same push, which shuts out older builds first.
+function serverHasFormatGate() { return serverMinFormat !== null; }
+function withQuery(url, params) {
+const q = Object.entries(params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+return q ? `${url}${url.includes('?') ? '&' : '?'}${q}` : url;
+}
+
 async function getConfig() {
 const settings = await getLocalSettings();
 const url = (settings.syncUrl || '').trim();
@@ -53,7 +87,8 @@ await setLocalSetting('syncKnownRev', Number(rev) || 0);
 const REQUEST_TIMEOUT_MS = 15000;
 
 // `rawBody` (optional): an already-serialised JSON request body, sent as is instead of JSON.stringify(body).
-async function requestOnce(method, body, rawBody) {
+// `query` (optional): extra query parameters; ?format= is always added.
+async function requestOnce(method, body, rawBody, query = {}) {
 const { url, secret, configured } = await getConfig();
 if (!configured) throw new NotConfiguredError();
 
@@ -61,7 +96,7 @@ const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 let res;
 try {
-res = await fetch(url, {
+res = await fetch(withQuery(url, { format: SYNC_FORMAT, ...query }), {
 method,
 headers: { 'Content-Type': 'application/json', 'X-Sync-Secret': secret },
 body: rawBody !== undefined ? rawBody : (body === undefined ? undefined : JSON.stringify(body)),
@@ -84,7 +119,14 @@ if (res.status === 409) {
 // The 409 body carries the newer document, which the caller adopts —
 // so it needs unsealing exactly like a pull. Missed, this is the path
 // that writes an envelope into the app as if it were the data.
-throw new ConflictError(await unseal(await res.json()));
+const conflictBody = await res.json();
+noteMinFormat(conflictBody);
+throw new ConflictError(await unseal(conflictBody));
+}
+if (res.status === 426) {
+let min = null;
+try { const b = await res.json(); noteMinFormat(b); min = b.minFormat; } catch (e) { /* the status alone says enough */ }
+throw new UpdateRequiredError(min);
 }
 if (!res.ok) {
 let detail = `HTTP ${res.status}`;
@@ -92,7 +134,9 @@ try { detail = (await res.json()).error || detail; } catch (e) { /* not JSON, ke
 if (res.status === 401) throw new Error(`Sync server rejected the secret — check it matches sync.php exactly.`);
 throw new Error(`Sync server error: ${detail}`);
 }
-return res.json();
+const json = await res.json();
+noteMinFormat(json);
+return json;
 }
 
 // A response body truncated mid-transfer (confirmed live: "Unterminated
@@ -109,14 +153,14 @@ return res.json();
 // write. Anything else (a real network failure, a 401, a genuine server
 // error) is deterministic and retrying it would just fail the same way,
 // so only a JSON.parse-shaped SyntaxError gets the second attempt.
-async function request(method, body, rawBody) {
+async function request(method, body, rawBody, query) {
 try {
-return await requestOnce(method, body, rawBody);
+return await requestOnce(method, body, rawBody, query);
 } catch (err) {
 if (!(err instanceof SyntaxError)) throw err;
 console.warn('Sync response failed to parse -- retrying once:', err);
 try {
-return await requestOnce(method, body, rawBody);
+return await requestOnce(method, body, rawBody, query);
 } catch (err2) {
 if (!(err2 instanceof SyntaxError)) throw err2;
 // Still cut short on a second, independent request -- not a one-off
@@ -157,6 +201,14 @@ async function pullRemote() {
 return unseal(await request('GET'));
 }
 
+// Just {rev, updatedAt} (sync.php GET ?rev=1), so a poll can skip downloading the document when nothing moved.
+// null when the server is too old to answer that way (it would send the whole document).
+async function probeRemoteRev() {
+if (!serverHasFormatGate()) return null;
+const r = await request('GET', undefined, undefined, { rev: 1 });
+return r && typeof r.rev === 'number' && !('data' in r) ? r : null;
+}
+
 // Writes `data`, but only if the server is still at the revision we last
 // saw. Throws ConflictError (carrying the newer document) if not.
 // `text` (optional, with `data` left undefined): the document already serialised as JSON. A plaintext push sends
@@ -177,14 +229,15 @@ payload = await crypt.encryptDocument(data !== undefined ? data : JSON.parse(tex
 rawData = null;
 }
 const rev = await getKnownRev();
+const query = serverHasFormatGate() && serverMinFormat < SYNC_FORMAT ? { raiseFormat: SYNC_FORMAT } : {};
 const result = rawData !== null && data === undefined
-? await request('POST', undefined, `{"rev":${JSON.stringify(rev)},"data":${rawData}}`)
-: await request('POST', { rev, data: payload });
+? await request('POST', undefined, `{"rev":${JSON.stringify(rev)},"data":${rawData}}`, query)
+: await request('POST', { rev, data: payload }, undefined, query);
 await setKnownRev(result.rev);
 return result;
 }
 
 export {
-NotConfiguredError, ConflictError,
-getConfig, isConfigured, getKnownRev, setKnownRev, pullRemote, pushRemote,
+NotConfiguredError, ConflictError, UpdateRequiredError, SYNC_FORMAT,
+getConfig, isConfigured, getKnownRev, setKnownRev, pullRemote, pushRemote, probeRemoteRev, serverHasFormatGate,
 };
