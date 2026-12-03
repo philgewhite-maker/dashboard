@@ -5106,3 +5106,5 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .tinder-openers{flex:1 1 100%;}
 .tinder-opener{padding:6px 0;border-top:1px solid var(--line);}
 .tinder-opener-text{font-size:14px;margin-bottom:2px;}
+.tinder-bulk-clues{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0 2px 26px;}
+.tinder-bulk-clue-strong{border-color:var(--sage);}

@@ -582,8 +582,8 @@ return CYRILLIC_EXONYMS[trimmed.toLowerCase()] || transliterateCyrillic(trimmed)
 // Ukrainian from Bulgarian short of asking the AI, so it's just labelled
 // by script rather than guessed.
 const CYRILLIC_LANGUAGES = new Set(['Russian', 'Ukrainian', 'Bulgarian', 'Serbian', 'Belarusian', 'Macedonian']);
-function cyrillicLanguageGuess() {
-const langField = pending && pending.fields && pending.fields.find((f) => f.label === 'Languages');
+function cyrillicLanguageGuess(p = pending) {
+const langField = p && p.fields && p.fields.find((f) => f.label === 'Languages');
 if (!langField) return 'Slavic';
 const hits = langField.value.split(',').map((s) => s.trim()).filter((p) => CYRILLIC_LANGUAGES.has(p));
 return hits.length === 1 ? hits[0] : 'Slavic';
@@ -1450,6 +1450,22 @@ let bulkSubmitMessage = ''; // outlives the rows it refers to -- see renderBulk(
 // now" pointer.
 let bulkSubmitIssueConns = [];
 
+// The Clues panel's findings for a clean re-match, as one line of add buttons: only what isn't on file yet.
+function bulkCluesHtml(row, i) {
+let groups;
+try { groups = clueGroups(row.p).groups.filter((g) => !clueGroupDone(g)); } catch (e) { return ''; }
+const btns = [];
+groups.forEach((g) => {
+const n = `${g.score} clue${g.score === 1 ? '' : 's'}`;
+const b = (key, value, text) => `<button type="button" class="tinder-hint-chip${g.score >= 2 ? ' tinder-bulk-clue-strong' : ''}" data-bulk-clue="${i}|${key}" data-bulk-clue-value="${escapeHtml(value)}" title="${escapeHtml(g.sources.join(' · '))}">+ ${escapeHtml(text)} <span class="tinder-field-note">${n}</span></button>`;
+if (g.city && !g.citySet) btns.push(b('cityOverride', g.city, `City ${g.city}`));
+if (g.nationality && !g.natSet) btns.push(b('nationalityOverride', g.nationality, g.natSources.length ? g.nationality : `also ${g.nationality}?`));
+if (g.language && !g.langSet) btns.push(b('languagesOverride', g.language, g.langSources.length ? `speaks ${g.language}` : `also speaks ${g.language}?`));
+});
+if (!btns.length) return '';
+return `<div class="tinder-bulk-clues"><span class="settings-note">New clues:</span> ${btns.join(' ')}</div>`;
+}
+
 function renderBulk() {
 const el = document.getElementById('tinder-bulk-review');
 if (!el) return;
@@ -1522,6 +1538,7 @@ ${lines.applied.length ? `<span class="settings-note">${escapeHtml(lines.applied
 <button type="button" class="sync-btn tinder-inline-btn" data-tinder-bulk-review="${i}" title="Open in the full one-by-one reviewer instead of bulk-approving it">Review</button>
 </div>
 ${lines.pending.map((f) => `<div class="tinder-bulk-field-row"><label style="flex:1;min-width:0;"><input type="checkbox" data-bulk-field-apply="${i}:${f.fieldIndex}"${f.apply ? ' checked' : ''}> ${escapeHtml(f.label)}: "${escapeHtml(f.stored)}" → "${escapeHtml(f.fresh)}"</label><button type="button" class="tinder-bulk-ignore-btn" data-bulk-field-ignore="${i}:${f.fieldIndex}" title="Stop offering Tinder's &quot;${escapeHtml(f.fresh)}&quot; for ${escapeHtml(f.label)} on this person">ignore</button></div>`).join('')}
+${bulkCluesHtml(row, i)}
 ${conn && (conn.importIgnored || []).length ? `<div class="settings-note tinder-bulk-ignored-line">Ignoring Tinder's: ${conn.importIgnored.map((e, ei) => `${escapeHtml(e.field)} "${escapeHtml(e.value)}" <span class="tag-x" data-bulk-ignore-remove="${escapeHtml(conn.id)}:${ei}" title="Stop ignoring — let this prompt again">&times;</span>`).join(' &middot; ')}</div>` : ''}
 </div>`;
 }).join('')}
@@ -1558,6 +1575,18 @@ bulkQueue[i].p.fields[f.fieldIndex].apply = cb.checked;
 renderBulk();
 });
 });
+// Clues on a clean re-match (nationality, language, city not yet on file): one click adds it to what
+// "Save selected" will save for that person; the row stays in the bulk list.
+el.querySelectorAll('[data-bulk-clue]').forEach((b) => b.addEventListener('click', () => {
+const [ri, key] = b.dataset.bulkClue.split('|');
+const row = bulkQueue[parseInt(ri, 10)];
+if (!row) return;
+const v = b.dataset.bulkClueValue;
+if (!row.p[key].some((x) => x.toLowerCase() === v.toLowerCase())) row.p[key].push(v);
+if (row.p.overrideFallbackFrom) delete row.p.overrideFallbackFrom[key];
+row.selected = true;
+renderBulk();
+}));
 el.querySelectorAll('[data-bulk-field-apply]').forEach((cb) => {
 cb.addEventListener('change', () => {
 const [rowIdx, fieldIdx] = cb.dataset.bulkFieldApply.split(':').map((s) => parseInt(s, 10));
@@ -1878,7 +1907,7 @@ const SCRIPT_RULES = [
 { re: /[぀-ヿ]/g, lang: 'Japanese' },
 { re: /[؀-ۿ]/g, hint: 'Arabic script (Arabic, Persian, Urdu…)' }, { re: /[ऀ-ॿ]/g, hint: 'Devanagari script (Hindi, Marathi, Nepali…)' },
 ];
-function scriptLanguages(text) {
+function scriptLanguages(text, p = pending) {
 const t = String(text || '');
 const out = [];
 const count = (re) => (t.match(re) || []).length;
@@ -1889,7 +1918,7 @@ if (/[їєґ]/i.test(t) || /[іІ]/.test(t)) out.push({ lang: 'Ukrainian', why: 
 else if (/ў/i.test(t)) out.push({ lang: 'Belarusian', why: 'Belarusian letter ў' });
 else if (/[ђћљњџј]/i.test(t)) out.push({ hint: 'Serbian or Macedonian Cyrillic' });
 else if (/[ыэё]/i.test(t)) out.push({ lang: 'Russian', why: 'Russian letters (ы, э, ё)' });
-else { const g = cyrillicLanguageGuess(); out.push(g !== 'Slavic' ? { lang: g, why: `Cyrillic, and Languages lists ${g}` } : { hint: 'Cyrillic script (Russian, Ukrainian, Bulgarian…)' }); }
+else { const g = cyrillicLanguageGuess(p); out.push(g !== 'Slavic' ? { lang: g, why: `Cyrillic, and Languages lists ${g}` } : { hint: 'Cyrillic script (Russian, Ukrainian, Bulgarian…)' }); }
 }
 LATIN_LANGUAGE_MARKS.forEach((m) => { const hits = t.match(m.re) || []; if (hits.length >= 2) out.push({ lang: m.lang, why: `${m.lang} letters (${[...new Set(hits.map((h) => h.toLowerCase()))].slice(0, 3).join(', ')})` }); });
 return out;
@@ -1978,7 +2007,7 @@ add('nationality', nat, schoolish ? `${label} mentions ${w}` : `"${w}" in ${wher
 });
 foreignDemonymMatches(statements).forEach((w) => add('nationality', FOREIGN_DEMONYMS[w], `"${w}" in ${where}`));
 }
-if (label !== 'Languages') scriptLanguages(text).forEach((s) => (s.lang ? add('language', s.lang, `${s.why} in ${where}`) : hints.push({ text: `${s.hint} in ${where}`, i: chat ? null : i })));
+if (label !== 'Languages') scriptLanguages(text, p).forEach((s) => (s.lang ? add('language', s.lang, `${s.why} in ${where}`) : hints.push({ text: `${s.hint} in ${where}`, i: chat ? null : i })));
 if (cityRe) {
 cityRe.lastIndex = 0;
 [...new Set([...statements.matchAll(cityRe)].filter((mm) => label === 'City' || cityHitOk(statements, mm.index, mm[0])).map((mm) => cityMap.get(mm[0].toLowerCase()) || mm[0]))].forEach((c) => add('city', c, label === 'City' ? 'City field' : `"${c}" in ${where}`));
