@@ -761,6 +761,17 @@ if (value && !map.has(key)) map.set(key, { label: value, targetLabel });
 return map;
 }
 
+// Places that are also everyday words or first names ("I love reading", "a nice day", "Paris, 24"). A known
+// city is only offered when it's written as a proper noun; one of these also needs a place word just before it
+// ("in Reading", "from Bath", "near Split"), so a hobby list or a name never becomes a City suggestion.
+const AMBIGUOUS_PLACE_WORDS = new Set(['reading', 'bath', 'nice', 'split', 'mobile', 'sale', 'deal', 'wells', 'bury', 'ware', 'hull', 'march', 'street', 'eye', 'rugby', 'cork', 'derby', 'jersey', 'orange', 'paris', 'florence', 'sydney', 'victoria', 'adelaide', 'georgia', 'lincoln', 'austin', 'chelsea', 'phoenix', 'santiago', 'sofia', 'valencia', 'alexandria', 'eugene', 'regina', 'charlotte', 'madison', 'jackson', 'troy', 'kent', 'devon', 'york', 'newport', 'washington']);
+function cityHitOk(text, index, hit) {
+if (!/^\p{Lu}/u.test(hit)) return false; // proper nouns only: "reading" the verb never counts
+if (!AMBIGUOUS_PLACE_WORDS.has(hit.toLowerCase())) return true;
+const before = text.slice(Math.max(0, index - 20), index);
+return /\b(in|from|near|to|at|around|outside|of|based|live|living|moved)\s+$/i.test(before);
+}
+
 function highlightCities(text) {
 const cityMap = knownCityMap(data.connections);
 const tagValueMap = knownTagValueMap(data.connections);
@@ -811,7 +822,7 @@ let m;
 while ((m = re.exec(text))) {
 out += escapeHtml(text.slice(last, m.index));
 const hit = m[0];
-if (cityMap.has(hit.toLowerCase())) {
+if (cityMap.has(hit.toLowerCase()) && cityHitOk(text, m.index, hit)) {
 const original = cityMap.get(hit.toLowerCase());
 out += `<span class="tinder-city-hit" data-tinder-city="${escapeHtml(original)}" title="Click to set as City">${escapeHtml(hit)}</span>`;
 } else if (countryNameMap.has(hit.toLowerCase()) && /^[A-Z]/.test(hit)) {
@@ -852,6 +863,8 @@ const { label, targetLabel } = tagValueMap.get(hit.toLowerCase());
 out += looksLikeQuestion
 ? `<span class="tinder-city-hit" title="Mentioned, not added — this looks like a question, not a statement about them">${escapeHtml(hit)}</span>`
 : `<span class="tinder-city-hit" data-tinder-add-label="${escapeHtml(targetLabel)}" data-tinder-add-value="${escapeHtml(label)}" title="Click to add to ${escapeHtml(targetLabel)}">${escapeHtml(hit)}</span>`;
+} else if (!/[Ѐ-ӿ]/.test(hit)) {
+out += escapeHtml(hit); // a known city written as an ordinary word ("reading"): plain text
 } else {
 const exonym = CYRILLIC_EXONYMS[hit.trim().toLowerCase()];
 // A real place name is a word or two; a long run is a sentence caught
@@ -1942,7 +1955,7 @@ add('nationality', nat, schoolish ? `${label} mentions ${w}` : `"${w}" in ${wher
 if (label !== 'Languages') scriptLanguages(text).forEach((s) => (s.lang ? add('language', s.lang, `${s.why} in ${where}`) : hints.push({ text: `${s.hint} in ${where}`, i: chat ? null : i })));
 if (cityRe) {
 cityRe.lastIndex = 0;
-[...new Set((statements.match(cityRe) || []).map((h) => cityMap.get(h.toLowerCase()) || h))].forEach((c) => add('city', c, label === 'City' ? 'City field' : `"${c}" in ${where}`));
+[...new Set([...statements.matchAll(cityRe)].filter((mm) => label === 'City' || cityHitOk(statements, mm.index, mm[0])).map((mm) => cityMap.get(mm[0].toLowerCase()) || mm[0]))].forEach((c) => add('city', c, label === 'City' ? 'City field' : `"${c}" in ${where}`));
 }
 });
 // Her first name: offline spelling rules, then Claude's read if asked for.
