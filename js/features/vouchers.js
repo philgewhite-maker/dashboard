@@ -315,6 +315,28 @@ ${moreNote}
 </div>`;
 }
 
+// What tells an existing voucher apart from a new reading with the same name: when it was earned (its newest
+// source reading), its value, expiry and whether it's used.
+function voucherFactsText(v) {
+const dates = (v.sourceLoyaltyReadingIds || []).map((id) => (data.loyaltyBalances || []).find((r) => r.id === id)).filter(Boolean).map((r) => r.date).filter(Boolean).sort();
+const parts = [];
+if (dates.length) parts.push(`from ${dates[dates.length - 1]}`);
+parts.push(v.value ? `currently ${v.value}` : 'no value');
+if (v.expiry) parts.push(`expires ${v.expiry}`);
+if (v.used) parts.push('used');
+return parts.join(', ');
+}
+
+// Why a name-only match needs checking, in words that fit the case (the old text read "(none) differs from (none)").
+function nameOnlyCaveat(v, reading) {
+const theirs = v.reference || '';
+const ours = reading.reference || '';
+if (!theirs && !ours) return 'matched by name only (neither has a reference): update it only if this is the same one, not a second one earned since';
+if (!ours) return `matched by name only: it has reference ${theirs}, this reading has none — check it's the same one`;
+if (!theirs) return `matched by name only: this reading has reference ${ours}, the voucher has none — updating adds it`;
+return `same name, but a different reference (${theirs} vs this reading's ${ours}) — probably a separate voucher`;
+}
+
 function voucherLinkRowHtml(item, siblings) {
 const { reading, program } = item;
 const rid = reading.id;
@@ -324,7 +346,7 @@ const { byReference, byNameOnly } = matchVouchersForReading(reading, program);
 const hasReferenceMatch = byReference.length > 0;
 const matchOptions = [
 ...byReference.map((v) => `<label class="pending-option"><input type="radio" name="${groupName}" value="update:${v.id}" data-review-link="${escapeHtml(rid)}" checked><span class="pending-option-info">Update "${escapeHtml(v.name)}" (ref ${escapeHtml(v.reference)}, currently ${escapeHtml(v.value || '—')}${v.expiry ? `, expires ${escapeHtml(v.expiry)}` : ''})</span></label>`),
-...byNameOnly.map((v) => `<label class="pending-option"><input type="radio" name="${groupName}" value="update:${v.id}" data-review-link="${escapeHtml(rid)}"><span class="pending-option-info">Update "${escapeHtml(v.name)}" — same name, but its reference (${escapeHtml(v.reference || 'none')}) differs from this reading's (${escapeHtml(reading.reference || 'none')}) — check before confirming</span></label>`),
+...byNameOnly.map((v) => `<label class="pending-option"><input type="radio" name="${groupName}" value="update:${v.id}" data-review-link="${escapeHtml(rid)}"><span class="pending-option-info">Update "${escapeHtml(v.name)}" (${escapeHtml(voucherFactsText(v))}) — ${escapeHtml(nameOnlyCaveat(v, reading))}</span></label>`),
 ].join('');
 return `<div class="candidate-row ambiguous" data-review-id="${escapeHtml(rid)}">
 ${header}</div>
