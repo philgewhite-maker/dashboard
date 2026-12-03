@@ -27,7 +27,7 @@ import { escapeHtml, uid, todayStr, hydratePhotoBackgrounds, openLightbox, known
 import { phoneKey } from '../googlecontacts.js';
 import { storePhoto, fetchProxiedImage } from '../files.js';
 import { photoGet, photoUrl } from '../db.js';
-import { MissingKeyError, compareFaces, translateText, identifyCountry } from '../ai.js';
+import { MissingKeyError, compareFaces, translateText, identifyCountry, nameOrigin, suggestOpeners } from '../ai.js';
 import { findPhoneNumbers, findHandles, formatHandle } from '../contactscan.js';
 import { STAGE_RANK, CONN_STAGES, unionInto, connectionPickerHtml, bindConnPickers, setConnPickerValue, matchCandidates, connectionChipHtml, bindConnectionChips } from './connections.js';
 import { proposalsForPerson, languageFrequencies } from './tagcleanup.js';
@@ -1152,7 +1152,8 @@ const used = new Set();
 const groupHtml = (title, items) => items.length
 ? `<div class="tinder-cluster"><h4 class="tinder-cluster-title">${escapeHtml(title)}</h4><div class="tinder-fields">${items.map(({ f, i }) => fieldPreviewHtml(f, i)).join('')}</div></div>`
 : '';
-const indexed = fields.map((f, i) => ({ f, i })).filter(({ f }) => f.label !== 'Chat history');
+const gridItems = fields.map((f, i) => ({ f, i })).filter(({ f }) => isGridField(f));
+const indexed = fields.map((f, i) => ({ f, i })).filter(({ f }) => f.label !== 'Chat history' && !isGridField(f));
 const clusters = FIELD_CLUSTERS.map((cluster) => {
 const items = indexed.filter(({ f, i }) => cluster.labels.includes(f.label) && !used.has(i));
 items.forEach(({ i }) => used.add(i));
@@ -1160,7 +1161,7 @@ return groupHtml(cluster.title, items);
 }).join('');
 const rest = indexed.filter(({ i }) => !used.has(i));
 const chatEntry = fields.map((f, i) => ({ f, i })).find(({ f }) => f.label === 'Chat history');
-return clusters + groupHtml('Other', rest) + (chatEntry ? fieldPreviewHtml(chatEntry.f, chatEntry.i) : '');
+return onFileGridHtml(gridItems) + (clusters || rest.length ? '<h4 class="tinder-cluster-title" style="margin-top:10px;">Profile text (goes to notes; click a highlight to use it)</h4>' : '') + clusters + groupHtml('Other', rest) + (chatEntry ? fieldPreviewHtml(chatEntry.f, chatEntry.i) : '');
 }
 
 function fieldPreviewHtml(f, i) {
@@ -1663,6 +1664,169 @@ function addCityValue(value) {
 addChipValue('cityOverride', value);
 }
 
+// ---- First-name clues, offline ----
+// A spelling often says more than the name itself: "Nataliia" is the official Ukrainian romanisation, "Natalya"
+// the Russian one. Each rule gives the likely nationalities in order with a rough weight; the first is
+// "most likely", the rest "possibly". Deliberately short and conservative: a name common across many countries
+// (Anna, Maria, Elena, Olga) isn't here at all. "Ask Claude about the name" covers everything else.
+const NAME_RULES = [
+{ re: /iia$/i, why: 'official Ukrainian romanisation (-iia)', nat: [['Ukrainian', 0.85], ['Russian', 0.1]] },
+{ re: /^(olena|oleksandra|iryna|halyna|svitlana|tetiana|tetyana|kateryna|liudmyla|lyudmyla|oksana|khrystyna|yaroslava|olha|ulyana|nadiya|zoriana|zoryana|yevheniia|yevheniya|hanna|marta|roksolana|vira)$/i, why: 'Ukrainian form of the name', nat: [['Ukrainian', 0.8], ['Russian', 0.1]] },
+{ re: /^(yelena|galina|svetlana|tatyana|yekaterina|ekaterina|lyudmila|natalya|kseniya|yuliya|nadezhda|evgeniya|yevgeniya|alyona|alena|vera|lyubov|olesya|polina|ulyana)$/i, why: 'Russian form of the name', nat: [['Russian', 0.65], ['Ukrainian', 0.2], ['Belarusian', 0.05]] },
+{ re: /[^i]iya$/i, why: '-iya: older Ukrainian or Russian romanisation', nat: [['Ukrainian', 0.5], ['Russian', 0.4]] },
+{ re: /^(aroa|ainhoa|nerea|itziar|leire|iratxe|amaia|maite|garazi|uxue|irati|nahia|izaro|haizea|edurne|arantxa|idoia|jone|miren|ane|oihane|eider|ziortza)$/i, why: 'Basque name', nat: [['Spanish', 0.9]], lang: 'Spanish' },
+{ re: /^(n[uú]ria|laia|mireia|montserrat|montse|meritxell|jordina|txell|aina|queralt|roser|carlota|berta|ariadna)$/i, why: 'Catalan name', nat: [['Spanish', 0.85]], lang: 'Spanish' },
+{ re: /^(agnieszka|ma[lł]gorzata|katarzyna|gra[zż]yna|bo[zż]ena|weronika|zuzanna|oliwia|wiktoria|krystyna|marzena|dorota|aleksandra|justyna|ewelina|paulina|kinga|iwona)$/i, why: 'Polish name or spelling', nat: [['Polish', 0.85]] },
+{ re: /^(lenka|[sš][aá]rka|kate[rř]ina|mark[eé]ta|zde[nň]ka|veronika|barbora|kl[aá]ra|ane[zž]ka)$/i, why: 'Czech or Slovak name', nat: [['Czech', 0.6], ['Slovak', 0.3]] },
+{ re: /^(zs[oó]fia|zsuzsanna|r[eé]ka|csilla|erzs[eé]bet|ildik[oó]|orsolya|bogl[aá]rka|d[oó]ra|enik[oő]|katalin|t[uü]nde|piroska)$/i, why: 'Hungarian name', nat: [['Hungarian', 0.9]] },
+{ re: /^(andreea|ioana|oana|raluca|mihaela|ileana|alina|roxana|cristina|bianca|daniela)$/i, why: 'common Romanian name or spelling', nat: [['Romanian', 0.6], ['Moldovan', 0.15]] },
+{ re: /^(jelena|dragana|milica|jovana|tijana|snje[zž]ana|mateja|mirjana|biljana|ivana|sanja|maja)$/i, why: 'Serbian or Croatian name', nat: [['Serbian', 0.45], ['Croatian', 0.35], ['Bosnian', 0.1]] },
+{ re: /^(eleni|konstantina|dimitra|evangelia|paraskevi|vasiliki|despina|chrysa|eirini|athina|stavroula|panagiota)$|oula$/i, why: 'Greek name', nat: [['Greek', 0.85], ['Cypriot', 0.1]] },
+{ re: /^(elif|zeynep|b[uü][sş]ra|merve|esra|ece|gizem|damla|ezgi|[sş]eyma|tu[gğ]ba|beren|ay[sş]e|melis)$/i, why: 'Turkish name', nat: [['Turkish', 0.9]] },
+{ re: /^(nino|ketevan|tamuna|mariam|tekla|salome|natia|khatia|eka)$/i, why: 'Georgian name', nat: [['Georgian', 0.75]] },
+{ re: /[ėū]/i, why: 'Lithuanian letters in the name', nat: [['Lithuanian', 0.85]] },
+{ re: /^(tha[ií]s|thalita|thamires|ra[ií]ssa|thaynara|thayane|jaqueline|gislaine|luana|leticia|let[ií]cia)$/i, why: 'typically Brazilian name or spelling', nat: [['Brazilian', 0.75], ['Portuguese', 0.15]] },
+{ re: /^(giulia|chiara|federica|ilaria|alessia|benedetta|ludovica|francesca|martina|valentina|beatrice|gaia)$/i, why: 'Italian name', nat: [['Italian', 0.75]] },
+{ re: /^(siobh[aá]n|aoife|niamh|saoirse|caoimhe|r[oó]is[ií]n|clodagh|gr[aá]inne|orla|sinead|sin[eé]ad)$/i, why: 'Irish name', nat: [['Irish', 0.85], ['British', 0.1]], lang: 'English' },
+{ re: /^(cerys|ffion|carys|bethan|rhiannon|seren|gwen|catrin|angharad|lowri|nia)$/i, why: 'Welsh name', nat: [['Welsh', 0.6], ['British', 0.35]], lang: 'English' },
+];
+function nameClues(name) {
+const first = String(name || '').trim().split(/\s+/)[0] || '';
+if (first.length < 3) return [];
+const rule = NAME_RULES.find((r) => r.re.test(first));
+if (!rule) return [];
+return rule.nat.map(([nat, w], k) => ({ nat, w, lang: rule.lang || NATIONALITY_TO_LANGUAGE[nat] || '', source: `name "${first}": ${rule.why}, ${k === 0 ? 'most likely' : 'possibly'} ${nat}` }));
+}
+
+// The language to write openers in: the strongest clue group's language, if it isn't English.
+function openerLanguages(groups) {
+const langs = [];
+groups.forEach((g) => { if (g.language && g.language !== 'English' && !langs.includes(g.language)) langs.push(g.language); });
+pending.languagesOverride.forEach((l) => { if (l !== 'English' && !langs.includes(l)) langs.push(l); });
+return langs.slice(0, 3);
+}
+function isNewMatch(p) {
+const chat = p.fields.find((f) => f.label === 'Chat history');
+return !chat || !/\]\s*You:/.test(chat.value);
+}
+function profileContext(p) {
+const keep = ['About me', 'Job', 'Job title', 'Work', 'Education', 'School', 'City', 'Interests'];
+return p.fields.filter((f) => keep.includes(f.label) && f.value.trim()).map((f) => `${f.label}: ${f.value.trim()}`).join('; ').slice(0, 900);
+}
+
+function nameAndOpenersHtml(groups) {
+const p = pending;
+const first = String(p.name || '').trim().split(/\s+/)[0] || '';
+const btn = (attrs, text) => `<button type="button" class="sync-btn sm inline" ${attrs}>${escapeHtml(text)}</button>`;
+const parts = [];
+const no = p.nameOrigin;
+if (first) {
+if (!no) parts.push(btn('data-tinder-name-origin="1"', `Ask Claude about the name "${first}"`));
+else if (no === 'loading') parts.push('<span class="tinder-field-note">Asking Claude about the name…</span>');
+else if (no.error) parts.push(`<span class="tinder-field-note tinder-translate-error">Name check failed: ${no.missingKey ? `add an Anthropic API key in ${MISSING_KEY_LINK_HTML}` : escapeHtml(no.error)}</span> ${btn('data-tinder-name-origin="1"', 'Try again')}`);
+else if (!no.guesses.length) parts.push(`<span class="tinder-field-note">Claude on "${escapeHtml(first)}": ${escapeHtml(no.note || 'no signal from the name')}</span>`);
+else parts.push(`<span class="tinder-field-note">Claude on "${escapeHtml(first)}": ${escapeHtml(no.note)} (added to the clues above)</span>`);
+}
+if (isNewMatch(p)) {
+openerLanguages(groups).forEach((lang) => {
+const o = (p.openers || {})[lang];
+if (!o) { parts.push(btn(`data-tinder-openers="${escapeHtml(lang)}"`, `Suggest 3 openers in ${lang}`)); return; }
+if (o === 'loading') { parts.push(`<span class="tinder-field-note">Writing openers in ${escapeHtml(lang)}…</span>`); return; }
+if (o.error) { parts.push(`<span class="tinder-field-note tinder-translate-error">Openers failed: ${o.missingKey ? `add an Anthropic API key in ${MISSING_KEY_LINK_HTML}` : escapeHtml(o.error)}</span> ${btn(`data-tinder-openers="${escapeHtml(lang)}"`, 'Try again')}`); return; }
+parts.push(`<div class="tinder-openers"><div class="tinder-field-note">Openers in ${escapeHtml(lang)} <button type="button" class="tinder-bulk-ignore-btn" data-tinder-openers="${escapeHtml(lang)}">new ones</button></div>${o.openers.map((x) => `<div class="tinder-opener"><div class="tinder-opener-text">${escapeHtml(x.text)}</div>${x.romanized ? `<div class="tinder-field-note">${escapeHtml(x.romanized)}</div>` : ''}<div class="tinder-field-note">“${escapeHtml(x.english)}”</div><button type="button" class="sync-btn sm inline" data-tinder-copy="${escapeHtml(x.text)}">Copy</button></div>`).join('')}</div>`);
+});
+}
+if (!parts.length) return '';
+return `<div class="tinder-name-openers">${parts.join(' ')}</div>`;
+}
+
+async function runNameOrigin() {
+const p = pending;
+p.nameOrigin = 'loading';
+render();
+try {
+const r = await nameOrigin(p.name, profileContext(p));
+if (pending === p) p.nameOrigin = r;
+} catch (err) {
+if (pending === p) p.nameOrigin = { error: err.message || String(err), missingKey: err instanceof MissingKeyError };
+}
+if (pending === p) render();
+}
+async function runOpeners(lang) {
+const p = pending;
+if (!p.openers) p.openers = {};
+p.openers[lang] = 'loading';
+render();
+try {
+const r = await suggestOpeners(p.name, lang, profileContext(p));
+if (pending === p) p.openers[lang] = r;
+} catch (err) {
+if (pending === p) p.openers[lang] = { error: err.message || String(err), missingKey: err instanceof MissingKeyError };
+}
+if (pending === p) render();
+}
+
+// ---- On file → incoming: every field that maps onto the contact card, side by side, in the card's order ----
+const CARD_FIELD_ORDER = ['location', 'distance', 'matchedOn', 'lastContact', 'kids', 'job', 'height', 'education', 'drinking', 'smoking', 'interests', 'tags', 'socialHandles'];
+function gridTarget(f) {
+if (f.label === 'City') return 'location';
+if (f.label === 'School') return 'education';
+return FIELD_MAP[f.label] || ARRAY_FIELD_MAP[f.label]?.target || '';
+}
+function isGridField(f) {
+return f.label !== 'Chat history' && !CHIP_OVERRIDE_LABELS[f.label] && !!gridTarget(f);
+}
+function onFileGridHtml(items) {
+if (!items.length) return '';
+const conn = data.connections.find((c) => c.id === pending.chosenId);
+const order = (f) => { const k = CARD_FIELD_ORDER.indexOf(gridTarget(f)); return k < 0 ? 99 : k; };
+const rows = [...items].sort((a, b) => order(a.f) - order(b.f)).map(({ f, i }) => {
+const target = FIELD_MAP[f.label];
+const arrayMap = ARRAY_FIELD_MAP[f.label];
+let onFile = '';
+if (conn) {
+if (f.label === 'City') onFile = (conn.location || []).join(', ');
+else if (target) onFile = String(conn[target] || '').trim();
+else if (arrayMap) onFile = (conn[arrayMap.target] || []).join(', ');
+}
+const incoming = f.value.trim();
+let inHtml; let applyHtml;
+if (!incoming && (ALWAYS_SHOW_LABELS.includes(f.label) || ALWAYS_SHOW_ARRAY_LABELS.includes(f.label))) {
+inHtml = (target === 'drinking' || target === 'smoking')
+? `<span class="tag-editor" data-tinder-pick-idx="${i}">${pickChipHtml(target, f.value, knownScalarValues(data.connections, target))}</span>`
+: `<input type="text" autocomplete="off" placeholder="not in this profile: type it if you know it" data-tinder-field-fill="${i}">`;
+applyHtml = '';
+} else {
+const flagColor = fieldFlagColor(f);
+inHtml = flagColor ? `<span class="tinder-flag-hit tinder-flag-hit-${flagColor}">${highlightCities(f.value)}</span>` : highlightCities(f.value);
+if (f.label === 'City') applyHtml = '<span class="tinder-field-note">set in City</span>';
+else if (f.label === 'School') applyHtml = '<span class="tinder-field-note">to notes</span>';
+else if (onFile && onFile.toLowerCase() === incoming.toLowerCase()) applyHtml = '<span class="tinder-field-note">same</span>';
+else {
+let disabled = false; let note = onFile ? 'replace' : 'add';
+if (arrayMap && conn) {
+const have = new Set((conn[arrayMap.target] || []).map((t) => t.toLowerCase()));
+const parts = arrayMap.split ? incoming.split(',').map((x) => x.trim()).filter(Boolean) : [incoming];
+const fresh = parts.filter((x) => !have.has(x.toLowerCase()));
+disabled = !fresh.length; note = disabled ? 'have all' : `add ${fresh.length}`;
+}
+applyHtml = `<label class="tinder-grid-apply"><input type="checkbox" data-tinder-field="${i}"${f.apply && !disabled ? ' checked' : ''}${disabled ? ' disabled' : ''}> ${escapeHtml(note)}</label>`;
+}
+}
+const extras = incoming ? `${translateButtonHtml(f, i)}${countryButtonHtml(f, i)}` : '';
+const results = `${translationResultHtml(i)}${countryResultHtml(f, i)}`;
+return `<div class="tinder-grid-row${onFile && incoming && onFile.toLowerCase() !== incoming.toLowerCase() && f.label !== 'School' ? ' tinder-grid-differs' : ''}">
+<span class="tinder-grid-label">${escapeHtml(f.label)}</span>
+<span class="tinder-grid-onfile">${onFile ? escapeHtml(onFile) : '<span class="tinder-field-note">—</span>'}</span>
+<span class="tinder-grid-arrow">→</span>
+<span class="tinder-grid-in">${inHtml} ${extras}</span>
+<span class="tinder-grid-apply-cell">${applyHtml}</span>
+${results ? `<div class="tinder-grid-results">${results}</div>` : ''}
+</div>`;
+}).join('');
+return `<div class="tinder-grid"><div class="tinder-grid-row tinder-grid-head"><span>Field</span><span>On file${conn ? '' : ' (nobody picked)'}</span><span></span><span>This profile</span><span>Apply</span></div>${rows}</div>`;
+}
+
 // ---- Clues: everything this profile says about where she's from, what she speaks and where she lives ----
 // One collector instead of a "+ add" button under whichever field each detector happened to fire in. Each
 // clue keeps the evidence it came from; clues about the same country are grouped (a flag, a school in that
@@ -1768,6 +1932,15 @@ cityRe.lastIndex = 0;
 [...new Set((statements.match(cityRe) || []).map((h) => cityMap.get(h.toLowerCase()) || h))].forEach((c) => add('city', c, label === 'City' ? 'City field' : `"${c}" in ${where}`));
 }
 });
+// Her first name: offline spelling rules, then Claude's read if asked for.
+nameClues(p.name).forEach((c) => add('nationality', c.nat, c.source));
+if (p.nameOrigin && Array.isArray(p.nameOrigin.guesses)) {
+p.nameOrigin.guesses.forEach((g) => {
+const src = `Claude on the name: ${Math.round(g.likelihood * 100)}% ${g.nationality || g.language}${g.why ? ` (${g.why})` : ''}`;
+if (g.nationality) add('nationality', g.nationality, src);
+if (g.language && g.language !== NATIONALITY_TO_LANGUAGE[g.nationality]) add('language', g.language, src);
+});
+}
 // What the Translate and Country buttons found.
 Object.entries(p.translations || {}).forEach(([i, t]) => { if (t && t.language && !t.alreadyEnglish) add('language', t.language, `Translate: ${p.fields[i]?.label || 'text'} is ${t.language}`); });
 Object.entries(p.countries || {}).forEach(([i, c]) => {
@@ -1826,7 +1999,8 @@ function cluesPanelHtml() {
 const { groups, hints } = clueGroups(pending);
 const open = groups.filter((g) => !clueGroupDone(g));
 const done = groups.length - open.length;
-if (!open.length && !hints.length) return done ? `<div class="tinder-clues-done">✓ ${done} clue group${done === 1 ? '' : 's'} found, all already set.</div>` : '';
+const extra = nameAndOpenersHtml(groups);
+if (!open.length && !hints.length) return (done || extra) ? `<div class="tinder-clues">${done ? `<div class="tinder-clues-done">✓ ${done} clue group${done === 1 ? '' : 's'} found, all already set.</div>` : ''}${extra}</div>` : '';
 const btn = (attrs, text, primary) => `<button type="button" class="sync-btn sm inline${primary ? ' tinder-clue-primary' : ''}" ${attrs}>${escapeHtml(text)}</button>`;
 const rows = open.map((g) => {
 const gi = groups.indexOf(g);
@@ -1856,6 +2030,7 @@ return `<div class="tinder-clues">
 <div class="tinder-panel-head"><strong>Clues</strong> <span class="tinder-field-note">where she's from, what she speaks, where she lives: grouped, strongest first</span>${strong.length ? ` ${btn('data-clue-all-strong="1"', `Set all with 2+ clues (${strong.length})`, false)}` : ''}</div>
 ${rows}${hintRows}
 ${done ? `<div class="tinder-clues-done">✓ ${done} more already set.</div>` : ''}
+${extra}
 </div>`;
 }
 
@@ -2063,6 +2238,12 @@ el.querySelectorAll('[data-clue-both]').forEach((b) => b.addEventListener('click
 const g = clueGroups(pending).groups[parseInt(b.dataset.clueBoth, 10)];
 if (g) { addChipValue('nationalityOverride', g.nationality); addChipValue('languagesOverride', g.language); }
 render();
+}));
+const nameBtn = el.querySelector('[data-tinder-name-origin]');
+if (nameBtn) nameBtn.addEventListener('click', () => runNameOrigin());
+el.querySelectorAll('[data-tinder-openers]').forEach((b) => b.addEventListener('click', () => runOpeners(b.dataset.tinderOpeners)));
+el.querySelectorAll('[data-tinder-copy]').forEach((b) => b.addEventListener('click', async () => {
+try { await navigator.clipboard.writeText(b.dataset.tinderCopy); b.textContent = 'Copied'; } catch (e) { b.textContent = 'Copy failed'; }
 }));
 const allStrong = el.querySelector('[data-clue-all-strong]');
 if (allStrong) allStrong.addEventListener('click', () => {

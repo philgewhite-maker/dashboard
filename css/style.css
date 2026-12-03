@@ -5089,3 +5089,20 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .tinder-details-grid{margin:8px 0;}
 .conn-hero-photo[data-view-photo]{cursor:zoom-in;}
 .tinder-bulk-thumb[data-bulk-open-photo-id],.tinder-bulk-thumb[data-bulk-open-photo-url]{cursor:zoom-in;}
+/* Tinder import: on file -> incoming grid, name check and openers (v993). */
+.tinder-grid{margin:10px 0;border:1px solid var(--line);border-radius:10px;overflow:hidden;}
+.tinder-grid-row{display:grid;grid-template-columns:120px minmax(0,1fr) 16px minmax(0,1.3fr) 90px;gap:6px;align-items:baseline;padding:5px 8px;border-top:1px solid var(--line);font-size:12px;}
+.tinder-grid-head{border-top:none;background:var(--paper);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);}
+.tinder-grid-label{font-weight:600;}
+.tinder-grid-onfile{color:var(--muted);overflow-wrap:anywhere;}
+.tinder-grid-in{overflow-wrap:anywhere;}
+.tinder-grid-in input[type=text]{width:100%;}
+.tinder-grid-arrow{color:var(--muted);}
+.tinder-grid-differs{background:var(--amber-bg);}
+.tinder-grid-apply{display:inline-flex;gap:4px;align-items:center;font-size:12px;}
+.tinder-grid-results{grid-column:1 / -1;}
+@media (max-width:600px){.tinder-grid-row{grid-template-columns:90px minmax(0,1fr);}.tinder-grid-arrow{display:none;}.tinder-grid-head{display:none;}}
+.tinder-name-openers{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line);display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+.tinder-openers{flex:1 1 100%;}
+.tinder-opener{padding:6px 0;border-top:1px solid var(--line);}
+.tinder-opener-text{font-size:14px;margin-bottom:2px;}

@@ -2667,12 +2667,54 @@ COUNTRY_MAX_TOKENS, COUNTRY_MODEL, 'Country lookup', null, 'low',
 return { country: String((data && data.country) || '').trim() };
 }
 
+// Where a first name's spelling points: transliteration conventions (Ukrainian passport "-iia" vs Russian "-ya"),
+// regional names (Aroa is Basque), and how many people live where it's common. Used as one clue among several
+// on the Tinder import; the strongest model, since the nuance is the point.
+const NAME_ORIGIN_MAX_TOKENS = 700;
+async function nameOrigin(name, context = '') {
+const prompt = `A woman's first name as written on a dating profile: ${JSON.stringify(String(name || '').trim())}.`
++ (context ? `
+Other profile details, only to help tell close options apart: ${JSON.stringify(String(context).slice(0, 600))}` : '')
++ '\n\nWhich nationalities, and which first languages, is this exact spelling most typical of? Weigh transliteration conventions'
++ ' (for example Ukrainian official romanisation "Nataliia", older Ukrainian or Russian "Nataliya", Russian "Natalya"), regional'
++ ' origins (for example Aroa and Ainhoa are Basque, so Spanish), and the relative sizes of the populations involved.'
++ '\n\nReply with ONLY a JSON object, no other text, no markdown fences:'
++ ' {"guesses":[{"nationality":"Ukrainian","language":"Ukrainian","likelihood":0.7,"why":"official Ukrainian -iia spelling"}],"note":"Most likely Ukrainian, possibly Russian."}'
++ ' 1 to 3 guesses, most likely first, likelihoods between 0 and 1 summing to at most 1; nationality as an English adjective, language as its English name; "why" under 12 words.'
++ ' If the spelling gives no real signal (Anna, Maria, Sofia), reply {"guesses":[],"note":"Common in many countries: no signal."}';
+const { data } = await callTextJson(prompt, NAME_ORIGIN_MAX_TOKENS, null, 'Name origin', 'low');
+const guesses = (Array.isArray(data && data.guesses) ? data.guesses : []).slice(0, 3).map((g) => ({
+nationality: String(g.nationality || '').trim(), language: String(g.language || '').trim(),
+likelihood: Math.max(0, Math.min(1, Number(g.likelihood) || 0)), why: String(g.why || '').trim(),
+})).filter((g) => g.nationality || g.language);
+return { guesses, note: String((data && data.note) || '').trim() };
+}
+
+// Three short openers to a new match, in her language and its own script, each with an English gloss (and a
+// romanisation when the script isn't Latin). Grammatical gender set for a man writing to a woman.
+const OPENERS_MAX_TOKENS = 1200;
+async function suggestOpeners(name, language, context = '') {
+const prompt = `Write 3 different short opening messages from a man to a woman he has just matched with on a dating app.`
++ ` Her name: ${JSON.stringify(String(name || '').trim())}. Write them in ${language}, in its native script, with correct grammatical gender`
++ ' (a man writing to a woman). Warm, natural and light; no pickup lines, nothing cheesy; each under 20 words.'
++ ' Vary them: one simple greeting with an easy question, one that picks up something specific from her profile (if the details below give anything), and one that notices he is writing in her language.'
++ (context ? `
+Her profile details: ${JSON.stringify(String(context).slice(0, 900))}` : '')
++ '\n\nReply with ONLY a JSON object, no other text, no markdown fences:'
++ ' {"openers":[{"text":"in the native script","romanized":"Latin-letter version, or empty if the script is already Latin","english":"what it says"}]}';
+const { data } = await callTextJson(prompt, OPENERS_MAX_TOKENS, null, 'Dating openers', 'low');
+const openers = (Array.isArray(data && data.openers) ? data.openers : []).slice(0, 3).map((o) => ({
+text: String(o.text || '').trim(), romanized: String(o.romanized || '').trim(), english: String(o.english || '').trim(),
+})).filter((o) => o.text);
+return { openers };
+}
+
 export {
 MissingKeyError, extractMatchesFromScreenshot, extractProfileFromScreenshot, quickScanScreenshot, scanForCaptureMarker,
 callTextJson, DEFAULT_MODEL, useModel, modelsInUse, summarizeUsage, summarizeSyncedUsage, summarizeClaudeApiSpend, currentMonthKey, priceFor, compareFaces,
 extractRecipeFromImage, extractRecipeFromPdf, extractRecipeFromHtml, searchShoppingItem, searchAgentProvocateurElsewhere, searchEbayResaleEstimate, cleanEstimateText, searchDepartmentStoresForMissingSetPiece, generateAirbnbRateReview, analyseOngoingAccountValue, identifyProduct, translateText, romanizeName, parseCaptureIntent,
 resolveUrlTitle, resolveJobPostingUrl, resolveBookDetails, resolveSeriesBooks,
-identifyCountry, extractWellnessScreenshot,
+identifyCountry, nameOrigin, suggestOpeners, extractWellnessScreenshot,
 extractTripScreenshot, extractMediaScreenshot, extractTripLegFromEmail, extractTaskFromEmail, extractSubscriptionFromEmails, extractDateEventFromEmail, extractMediaRecommendations, rankMediaCandidates, findLatestArticleUrl, extractSchoolCalendar, extractLoyaltyBalanceWithAI,
 parseIngredients, assessIngredient, ALLERGEN_LIST, DIETARY_FLAGS, FODMAP_COMPONENTS, FODMAP_LEVELS,
 FODMAP_THRESHOLDS_G, OLIGO_CATEGORIES, fodmapLevelFromGrams, regenerateRecipeVariant, assessUnitWeight, assessUnitRatio,
