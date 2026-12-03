@@ -374,7 +374,7 @@ function candidateRowHtml(m) {
 const conn = m.conn;
 const existingIds = conn.photoIds && conn.photoIds.length ? conn.photoIds : (conn.photoId ? [conn.photoId] : []);
 const existingPhotos = existingIds.length
-? `<div class="tinder-photo-grid">${existingIds.map((id) => `<span class="thumb-lg"><span class="thumb-img" data-photo-bg="${escapeHtml(id)}"></span></span>`).join('')}</div>`
+? `<div class="tinder-photo-grid">${existingIds.map((id) => `<span class="thumb-lg"><span class="thumb-img" data-photo-bg="${escapeHtml(id)}" data-bulk-open-photo-id="${escapeHtml(id)}" title="Click to open" style="cursor:zoom-in;"></span></span>`).join('')}</div>`
 : '<div class="settings-note" style="margin:4px 0;">No photo on file for them.</div>';
 const verdict = pending.aiVerdicts[conn.id];
 const aiBlock = verdict === 'loading' ? '<div class="album-ai-compare loading">Comparing…</div>'
@@ -1486,8 +1486,8 @@ return `<div class="tinder-bulk-row">
 <div class="tinder-bulk-row-top">
 <label class="tinder-bulk-row-main">
 <input type="checkbox" data-tinder-bulk-select="${i}"${row.selected ? ' checked' : ''}>
-${conn?.photoId ? `<span class="tinder-bulk-thumb" data-photo-bg="${escapeHtml(conn.photoId)}" title="On file"></span>` : '<span class="tinder-bulk-thumb tinder-bulk-thumb-empty" title="No photo on file"></span>'}
-${scrapedPhoto ? `<span class="tinder-bulk-thumb" style="background-image:url('${escapeHtml(scrapedPhoto)}')" title="Just scraped"></span>` : '<span class="tinder-bulk-thumb tinder-bulk-thumb-empty" title="No photo in this scrape"></span>'}
+${conn?.photoId ? `<span class="tinder-bulk-thumb" data-photo-bg="${escapeHtml(conn.photoId)}" data-bulk-open-photo-id="${escapeHtml(conn.photoId)}" title="On file: click to open"></span>` : '<span class="tinder-bulk-thumb tinder-bulk-thumb-empty" title="No photo on file"></span>'}
+${scrapedPhoto ? `<span class="tinder-bulk-thumb" style="background-image:url('${escapeHtml(scrapedPhoto)}')" data-bulk-open-photo-url="${escapeHtml(scrapedPhoto)}" title="Just scraped: click to open"></span>` : '<span class="tinder-bulk-thumb tinder-bulk-thumb-empty" title="No photo in this scrape"></span>'}
 <span class="tinder-bulk-info"><strong>${escapeHtml(conn ? conn.name : row.p.name)}</strong><br>
 ${lines.applied.length ? `<span class="settings-note">${escapeHtml(lines.applied.join(' · '))}</span>` : ''}
 </span>
@@ -1563,6 +1563,16 @@ if (!conn || !Array.isArray(conn.importIgnored)) return;
 conn.importIgnored.splice(parseInt(idx, 10), 1);
 queueSave();
 renderBulk();
+});
+});
+// The thumbnails sit inside the row's checkbox <label>: open the photo, like every other thumbnail, without
+// also ticking or unticking the row.
+el.querySelectorAll('[data-bulk-open-photo-id], [data-bulk-open-photo-url]').forEach((thumb) => {
+thumb.addEventListener('click', async (e) => {
+e.preventDefault();
+e.stopPropagation();
+const url = thumb.dataset.bulkOpenPhotoUrl || await photoUrl(thumb.dataset.bulkOpenPhotoId);
+if (url) openLightbox(url);
 });
 });
 el.querySelectorAll('[data-tinder-bulk-review]').forEach((btn) => {
@@ -2031,6 +2041,13 @@ ${moreInfoHtml()}`;
 // toggle, dropdown change, etc. all re-render).
 hydratePhotoBackgrounds(el);
 bindTinderKeys();
+// Compare candidates' photos on file open full-size, like the gallery.
+el.querySelectorAll('[data-bulk-open-photo-id]').forEach((thumb) => thumb.addEventListener('click', async (e) => {
+e.preventDefault();
+e.stopPropagation();
+const url = await photoUrl(thumb.dataset.bulkOpenPhotoId);
+if (url) openLightbox(url);
+}));
 const markSet = (k) => { (pending.userSet || (pending.userSet = new Set())).add(k); };
 const saveNewBtn = document.getElementById('tinder-save-new');
 if (saveNewBtn) saveNewBtn.addEventListener('click', () => {

@@ -5088,3 +5088,4 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .tinder-queue-list{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
 .tinder-details-grid{margin:8px 0;}
 .conn-hero-photo[data-view-photo]{cursor:zoom-in;}
+.tinder-bulk-thumb[data-bulk-open-photo-id],.tinder-bulk-thumb[data-bulk-open-photo-url]{cursor:zoom-in;}
