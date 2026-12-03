@@ -3814,6 +3814,8 @@ if (n > 0) e.nights = n;
 });
 if (!data.airbnbSyncStatus || typeof data.airbnbSyncStatus !== 'object' || Array.isArray(data.airbnbSyncStatus)) data.airbnbSyncStatus = {};
 if (!Array.isArray(data.airbnbCleanerEvents)) data.airbnbCleanerEvents = [];
+// Every entry gets an id so the record store merges two devices' lists entry by entry instead of one replacing the other.
+data.airbnbCleanerEvents.forEach((e) => { if (e && !e.id) e.id = `${e.date}|${String(e.name || '').trim().toLowerCase()}`; });
 if (!Array.isArray(data.airbnbCleaners)) data.airbnbCleaners = [];
 if (!Array.isArray(data.airbnbCleanerBlocks)) data.airbnbCleanerBlocks = [];
 if (!Array.isArray(data.airbnbBlocks)) data.airbnbBlocks = [];

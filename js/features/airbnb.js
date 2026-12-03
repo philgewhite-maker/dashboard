@@ -637,6 +637,8 @@ return `${a.getDate()} ${mon(a)} → ${b.getDate()} ${mon(b)}${yr}`;
 // book a clean" lead time) -- this is "how far from the stay date is a
 // cleaner event still plausibly for THIS turnover," a different question.
 const CLEANER_MATCH_WINDOW_DAYS = 4;
+// How long a clean added from here is trusted without the calendar scan finding it.
+const CLEANER_KEEP_UNSEEN_MS = 3 * 86400000;
 
 function parseCleanerEventName(summary) {
 const m = new RegExp(`^cleaner\\s*${SEPARATOR_SOURCE}\\s*(.+)$`, 'i').exec(String(summary || '').trim());
@@ -668,18 +670,32 @@ q: 'Cleaner',
 // A re-scan only knows date + name, so the stay edge a clean was added
 // for is carried over from the previous list by that pair; without this
 // the pin is lost on the next Sync and the clean is date-matched again.
+// Read AFTER the await: a clean added while this scan was in flight is in
+// the list by now and must survive it.
+const previous = data.airbnbCleanerEvents || [];
+const byId = new Map(previous.filter((e) => e.id && e.reservationId && e.edge).map((e) => [e.id, e]));
 const pins = new Map();
-(data.airbnbCleanerEvents || []).filter((e) => e.reservationId && e.edge).forEach((e) => {
+previous.filter((e) => e.reservationId && e.edge).forEach((e) => {
 const k = `${e.date}|${String(e.name).trim().toLowerCase()}`;
 pins.set(k, [...(pins.get(k) || []), { reservationId: e.reservationId, edge: e.edge }]);
 });
-data.airbnbCleanerEvents = items
-.map((e) => ({ date: e.start?.date || (e.start?.dateTime || '').slice(0, 10), name: parseCleanerEventName(e.summary) }))
+const scanned = items
+.map((e) => ({ id: e.id, date: e.start?.date || (e.start?.dateTime || '').slice(0, 10), name: parseCleanerEventName(e.summary) }))
 .filter((e) => e.date && e.name)
 .map((e) => {
+const pinned = byId.get(e.id);
+if (pinned) return { ...e, reservationId: pinned.reservationId, edge: pinned.edge };
 const list = pins.get(`${e.date}|${e.name.trim().toLowerCase()}`);
 return list && list.length ? { ...e, ...list.shift() } : e;
 });
+// Google's text search (`q`) can take a while to index a just-created
+// event, so a clean added here in the last few days that the scan didn't
+// return is kept rather than bounced back to TBC.
+const seen = new Set(scanned.map((e) => e.id));
+const seenKey = new Set(scanned.map((e) => `${e.date}|${e.name.trim().toLowerCase()}`));
+const recent = previous.filter((e) => e.addedAt && Date.now() - e.addedAt < CLEANER_KEEP_UNSEEN_MS
+&& !seen.has(e.id) && !seenKey.has(`${e.date}|${String(e.name).trim().toLowerCase()}`));
+data.airbnbCleanerEvents = [...scanned, ...recent];
 // A name typed into Google Calendar by hand joins the pool too.
 data.airbnbCleanerEvents.forEach((e) => rememberCleaner(e.name));
 data.airbnbCleanerSyncStatus = { ok: true, syncedAt: new Date().toISOString() };
@@ -838,8 +854,10 @@ const calendarId = data.prefs.airbnbCalendarId;
 if (!calendarId) { statusEl.textContent = 'Pick which calendar to push to, next to Sync, first.'; return; }
 statusEl.textContent = 'Adding…';
 try {
-await createEvent(calendarId, { title: `Cleaner - ${trimmedName}`, date });
-data.airbnbCleanerEvents = [...(data.airbnbCleanerEvents || []), { date, name: trimmedName, reservationId: reservation.id, edge }];
+const created = await createEvent(calendarId, { title: `Cleaner - ${trimmedName}`, date });
+// The event id makes each entry a record the sync can merge by id, so a scan
+// written on another device can't wipe this assignment out.
+data.airbnbCleanerEvents = [...(data.airbnbCleanerEvents || []), { id: (created && created.id) || `${date}|${trimmedName.toLowerCase()}`, date, name: trimmedName, reservationId: reservation.id, edge, addedAt: Date.now() }];
 rememberCleaner(trimmedName);
 // Assigning again lifts an earlier un-assign of this same stay edge.
 data.airbnbCleanerBlocks = (data.airbnbCleanerBlocks || []).filter((k) => k !== `${reservation.id}:${edge}`);
