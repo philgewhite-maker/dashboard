@@ -17,7 +17,7 @@ import { listingColorVar, resolveColor, addMonths, monthLabel, ownerKeyFor, owne
 import { isUnconfirmedStay, roomBlocks } from '../icsparse.js';
 import { activeListingId } from '../roomowner.js';
 import { partySizeOf, setPartySize } from './partysize.js';
-import { latestProjection, projectionForMonth, projectedNights, projectedByDate, bookedNightKeys, runProjection, refreshProjection, statusText, isDeadVoid, deadVoidsOf, showProjection as showProjectionOn } from './bookingprojection.js';
+import { latestProjection, projectionForMonth, projectedNights, projectedByDate, isLiveNight, bookedNightKeys, runProjection, refreshProjection, statusText, isDeadVoid, deadVoidsOf, showProjection as showProjectionOn } from './bookingprojection.js';
 
 const DAY_MS = 86400000;
 const MIN_COVERAGE = 0.8; // share of a month's nights that must have a known income/dates before it is compared
@@ -652,13 +652,14 @@ const monthFirst = dayStr(ym, 1);
 const nextFirst = dayStr(periodAdd(ym, 1), 1);
 const dayOf = (date) => dayIdx(ym, date);
 const booked = bookedNow();
-proj.voids.filter((v) => v.roomKey === room.key && v.to > monthFirst && v.from < nextFirst).forEach((v) => {
+const todayD = todayStr();
+proj.voids.filter((v) => v.roomKey === room.key && v.to > monthFirst && v.from < nextFirst && v.to > todayD).forEach((v) => {
 const dead = isDeadVoid(v);
 let vx1 = Infinity; let vx2 = -Infinity;
 let left$ = 0; let bookedSince = 0;
 for (let k = 0; k < v.nights; k++) {
 const date = dateStrAdd(v.from, k);
-if (booked.has(`${v.roomKey}|${date}`)) { bookedSince++; continue; }
+if (!isLiveNight(v.roomKey, date, booked, todayD)) { bookedSince++; continue; } // booked since, or already past
 left$ += v.nightIncome[k] || 0;
 if (date < monthFirst || date >= nextFirst) continue;
 const x = xDay(dayOf(date)) + colW / 2;
@@ -679,7 +680,7 @@ ctx.font = '11px Inter, sans-serif';
 }
 lateHits.push({ x1: vx1, x2: vx2, y: top + 3, y2: top + laneH - 3, void: v, room });
 });
-(proj.scenario || []).filter((b) => b.roomKey === room.key && b.to > monthFirst && b.from < nextFirst && !Array.from({ length: Math.min(60, Math.max(0, Math.round((new Date(`${b.to}T00:00:00Z`) - new Date(`${b.from}T00:00:00Z`)) / 86400000))) }, (_, k) => dateStrAdd(b.from, k)).some((d) => booked.has(`${b.roomKey}|${d}`)) && !proj.voids.some((v) => v.roomKey === room.key && isDeadVoid(v) && b.from >= v.from && b.to <= v.to)).forEach((b) => {
+(proj.scenario || []).filter((b) => b.roomKey === room.key && b.from >= todayD && b.to > monthFirst && b.from < nextFirst && !Array.from({ length: Math.min(60, Math.max(0, Math.round((new Date(`${b.to}T00:00:00Z`) - new Date(`${b.from}T00:00:00Z`)) / 86400000))) }, (_, k) => dateStrAdd(b.from, k)).some((d) => booked.has(`${b.roomKey}|${d}`)) && !proj.voids.some((v) => v.roomKey === room.key && isDeadVoid(v) && b.from >= v.from && b.to <= v.to)).forEach((b) => {
 const own = room.members.find((l) => l.id === b.listingId);
 const color = resolveColor(listingColorVar((own && own.colour) || room.colour));
 const startD = b.from < monthFirst ? 0.5 : dayOf(b.from) + 0.5;

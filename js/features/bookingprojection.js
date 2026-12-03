@@ -50,7 +50,15 @@ if (!p) return 'No projection yet.';
 const age = ageDays(p);
 const when = age === 0 ? 'today' : `${age} day${age === 1 ? '' : 's'} ago`;
 const short = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-return `Projected ${when}: ${short(p.today)} to ${short(dateStrAdd(p.to, -1))}, about £${Math.round(p.total.expected).toLocaleString('en-GB')} more from ${p.voids.length} void${p.voids.length === 1 ? '' : 's'}${age >= STALE_DAYS ? ' (out of date: run it again)' : ''}.`;
+// From an older projection, only the nights still ahead count (isLiveNight); the frozen total included the days since.
+const today = todayStr();
+let ahead = p.total.expected, live = p.voids;
+if (p.today < today) {
+ahead = 0;
+live = p.voids.filter((v) => v.to > today);
+live.forEach((v) => { for (let i = 0; i < v.nights; i++) if (dateStrAdd(v.from, i) >= today) ahead += v.nightIncome[i] || 0; });
+}
+return `Projected ${when}: ${short(p.today < today ? today : p.today)} to ${short(dateStrAdd(p.to, -1))}, about £${Math.round(ahead).toLocaleString('en-GB')} more from ${live.length} void${live.length === 1 ? '' : 's'}${age >= STALE_DAYS ? ' (out of date: run it again)' : ''}.`;
 }
 
 // Per room, the projected income and probability of being booked for each date: the voids' per-night
@@ -77,21 +85,52 @@ for (let d = s.checkin, k = 0; d < s.checkout && k < 400; d = dateStrAdd(d, 1), 
 return out;
 }
 
+// Whether a saved projection's night still counts as "projected, not yet booked": not before today (a past
+// night is either booked or gone; tonight can still sell) and not booked since the projection was made.
+// Every chart/total that draws a saved projection goes through this, so a projection a few days old never
+// shows income for yesterday. The model review reads p.months directly: it scores what was projected then.
+function isLiveNight(roomKey, date, booked, today = todayStr()) {
+return date >= today && !(booked && booked.has(`${roomKey}|${date}`));
+}
+
 // Expected projected nights and income by date (all rooms, or one room), for the pace charts.
-// `booked` (from bookedNightKeys) leaves out nights booked since the projection was made.
+// `booked` (from bookedNightKeys) leaves out nights booked since the projection was made; past nights are left out too.
 function projectedByDate(p, roomKey = '', booked = null) {
 const out = new Map();
+const today = todayStr();
 (p.voids || []).forEach((v) => {
 if (roomKey && v.roomKey !== roomKey) return;
 for (let i = 0; i < v.nights; i++) {
 const d = dateStrAdd(v.from, i);
-if (booked && booked.has(`${v.roomKey}|${d}`)) continue;
+if (!isLiveNight(v.roomKey, d, booked, today)) continue;
 const cur = out.get(d) || { nights: 0, income: 0 };
 cur.nights += v.nightProb[i] || 0; cur.income += v.nightIncome[i] || 0;
 out.set(d, cur);
 }
 });
 return out;
+}
+
+// One month of a saved projection as it stands now, per room: {nights, income} of its live nights only
+// (isLiveNight). Replaces reading p.months[ym], which is frozen at the day the projection was made.
+function projectedMonthNow(p, ym, booked = null) {
+const rooms = {};
+let nights = 0, income = 0;
+const today = todayStr();
+const first = `${ym}-01`;
+const [y, m] = ym.split('-').map(Number);
+const next = `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01`;
+(p.voids || []).forEach((v) => {
+if (!(v.to > first && v.from < next)) return;
+for (let i = 0; i < v.nights; i++) {
+const d = dateStrAdd(v.from, i);
+if (d < first || d >= next || !isLiveNight(v.roomKey, d, booked, today)) continue;
+const r = rooms[v.roomKey] || (rooms[v.roomKey] = { nights: 0, income: 0 });
+const pn = v.nightProb[i] || 0, inc = v.nightIncome[i] || 0;
+r.nights += pn; r.income += inc; nights += pn; income += inc;
+}
+});
+return { nights, income, rooms };
 }
 
 // Lets the page paint between slices. In a background tab there is nothing to paint and the browser clamps
@@ -306,4 +345,4 @@ const asked = (data.bookingRequests || []).filter((q) => String(q.receivedAt || 
 return asked >= 5 ? prev : '';
 }
 
-export { runHindcast, hindcastRunning, scheduledProjection, refreshIfModelChanged, STANDARD_SPAN, LONG_SPAN, latestProjection, projectionForMonth, projectedNights, projectedByDate, bookedNightKeys, runProjection, refreshProjection, isDeadVoid, deadVoidsOf, DEAD_VOID_NIGHTS, statusText, ageDays, showProjection, reviewDueMonth, STALE_DAYS };
+export { runHindcast, hindcastRunning, scheduledProjection, refreshIfModelChanged, STANDARD_SPAN, LONG_SPAN, latestProjection, projectionForMonth, projectedNights, projectedByDate, projectedMonthNow, isLiveNight, bookedNightKeys, runProjection, refreshProjection, isDeadVoid, deadVoidsOf, DEAD_VOID_NIGHTS, statusText, ageDays, showProjection, reviewDueMonth, STALE_DAYS };

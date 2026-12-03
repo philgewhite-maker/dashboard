@@ -22,7 +22,7 @@ import { matchBrandLogo } from '../brandLogos.js';
 import { splitLedgerNote } from '../migrations.js';
 import { partySizeOf, setPartySize, partyLabel, isLongLetPayment } from './partysize.js';
 import { priceBasisOf, setPriceBasis, priceBasisLabel } from './pricebasis.js';
-import { projectionForMonth, statusText, latestProjection, showProjection, bookedNightKeys } from './bookingprojection.js';
+import { projectionForMonth, statusText, latestProjection, showProjection, bookedNightKeys, projectedMonthNow, isLiveNight } from './bookingprojection.js';
 import { assessmentFor, superhostChipHtml, superhostPanelHtml, bindSuperhost, ratingControlHtml } from './superhost.js';
 
 // Per-device view state, not data: which people's sections are folded away
@@ -655,7 +655,7 @@ const booked = bookedNightKeys(data.airbnbReservations, (id) => roomOf.get(id) |
 const listing = listingOfRoom.get(v.roomKey);
 if (!listing || ownerKeyFor(listing) !== key) return;
 for (let i = 0; i < v.nights; i++) {
-if (booked.has(`${v.roomKey}|${addDaysIso(v.from, i)}`)) continue;
+if (!isLiveNight(v.roomKey, addDaysIso(v.from, i), booked)) continue; // past, or booked since
 const inc = Number((v.nightIncome || [])[i]) || 0;
 const ty = taxYearFor(addDaysIso(v.from, i));
 if (inc > 0 && ty) aheadOf(ty).projected += inc;
@@ -1662,11 +1662,13 @@ splitContribution(it.listing, it.gross, it.date).forEach((c) => { addAmount(c.gr
 // month'"'"'s bar; never part of the real totals, targets or rolling average.
 const perGroupProjected = new Map();
 groupMeta.forEach((g) => perGroupProjected.set(g.key, new Map()));
+const bookedRN = projectionBookedNights();
 monthRange(baseStart, endYm).forEach((ym) => {
 const proj = projectionForMonth(ym);
 if (!proj) return;
+const now = projectedMonthNow(proj, ym, bookedRN);
 proj.rooms.forEach((room) => {
-const inc = proj.months[ym].rooms[room.key] ? proj.months[ym].rooms[room.key].income : 0;
+const inc = now.rooms[room.key] ? now.rooms[room.key].income : 0;
 const listing = listings.find((l) => l.id === room.listingId);
 if (!(inc > 0.004) || !listing) return;
 splitContribution(listing, inc, `${ym}-15`).forEach((c) => {
@@ -2667,9 +2669,22 @@ return `${s.room.label}: ${Math.round((pct || 0) * 100)}% occ${avg != null ? `, 
 
 // The share of a month's nights the saved projection expects a room's free nights to add (0 when the
 // month is outside the projection or the projection is hidden).
+// The room-nights booked now (bookedNightKeys, keyed by the projection's room keys), for reading a saved
+// projection as it stands today. Cached per render pass by reservation-list identity and day.
+let bookedRNCache = null;
+function projectionBookedNights() {
+const list = data.airbnbReservations;
+const today = new Date().toDateString();
+if (bookedRNCache && bookedRNCache.list === list && bookedRNCache.len === (list || []).length && bookedRNCache.today === today && Date.now() - bookedRNCache.at < 5000) return bookedRNCache.set;
+const roomOf = new Map(); nightRateRooms().forEach((rm) => rm.listingIds.forEach((id) => roomOf.set(id, rm.key)));
+const set = bookedNightKeys(list, (id) => roomOf.get(id) || id);
+bookedRNCache = { list, len: (list || []).length, today, at: Date.now(), set };
+return set;
+}
+
 function projectedOccupancyShare(roomKey, ym) {
 const p = ym ? projectionForMonth(ym) : null;
-const m = p && p.months[ym] && p.months[ym].rooms[roomKey];
+const m = p && projectedMonthNow(p, ym, projectionBookedNights()).rooms[roomKey];
 if (!m) return 0;
 const [y, mo] = ym.split('-').map(Number);
 return m.nights / new Date(y, mo, 0).getDate();

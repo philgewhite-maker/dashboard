@@ -2846,6 +2846,10 @@ guestMailMemo = new Map();
 try {
 const STEPS = 8;
 const blocksBefore = JSON.stringify(data.airbnbBlocks || []);
+// The stays still ahead, as the projection sees them: a new, cancelled or re-dated stay (guests amend roughly one
+// booking in 10-20) changes which nights are free just as a block does.
+const staysAheadKey = () => { const t = todayStr(); return (data.airbnbReservations || []).filter((r) => r && r.checkout >= t).map((r) => `${r.id}|${r.listingId}|${r.checkin}|${r.checkout}|${r.status || ''}`).sort().join(','); };
+const staysBefore = staysAheadKey();
 // Must run BEFORE syncAllAirbnbListings -- that's the step that drops
 // a cancelled reservation from data.airbnbReservations entirely (it's
 // no longer in the feed), so this needs the record to still exist to
@@ -2883,8 +2887,9 @@ requestsMod.renderBookingRequests();
 t.step(7, STEPS, 'Reading guest review emails…');
 const reviewResult = await import('./airbnbreviews.js').then((m) => m.syncReviewsFromEmail());
 renderAirbnb();
-// Nights newly blocked (or unblocked) on Airbnb change which nights are free: redo the projection and redraw the timeline.
-if (JSON.stringify(data.airbnbBlocks || []) !== blocksBefore) {
+// Nights newly blocked (or unblocked) on Airbnb, or a stay added, cancelled or moved, change which nights are free:
+// redo the projection and redraw the timeline.
+if (JSON.stringify(data.airbnbBlocks || []) !== blocksBefore || staysAheadKey() !== staysBefore) {
 import('./bookingprojection.js').then((m) => m.refreshProjection()).finally(() => import('./lettingoccupancy.js').then((o) => o.renderLettingOccupancy())).catch(() => {});
 }
 loadAirbnbCalendarOptions({ silent: true });
