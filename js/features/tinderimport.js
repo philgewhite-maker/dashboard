@@ -1905,6 +1905,31 @@ countryWordRe = new RegExp(`\\b(?:${words.map(escapeRegex).join('|')})\\b`, 'g')
 countryWordRe.lastIndex = 0;
 return [...new Set(String(text || '').match(countryWordRe) || [])];
 }
+// Nationalities written in her own language ("Soy cubana", "sou brasileira", "sono italiana", "je suis
+// française", "ich bin Deutsche", "я украинка"): the forms people use to describe themselves, both genders.
+const FOREIGN_DEMONYMS = (() => {
+const m = {};
+const add = (eng, forms) => forms.split(' ').forEach((f) => { m[f] = eng; });
+add('Cuban', 'cubana cubano'); add('Mexican', 'mexicana mexicano'); add('Colombian', 'colombiana colombiano');
+add('Venezuelan', 'venezolana venezolano'); add('Argentine', 'argentina argentino'); add('Peruvian', 'peruana peruano');
+add('Chilean', 'chilena chileno'); add('Ecuadorian', 'ecuatoriana ecuatoriano'); add('Dominican', 'dominicana dominicano');
+add('Bolivian', 'boliviana boliviano'); add('Uruguayan', 'uruguaya uruguayo'); add('Paraguayan', 'paraguaya paraguayo');
+add('Costa Rican', 'costarricense tica'); add('Puerto Rican', 'puertorriqueña puertorriqueño boricua'); add('Guatemalan', 'guatemalteca guatemalteco');
+add('Honduran', 'hondureña hondureño'); add('Salvadoran', 'salvadoreña salvadoreño'); add('Nicaraguan', 'nicaragüense'); add('Panamanian', 'panameña panameño');
+add('Spanish', 'española español'); add('Brazilian', 'brasileira brasileiro brasileña brasileño brasiliana'); add('Portuguese', 'portuguesa português portugués');
+add('Italian', 'italiana italiano italienne'); add('French', 'française français francesa francés'); add('German', 'deutsche deutscher alemana alemán');
+add('Romanian', 'română românca rumana rumano'); add('Polish', 'polka polska polaca polaco'); add('Ukrainian', 'українка українець украинка украинец ucraniana ucraniano');
+add('Russian', 'русская русский rusa ruso'); add('Belarusian', 'беларуска белоруска'); add('Kazakh', 'казашка казах');
+add('Greek', 'ελληνίδα griega griego'); add('Turkish', 'türk turca turco'); add('Dutch', 'nederlandse holandesa');
+return m;
+})();
+let foreignDemonymRe = null;
+function foreignDemonymMatches(text) {
+if (!foreignDemonymRe) foreignDemonymRe = new RegExp(`(?<![\\p{L}])(?:${Object.keys(FOREIGN_DEMONYMS).sort((a, b) => b.length - a.length).map(escapeRegex).join('|')})(?![\\p{L}])`, 'giu');
+foreignDemonymRe.lastIndex = 0;
+return [...new Set((String(text || '').match(foreignDemonymRe) || []).map((w) => w.toLowerCase()))];
+}
+
 function nationalityOfWord(w) { return COUNTRY_NAME_TO_NATIONALITY[w] || (NATIONALITY_WORD_SET.has(w) ? w : ''); }
 
 // The text she wrote: every profile field, plus her own chat lines (not yours).
@@ -1951,6 +1976,7 @@ if (!nat) return;
 const schoolish = /school|education|university|uni\b|college/i.test(label);
 add('nationality', nat, schoolish ? `${label} mentions ${w}` : `"${w}" in ${where}`);
 });
+foreignDemonymMatches(statements).forEach((w) => add('nationality', FOREIGN_DEMONYMS[w], `"${w}" in ${where}`));
 }
 if (label !== 'Languages') scriptLanguages(text).forEach((s) => (s.lang ? add('language', s.lang, `${s.why} in ${where}`) : hints.push({ text: `${s.hint} in ${where}`, i: chat ? null : i })));
 if (cityRe) {
@@ -1968,7 +1994,14 @@ if (g.language && g.language !== NATIONALITY_TO_LANGUAGE[g.nationality]) add('la
 });
 }
 // What the Translate and Country buttons found.
-Object.entries(p.translations || {}).forEach(([i, t]) => { if (t && t.language && !t.alreadyEnglish) add('language', t.language, `Translate: ${p.fields[i]?.label || 'text'} is ${t.language}`); });
+Object.entries(p.translations || {}).forEach(([i, t]) => {
+if (!t || !t.language || t.alreadyEnglish) return;
+const label = p.fields[i]?.label || 'text';
+add('language', t.language, `Translate: ${label} is ${t.language}`);
+// The English translation is read for countries too, so "Soy cubana" counts even if the form above is missed.
+const english = String(t.translation || '').split(/(?<=[.!?\n])\s*/).filter((x) => !x.trim().endsWith('?')).join(' ');
+countryWordMatches(english).forEach((w) => { const nat = nationalityOfWord(w); if (nat) add('nationality', nat, `"${w}" in ${label} (translated from ${t.language})`); });
+});
 Object.entries(p.countries || {}).forEach(([i, c]) => {
 if (!c || typeof c !== 'object') return;
 const label = p.fields[i]?.label || 'Place';
