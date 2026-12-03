@@ -18,7 +18,7 @@
 // host (server/google-token.php), which is also what lets the NAS runner
 // below run them with every device closed.
 import { data, queueSave, flushSave } from '../state.js';
-import { escapeHtml } from '../utils.js';
+import { escapeHtml, todayStr } from '../utils.js';
 import { canAttemptGoogleAction } from '../sync/googleauth.js';
 import { track } from './activity.js';
 
@@ -605,9 +605,21 @@ if (typeof requestIdleCallback === 'function') requestIdleCallback(() => runDueT
 else runDueTasks('open');
 }, 8000);
 document.addEventListener('visibilitychange', () => {
-if (document.visibilityState === 'visible') runDueTasks('open');
+if (document.visibilityState === 'visible') { checkNewDay(); runDueTasks('open'); }
 });
+// A tab left open past midnight: redraw for the new date and run the daily tasks (the booking projection
+// among them), checked once a minute while visible and on every return to the tab.
+setInterval(() => { if (document.visibilityState === 'visible') checkNewDay(); }, 60000);
 registerPeriodicSync();
+}
+
+let shownDay = todayStr();
+function checkNewDay() {
+const now = todayStr();
+if (now === shownDay) return;
+shownDay = now;
+import('../render-bus.js').then((m) => m.redrawForNewDay()).catch((err) => console.error('New-day redraw failed:', err));
+runDueTasks('open');
 }
 
 export { initScheduled, renderScheduled, runDueTasks, SCHEDULED_TASKS, registerPeriodicSync };

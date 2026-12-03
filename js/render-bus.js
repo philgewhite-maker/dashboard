@@ -230,4 +230,13 @@ schedule(60);
 document.addEventListener('focusout', () => { if (dirty.size) setTimeout(flush, 0); });
 }
 
-export { initRenderBus, redrawAfterRemote };
+// The date changed while the app was open (left open overnight, or a phone woken next morning): everything
+// drawn against "today" -- projections, pace lines, nudges, due badges -- is a day out. Redraw the tab on
+// screen and mark the rest stale, the same as a remote change.
+function redrawForNewDay() {
+bumpViewGen();
+const btn = document.querySelector('.tab-btn.active');
+renderAll({ onlyTab: (btn && btn.dataset.tabBtn) || null });
+}
+
+export { initRenderBus, redrawAfterRemote, redrawForNewDay };
