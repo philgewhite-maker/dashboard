@@ -10,7 +10,8 @@ import { testConnection, resolveDataSourceId } from '../notion.js';
 import { summarizeUsage, summarizeSyncedUsage, summarizeClaudeApiSpend, currentMonthKey } from '../ai.js';
 import { renderModelCheck } from './modelcheck.js';
 import { setShowSensitiveFields } from './connections.js';
-import { pullRemote } from '../sync/selfhost.js';
+import { pullRemote, serverHasFormatGate } from '../sync/selfhost.js';
+import { flippedKeys } from '../sync/recordsync.js';
 import { restartAutoSync } from '../sync/autosync.js';
 import { canAttemptGoogleAction, refreshScopes } from '../sync/googleauth.js';
 import { getRemoteInfo, getRemoteCounts, countsOf, pushToGoogleDrive, pullFromGoogleDrive } from '../sync/googledrive.js';
@@ -1354,6 +1355,9 @@ function renderDocSize() {
 const box = document.getElementById('doc-size');
 if (!box) return;
 const total = bytesOf(data);
+// Collections read from the record store are left out of what each save sends, once sync.php enforces a
+// format floor (autosync.js strippedKeys); they sync one changed record at a time instead.
+const inStore = new Set(serverHasFormatGate() ? flippedKeys() : []);
 const rows = Object.keys(data)
 .map((key) => {
 const value = data[key];
@@ -1362,7 +1366,7 @@ const list = Array.isArray(value) ? value : null;
 const test = FINISHED[key];
 const done = list && test ? list.filter((r) => { try { return test(r); } catch (e) { return false; } }) : null;
 return {
-key, size,
+key, size, store: inStore.has(key),
 count: list ? list.length : null,
 doneCount: done ? done.length : null,
 doneBytes: done && done.length ? bytesOf(done) : 0,
@@ -1373,11 +1377,17 @@ doneBytes: done && done.length ? bytesOf(done) : 0,
 .slice(0, 14);
 
 const reclaimable = rows.reduce((n, r) => n + r.doneBytes, 0);
-box.innerHTML = `<div class="settings-note" style="margin:0 0 8px;">Whole document: <strong>${human(total)}</strong>, re-encrypted and re-uploaded on every save. Of that, <strong>${human(reclaimable)}</strong> (${total ? Math.round((reclaimable / total) * 100) : 0}%) is records that are finished.</div>
+const storeBytes = [...inStore].reduce((n, k) => n + (k in data ? bytesOf(data[k]) : 0), 0);
+const sent = Math.max(0, total - storeBytes);
+const sentLine = inStore.size
+? `Sent on each save: <strong>${human(sent)}</strong> of the <strong>${human(total)}</strong> held on this device. The other ${human(storeBytes)} is ${inStore.size} collection${inStore.size === 1 ? '' : 's'} kept in the record store, which syncs only the records that changed.`
+: `Whole document: <strong>${human(total)}</strong>, re-encrypted and re-uploaded on every save${serverHasFormatGate() ? '' : ' (until sync.php enforces a format floor, nothing is left out)'}.`;
+box.innerHTML = `<div class="settings-note" style="margin:0 0 8px;">${sentLine} Of the total, <strong>${human(reclaimable)}</strong> (${total ? Math.round((reclaimable / total) * 100) : 0}%) is records that are finished.</div>
 <table class="limits-table">
-<thead><tr><th>Section</th><th style="text-align:right;">Size</th><th style="text-align:right;">Share</th><th style="text-align:right;">Records</th><th style="text-align:right;">Finished</th></tr></thead>
+<thead><tr><th>Section</th><th>Synced by</th><th style="text-align:right;">Size</th><th style="text-align:right;">Share</th><th style="text-align:right;">Records</th><th style="text-align:right;">Finished</th></tr></thead>
 <tbody>${rows.map((r) => `<tr>
 <td>${escapeHtml(r.key)}</td>
+<td>${r.store ? 'Record store' : 'Each save'}</td>
 <td style="text-align:right;font-variant-numeric:tabular-nums;">${escapeHtml(human(r.size))}</td>
 <td style="text-align:right;font-variant-numeric:tabular-nums;">${total ? Math.round((r.size / total) * 100) : 0}%</td>
 <td style="text-align:right;font-variant-numeric:tabular-nums;">${r.count === null ? '—' : r.count}</td>
