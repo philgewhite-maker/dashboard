@@ -122,8 +122,10 @@ const countEl = document.getElementById('agent-inbox-count');
 if (countEl) countEl.textContent = data.agentInbox.length ? String(data.agentInbox.length) : '';
 const panel = document.getElementById('agent-inbox-panel');
 if (panel) panel.toggleAttribute('data-empty', !data.agentInbox.length);
-el.innerHTML = data.agentInbox.length
-? data.agentInbox.map(entryCardHtml).join('')
+// O6: with two or more batches waiting, one button accepts them all (each still files exactly as its own Accept would).
+const n = data.agentInbox.length;
+el.innerHTML = n
+? `${n > 1 ? `<div class="sync-row" style="align-items:center;margin-bottom:6px;"><button class="sync-btn sm inline" type="button" data-agentinbox-accept-all>Accept all ${n}</button></div>` : ''}${data.agentInbox.map(entryCardHtml).join('')}`
 : '';
 bindAgentInbox(el);
 }
@@ -131,6 +133,14 @@ bindAgentInbox(el);
 function bindAgentInbox(root) {
 root.querySelectorAll('[data-agentinbox-accept]').forEach((btn) => {
 btn.addEventListener('click', () => acceptAgentInboxEntry(btn.dataset.agentinboxAccept));
+});
+root.querySelectorAll('[data-agentinbox-accept-all]').forEach((btn) => {
+btn.addEventListener('click', () => {
+const ids = data.agentInbox.map((e) => e.id);
+let last = null;
+ids.forEach((id) => { last = acceptAgentInboxEntry(id, { reveal: false }) || last; });
+if (last) revealTask(last.id);
+});
 });
 root.querySelectorAll('[data-agentinbox-decline]').forEach((btn) => {
 btn.addEventListener('click', () => declineAgentInboxEntry(btn.dataset.agentinboxDecline));
@@ -146,7 +156,7 @@ btn.addEventListener('click', () => declineAgentInboxEntry(btn.dataset.agentinbo
 // checked server-side) -- an id that doesn't resolve to a real
 // connection is dropped, along with its wantSpec, rather than creating
 // a task that references nothing real.
-function acceptAgentInboxEntry(entryId) {
+function acceptAgentInboxEntry(entryId, { reveal = true } = {}) {
 const entry = data.agentInbox.find((e) => e.id === entryId);
 if (!entry) return;
 const projectKey = cleanKey(entry.projectKey);
@@ -189,7 +199,8 @@ data.agentInbox = data.agentInbox.filter((e) => e.id !== entryId);
 queueSave();
 renderAgentInbox();
 const target = firstNew || project;
-if (target) revealTask(target.id);
+if (target && reveal) revealTask(target.id);
+return target;
 }
 
 function declineAgentInboxEntry(entryId) {
