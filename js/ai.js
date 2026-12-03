@@ -2690,6 +2690,38 @@ likelihood: Math.max(0, Math.min(1, Number(g.likelihood) || 0)), why: String(g.w
 return { guesses, note: String((data && data.note) || '').trim() };
 }
 
+// Where a school and a city on a dating profile are, two ways, so the answers are independent evidence:
+// "blind" looks at each place's own text only (one call per place, nothing else sent); "informed" sees every
+// place together plus the rest of the profile (languages, scripts, other text). Agreement is a strong clue;
+// disagreement is shown, not hidden. Sonnet: an acronym like "РМАТ" needs more than Haiku, less than Opus.
+const PLACE_MODEL = useModel('claude-sonnet-5-5');
+const PLACE_REPLY = 'Reply with ONLY a JSON object, no other text, no markdown fences: {"country":"Italy","place":"University of Bologna, Bologna","confidence":"high"}'
++ ' country as its common English name, place as the full name and city if you can tell, confidence "high", "medium" or "low". If you genuinely can\'t tell, {"country":"","place":"","confidence":"low"}.';
+const cleanPlace = (d) => ({
+country: String((d && d.country) || '').trim(), place: String((d && d.place) || '').trim(),
+confidence: ['high', 'medium', 'low'].includes(d && d.confidence) ? d.confidence : 'low', why: String((d && d.why) || '').trim(),
+});
+async function identifyPlaces(items, context = '') {
+const list = (items || []).filter((x) => x && String(x.text || '').trim());
+const blindCalls = list.map((x) => callTextJson(
+`A ${x.label === 'School' ? 'school, college or university' : 'place (city, town or district)'} as written on a dating profile: ${JSON.stringify(String(x.text).trim())}.`
++ ' It may be an abbreviation, in another script, or transliterated. Judge it from this text alone.\n\nWhich country is it in? ' + PLACE_REPLY,
+400, PLACE_MODEL, 'Place lookup (blind)', 'low',
+).then((r) => cleanPlace(r.data)).catch(() => cleanPlace(null)));
+const informedCall = callTextJson(
+'Places from one dating profile, to locate together:\n' + list.map((x) => `- ${x.label}: ${JSON.stringify(String(x.text).trim())}`).join('\n')
++ (context ? `\nOther profile details that may help (languages, scripts, text): ${JSON.stringify(String(context).slice(0, 900))}` : '')
++ '\n\nUse everything above together. For each place, which country is it in?'
++ ' Reply with ONLY a JSON object, no other text, no markdown fences:'
++ ' {"items":[{"label":"School","country":"Russia","place":"full name, city","confidence":"high","why":"under 15 words"}]} with one entry per place listed, in the same order,'
++ ' country as its common English name, confidence "high", "medium" or "low"; empty country if you genuinely can\'t tell.',
+700, PLACE_MODEL, 'Place lookup (with context)', 'low',
+);
+const [blind, informed] = await Promise.all([Promise.all(blindCalls), informedCall]);
+const inItems = Array.isArray(informed.data && informed.data.items) ? informed.data.items : [];
+return list.map((x, k) => ({ label: x.label, ...cleanPlace(inItems[k]), blind: blind[k] }));
+}
+
 // Three short openers to a new match, in her language and its own script, each with an English gloss (and a
 // romanisation when the script isn't Latin). Grammatical gender set for a man writing to a woman.
 const OPENERS_MAX_TOKENS = 1200;
@@ -2714,7 +2746,7 @@ MissingKeyError, extractMatchesFromScreenshot, extractProfileFromScreenshot, qui
 callTextJson, DEFAULT_MODEL, useModel, modelsInUse, summarizeUsage, summarizeSyncedUsage, summarizeClaudeApiSpend, currentMonthKey, priceFor, compareFaces,
 extractRecipeFromImage, extractRecipeFromPdf, extractRecipeFromHtml, searchShoppingItem, searchAgentProvocateurElsewhere, searchEbayResaleEstimate, cleanEstimateText, searchDepartmentStoresForMissingSetPiece, generateAirbnbRateReview, analyseOngoingAccountValue, identifyProduct, translateText, romanizeName, parseCaptureIntent,
 resolveUrlTitle, resolveJobPostingUrl, resolveBookDetails, resolveSeriesBooks,
-identifyCountry, nameOrigin, suggestOpeners, extractWellnessScreenshot,
+identifyCountry, identifyPlaces, nameOrigin, suggestOpeners, extractWellnessScreenshot,
 extractTripScreenshot, extractMediaScreenshot, extractTripLegFromEmail, extractTaskFromEmail, extractSubscriptionFromEmails, extractDateEventFromEmail, extractMediaRecommendations, rankMediaCandidates, findLatestArticleUrl, extractSchoolCalendar, extractLoyaltyBalanceWithAI,
 parseIngredients, assessIngredient, ALLERGEN_LIST, DIETARY_FLAGS, FODMAP_COMPONENTS, FODMAP_LEVELS,
 FODMAP_THRESHOLDS_G, OLIGO_CATEGORIES, fodmapLevelFromGrams, regenerateRecipeVariant, assessUnitWeight, assessUnitRatio,

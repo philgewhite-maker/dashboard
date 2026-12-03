@@ -27,7 +27,7 @@ import { escapeHtml, uid, todayStr, hydratePhotoBackgrounds, openLightbox, known
 import { phoneKey } from '../googlecontacts.js';
 import { storePhoto, fetchProxiedImage } from '../files.js';
 import { photoGet, photoUrl } from '../db.js';
-import { MissingKeyError, compareFaces, translateText, identifyCountry, nameOrigin, suggestOpeners } from '../ai.js';
+import { MissingKeyError, compareFaces, translateText, identifyPlaces, nameOrigin, suggestOpeners } from '../ai.js';
 import { findPhoneNumbers, findHandles, formatHandle } from '../contactscan.js';
 import { STAGE_RANK, CONN_STAGES, unionInto, connectionPickerHtml, bindConnPickers, setConnPickerValue, matchCandidates, connectionChipHtml, bindConnectionChips } from './connections.js';
 import { proposalsForPerson, languageFrequencies } from './tagcleanup.js';
@@ -501,15 +501,25 @@ pending.translations[i] = err instanceof MissingKeyError ? { missingKey: true } 
 render();
 }
 
+// Looks up School and City together (whichever the profile has), each answered twice: on its own text only,
+// and with everything else on the profile (ai.js identifyPlaces), so the two answers are independent clues.
 async function runCountryFor(i) {
-pending.countries[i] = 'loading';
+const p = pending;
+const idxs = p.fields.map((f, k) => k).filter((k) => COUNTRY_LOOKUP_LABELS.has(p.fields[k].label) && p.fields[k].value.trim());
+if (!idxs.includes(i)) idxs.push(i);
+idxs.forEach((k) => { p.countries[k] = 'loading'; });
 render();
+const context = [profileContext(p).split('; ').filter((x) => !/^(City|School):/.test(x)).join('; '),
+p.languagesOverride.length ? `Languages: ${p.languagesOverride.join(', ')}` : '',
+p.nationalityOverride.length ? `Nationality so far: ${p.nationalityOverride.join(', ')}` : ''].filter(Boolean).join('; ');
 try {
-pending.countries[i] = await identifyCountry(pending.fields[i].value);
+const results = await identifyPlaces(idxs.map((k) => ({ label: p.fields[k].label, text: p.fields[k].value })), context);
+idxs.forEach((k, n) => { p.countries[k] = results[n] || { country: '' }; });
 } catch (err) {
-console.error('Country lookup failed:', err);
-pending.countries[i] = err instanceof MissingKeyError ? { missingKey: true } : { error: err.message || String(err) };
+console.error('Place lookup failed:', err);
+idxs.forEach((k) => { p.countries[k] = err instanceof MissingKeyError ? { missingKey: true } : { error: err.message || String(err) }; });
 }
+if (pending !== p) return;
 render();
 }
 
@@ -1027,10 +1037,12 @@ return NATIONALITY_BY_COUNTRY.get(key) || String(country || '').trim();
 function countryResultHtml(f, i) {
 const c = pending.countries[i];
 if (!c) return '';
-if (c === 'loading') return `<div class="tinder-translate-result">Identifying country…</div>`;
+if (c === 'loading') return `<div class="tinder-translate-result">Locating (on its own, and with the rest of the profile)…</div>`;
 if (c.missingKey) return `<div class="tinder-translate-result tinder-translate-error">Country lookup failed: add an Anthropic API key in ${MISSING_KEY_LINK_HTML} first.</div>`;
 if (c.error) return `<div class="tinder-translate-result tinder-translate-error">Country lookup failed: ${escapeHtml(c.error)}</div>`;
-if (!c.country) return `<div class="tinder-translate-result tinder-translate-error">Couldn't identify a country.</div>`;
+const blindLine = c.blind ? (c.blind.country ? `On its own: <strong>${escapeHtml(c.blind.country)}</strong>${c.blind.place ? ` (${escapeHtml(c.blind.place)})` : ''}, ${escapeHtml(c.blind.confidence)} confidence` : 'On its own: no idea') : '';
+if (!c.country) return `<div class="tinder-translate-result tinder-translate-error">Couldn't identify a country with the rest of the profile either.${blindLine ? ` ${blindLine}.` : ''}</div>`;
+const agree = c.blind && c.blind.country && c.blind.country.toLowerCase() === c.country.toLowerCase();
 // City's real value lives in the separate cityOverride chip list, not
 // this field's own f.value -- that's what actually gets saved to
 // conn.location, so appending there is what makes the country stick
@@ -1047,8 +1059,9 @@ const alreadyAppended = f.label === 'City'
 // don't group together on the Connections overview.
 const nationality = nationalityForCountry(c.country);
 const alreadyNational = pending.nationalityOverride.some((n) => n.toLowerCase() === nationality.toLowerCase());
-return `<div class="tinder-translate-result">→ <strong>${escapeHtml(c.country)}</strong>`
+return `<div class="tinder-translate-result">With the rest of the profile: <strong>${escapeHtml(c.country)}</strong>${c.place ? ` (${escapeHtml(c.place)})` : ''}, ${escapeHtml(c.confidence || 'low')} confidence${c.why ? `: ${escapeHtml(c.why)}` : ''}`
 + (alreadyAppended ? '' : ` <button type="button" class="sync-btn tinder-inline-btn" data-tinder-country-append="${i}">+ append</button>`)
++ (blindLine ? `<br>${blindLine}${agree ? ' — the two agree' : c.blind.country ? ' — <strong>they disagree</strong>' : ''}` : '')
 + (alreadyNational ? '' : ' <span class="tinder-field-note">(nationality in Clues above)</span>')
 + `</div>`;
 }
@@ -1944,9 +1957,12 @@ if (g.language && g.language !== NATIONALITY_TO_LANGUAGE[g.nationality]) add('la
 // What the Translate and Country buttons found.
 Object.entries(p.translations || {}).forEach(([i, t]) => { if (t && t.language && !t.alreadyEnglish) add('language', t.language, `Translate: ${p.fields[i]?.label || 'text'} is ${t.language}`); });
 Object.entries(p.countries || {}).forEach(([i, c]) => {
-if (!c || !c.country) return;
+if (!c || typeof c !== 'object') return;
 const label = p.fields[i]?.label || 'Place';
-add('nationality', nationalityForCountry(c.country), `${label} is in ${c.country}`);
+const sure = (x) => (x.confidence === 'low' ? 'possibly ' : '');
+// Two independent reads: the place's text on its own, and the whole profile. Each is its own clue.
+if (c.country) add('nationality', nationalityForCountry(c.country), `${label} ${sure(c)}in ${c.country} (with the rest of the profile, ${c.confidence || 'low'})`);
+if (c.blind && c.blind.country) add('nationality', nationalityForCountry(c.blind.country), `${label} ${sure(c.blind)}in ${c.blind.country} (from its name alone, ${c.blind.confidence})`);
 });
 // Similar people's cities/nationalities mentioned in Education/Work (tagcleanup.js), and a short distance.
 const proposal = proposalsForPerson(personShapeFromPending(p), languageFrequencies());
