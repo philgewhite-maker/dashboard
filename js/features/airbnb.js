@@ -119,7 +119,7 @@ if (!/BEGIN:VCALENDAR/.test(text) || !/END:VCALENDAR/.test(text) || (!events.len
 // either: kept per listing, for the booking projection and the occupancy timeline. Airbnb also puts one at the far edge of
 // its booking window, a year out; anything starting beyond 400 days is of no use and left out.
 const horizon = dateStrAdd(today, 400);
-const blocks = parseIcsBlocks(text).filter((e) => e.checkout >= today && e.checkin <= horizon).map((e) => ({ id: `||`, listingId: listing.id, from: e.checkin, to: e.checkout }));
+const blocks = parseIcsBlocks(text).filter((e) => e.checkout >= today && e.checkin <= horizon).map((e) => ({ id: `${listing.id}|${e.checkin}|${e.checkout}`, listingId: listing.id, from: e.checkin, to: e.checkout }));
 data.airbnbBlocks = [...(data.airbnbBlocks || []).filter((b) => b.listingId !== listing.id), ...blocks];
 // Feed-sourced reservations ONLY. This map's leftovers get deleted at
 // the end of the pass as cancelled bookings, and an external or manual

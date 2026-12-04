@@ -3819,6 +3819,10 @@ data.airbnbCleanerEvents.forEach((e) => { if (e && !e.id) e.id = `${e.date}|${St
 if (!Array.isArray(data.airbnbCleaners)) data.airbnbCleaners = [];
 if (!Array.isArray(data.airbnbCleanerBlocks)) data.airbnbCleanerBlocks = [];
 if (!Array.isArray(data.airbnbBlocks)) data.airbnbBlocks = [];
+// Blocks were all stored with the id '||' (a lost template), so the record store's merge by id kept only one of them and
+// the projection filled nights that were blocked (seen live, Dec 2026: the rooms blocked from 23 Dec projected as bookable).
+// Each gets its real id back; duplicates of the same listing and dates are dropped.
+{ const seenBlock = new Set(); data.airbnbBlocks = data.airbnbBlocks.filter((b) => b && b.listingId && b.from && b.to).map((b) => ({ ...b, id: `${b.listingId}|${b.from}|${b.to}` })).filter((b) => !seenBlock.has(b.id) && seenBlock.add(b.id)); }
 if (!Array.isArray(data.airbnbKeys)) data.airbnbKeys = [];
 data.airbnbKeys = data.airbnbKeys.map((k) => ({ ...blankAirbnbKey(), ...k, id: k.id || uid(), listingIds: Array.isArray(k.listingIds) ? k.listingIds : [] }));
 // A keyring's own listings can be deleted out from under it -- unlike a
