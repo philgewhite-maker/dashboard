@@ -233,7 +233,11 @@ item = { ...(await uploadAttachment(file)), kind: 'audio' };
 item = { ...(await uploadAttachment(file)), kind: 'attachment' };
 }
 batch.items.push(item);
-if (!data.captureInbox.includes(batch)) data.captureInbox.push(batch);
+// By id, not object identity: a sync during these awaits can swap in a fresh
+// copy of the batch, and an identity check then added a duplicate.
+const live = data.captureInbox.find((b) => b.id === batch.id);
+if (!live) data.captureInbox.push(batch);
+else if (live !== batch && !live.items.some((it) => it.id === item.id)) live.items.push(item);
 queueSave();
 // Every photo is a Phase-2 candidate now, not just filename-hinted
 // ones -- the capture-marker check below (no filename signal needed)
@@ -283,7 +287,7 @@ healthImports.push(message);
 wellnessImported = true;
 await deleteItemBytes(item);
 batch.items = batch.items.filter((it) => it.id !== item.id);
-removeBatchIfEmpty(batch);
+dropItems(batch.id, new Set([item.id]));
 queueSave();
 handled = true;
 }
@@ -299,7 +303,7 @@ if (result.routed) {
 matchesImports.push(`${file.name || 'that image'}: found ${result.count} ${result.count === 1 ? 'person' : 'people'} (${result.kind}) — review in Dating admin.`);
 await deleteItemBytes(item);
 batch.items = batch.items.filter((it) => it.id !== item.id);
-removeBatchIfEmpty(batch);
+dropItems(batch.id, new Set([item.id]));
 queueSave();
 handled = true;
 }
@@ -325,7 +329,7 @@ await outcome.run({ title: file.name || `Marked ${letter}`, notes: '', url: '', 
 markerImports.push(`${file.name || 'that image'}: marked ${letter} — sent to ${outcome.label}.`);
 await deleteItemBytes(item);
 batch.items = batch.items.filter((it) => it.id !== item.id);
-removeBatchIfEmpty(batch);
+dropItems(batch.id, new Set([item.id]));
 queueSave();
 }
 }
@@ -352,7 +356,7 @@ await createCaptureDraft(transcript, { kind: 'share', label: file.name || 'Share
 voiceImports.push(`${file.name || 'that clip'}: transcribed — review it in Capture drafts.`);
 await deleteItemBytes(item);
 batch.items = batch.items.filter((it) => it.id !== item.id);
-removeBatchIfEmpty(batch);
+dropItems(batch.id, new Set([item.id]));
 queueSave();
 } else {
 voiceImports.push(`${file.name || 'that clip'}: transcription came back empty — left in Capture Inbox.`);
@@ -378,6 +382,18 @@ return { batch, failed, healthImports, matchesImports, markerImports, voiceImpor
 
 function removeBatchIfEmpty(batch) {
 if (!batch.items.length) data.captureInbox = data.captureInbox.filter((b) => b.id !== batch.id);
+}
+
+// Removes handled items from the batch as it is NOW, looked up by id. An
+// extraction awaits for many seconds, and a sync landing meanwhile replaces
+// the batch object in data.captureInbox; editing the copy captured at click
+// time then changed nothing, so the bytes were deleted but the items stayed
+// behind as blank "?" thumbnails.
+function dropItems(batchId, ids) {
+const live = data.captureInbox.find((b) => b.id === batchId);
+if (!live) return;
+live.items = live.items.filter((it) => !ids.has(it.id));
+removeBatchIfEmpty(live);
 }
 
 // Call AFTER renderCaptureInbox() -- the per-card status span is freshly
@@ -595,8 +611,7 @@ await applyDirectProfileUpload(files, connId, { onStatus: (msg, isHtml) => { if 
 // else's photos, a CSV, etc.) stays behind for separate triage.
 for (const it of chosen) { await deleteItemBytes(it); selectedIds.delete(it.id); }
 const chosenIds = new Set(chosen.map((it) => it.id));
-batch.items = batch.items.filter((it) => !chosenIds.has(it.id));
-removeBatchIfEmpty(batch);
+dropItems(batch.id, chosenIds);
 renderCaptureInbox();
 queueSave();
 } catch (err) {
@@ -619,9 +634,8 @@ const item = batch?.items.find((it) => it.id === x.dataset.itemId);
 if (!batch || !item) return;
 if (item.kind !== 'photo' && !confirm(`Delete "${item.name || 'this file'}"? This deletes it from the server for every device.`)) return;
 await deleteItemBytes(item);
-batch.items = batch.items.filter((it) => it.id !== item.id);
+dropItems(batch.id, new Set([item.id]));
 selectionFor(batch.id).delete(item.id);
-removeBatchIfEmpty(batch);
 renderCaptureInbox();
 queueSave();
 });
@@ -659,8 +673,7 @@ messages.push(err?.name === 'MissingKeyError' ? `Add an Anthropic API key in ${M
 for (const it of done) { await deleteItemBytes(it); selectedIds.delete(it.id); }
 const doneIds = new Set(done.map((it) => it.id));
 const batchId = batch.id;
-batch.items = batch.items.filter((it) => !doneIds.has(it.id));
-removeBatchIfEmpty(batch);
+dropItems(batch.id, doneIds);
 renderCaptureInbox();
 if (done.length) {
 const { renderWellnessDaily } = await import('./wellness.js');
@@ -825,8 +838,7 @@ messages.push(err?.name === 'MissingKeyError' ? `Add an Anthropic API key in ${M
 
 for (const it of done) { await deleteItemBytes(it); selectedIds.delete(it.id); }
 const doneIds = new Set(done.map((it) => it.id));
-batch.items = batch.items.filter((it) => !doneIds.has(it.id));
-removeBatchIfEmpty(batch);
+dropItems(batch.id, doneIds);
 queueSave();
 const message = messages.join(' ');
 const batchId = batch.id;
@@ -892,8 +904,7 @@ messages.push(err?.name === 'MissingKeyError' ? `Add an Anthropic API key in ${M
 for (const it of done) { await deleteItemBytes(it); selectedIds.delete(it.id); }
 const doneIds = new Set(done.map((it) => it.id));
 const batchId = batch.id;
-batch.items = batch.items.filter((it) => !doneIds.has(it.id));
-removeBatchIfEmpty(batch);
+dropItems(batch.id, doneIds);
 renderCaptureInbox();
 queueSave();
 // Same ordering fix as the wellness handler above -- must run AFTER
