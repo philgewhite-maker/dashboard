@@ -4338,7 +4338,11 @@ background:var(--sage-bg);color:var(--sage);
 /* The Upcoming subtable is a preview, not part of the ledger it sits
    under -- a faint top rule marks it as a separate block, same purpose
    the tax-year summary's own border already serves just below it. */
-.letting-upcoming{border-top:1px dashed var(--line);padding-top:4px;margin-top:6px;}
+.letting-upcoming{border-bottom:1px dashed var(--line);padding-bottom:6px;margin-bottom:6px;}
+.letting-section-head{display:flex;align-items:center;gap:8px;padding:8px 2px;margin-top:4px;border-top:1px solid var(--line);cursor:pointer;user-select:none;}
+.letting-section-head:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+.letting-section-label{font-weight:600;}
+.letting-section-total{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted);}
 /* The gross behind a share, shown beside whatever you called the entry
    rather than inside it — a note you type replaces the default one, and
    the figure it was half of should not go with it. */

@@ -17,7 +17,7 @@
 import { createMonthWindow } from './monthwindow.js';
 import { data, queueSave } from '../state.js';
 import { createViewGate } from '../viewstamp.js';
-import { escapeHtml, uid, logoBadgeHtml, bindLogoFallbacks } from '../utils.js';
+import { escapeHtml, uid, logoBadgeHtml, bindLogoFallbacks, scrollAndFlash } from '../utils.js';
 import { matchBrandLogo } from '../brandLogos.js';
 import { splitLedgerNote } from '../migrations.js';
 import { partySizeOf, setPartySize, partyLabel, isLongLetPayment } from './partysize.js';
@@ -36,6 +36,58 @@ function saveCollapsedOwners() {
 try { localStorage.setItem('lettingCollapsedOwners', JSON.stringify([...collapsedOwners])); } catch { /* storage unavailable -- the fold just won't be remembered */ }
 }
 const expandedLedgerRows = new Set();
+
+// The ledger is split by date into folds: the last month, 6 months, 12 months, then one per calendar year before
+// that. Only an open fold's rows are built, so years of history cost nothing until asked for. The last month is
+// open by default; whatever you open or close is remembered on this device.
+const LEDGER_SECTIONS_KEY = 'lettingLedgerSections';
+const ledgerSectionState = (() => { try { return JSON.parse(localStorage.getItem(LEDGER_SECTIONS_KEY)) || {}; } catch { return {}; } })();
+function saveLedgerSections() {
+try { localStorage.setItem(LEDGER_SECTIONS_KEY, JSON.stringify(ledgerSectionState)); } catch { /* storage unavailable -- folds just won't be remembered */ }
+}
+function ledgerSectionOf(dateStr) {
+const today = new Date().toISOString().slice(0, 10);
+const back = (days) => { const d = new Date(); d.setDate(d.getDate() - days); return d.toISOString().slice(0, 10); };
+const d = String(dateStr || '');
+if (!d || d >= back(31)) return { id: 'month', label: 'Last month', order: 0, open: true };
+if (d >= back(183)) return { id: 'half', label: 'Last 6 months', order: 1 };
+if (d >= back(365)) return { id: 'year', label: 'Last 12 months', order: 2 };
+const y = d.slice(0, 4);
+return { id: `y${y}`, label: y, order: 3 + (Number(today.slice(0, 4)) - Number(y)) };
+}
+function ledgerSectionOpen(key, sec) {
+const v = ledgerSectionState[`${key}|${sec.id}`];
+return v == null ? !!sec.open : !!v;
+}
+function ledgerSectionsHtml(key, rows, rowHtml) {
+const groups = new Map();
+rows.forEach((e) => {
+const sec = ledgerSectionOf(e.date);
+if (!groups.has(sec.id)) groups.set(sec.id, { sec, rows: [] });
+groups.get(sec.id).rows.push(e);
+});
+return [...groups.values()].sort((a, b) => a.sec.order - b.sec.order).map(({ sec, rows: rs }) => {
+const open = ledgerSectionOpen(key, sec);
+const total = rs.reduce((t, e) => t + (Number(e.amount) || 0), 0);
+return `<div class="letting-section">
+<div class="letting-section-head" data-letting-section="${escapeHtml(`${key}|${sec.id}`)}" role="button" tabindex="0" aria-expanded="${open}" title="${open ? 'Hide' : 'Show'} these entries">
+<span class="letting-chevron">${open ? '&#9662;' : '&#9656;'}</span><span class="letting-section-label">${escapeHtml(sec.label)}</span><span class="settings-note" style="margin:0;">${rs.length} ${rs.length === 1 ? 'entry' : 'entries'}</span><span class="letting-section-total">${escapeHtml(money(total))}</span>
+</div>
+${open ? rs.map(rowHtml).join('') : ''}
+</div>`;
+}).join('');
+}
+// Opens the fold holding a ledger entry, redraws, then scrolls to it (for links into the ledger from elsewhere).
+function revealLedgerEntry(id) {
+const e = (data.lettingLedger || []).find((x) => x.id === id);
+if (e) {
+const k = `${e.ownerKey}|${ledgerSectionOf(e.date).id}`;
+if (!ledgerSectionState[k]) { ledgerSectionState[k] = true; saveLedgerSections(); }
+if (collapsedOwners.has(e.ownerKey)) { collapsedOwners.delete(e.ownerKey); saveCollapsedOwners(); }
+renderLetting();
+}
+scrollAndFlash(`[data-letting-rec="${CSS.escape(id)}"]`);
+}
 
 // An owner is a connection where possible, so the ledger can lead back to
 // the real person. A listing with only a typed name still works — the key
@@ -785,7 +837,8 @@ ${mine ? '' : `<div class="sync-row" style="margin:4px 0 8px;flex-wrap:wrap;alig
 <button class="sync-btn sm inline" type="button" data-report-generate="${escapeHtml(key)}">&#128196; Generate report</button>
 <span class="sync-status" data-report-status="${escapeHtml(key)}"></span>
 </div>`}
-${rows.length ? `<div class="letting-recs">${mine ? '' : `<div class="letting-rec-head"><span class="settings-note" style="margin:0;" title="Your side: how this row changes what ${escapeHtml(ownerNameFor(key))} owes you. Plus means they owe you more; minus means less (a payment or refund).">Owed to you</span><span class="settings-note" style="margin:0;" title="${escapeHtml(ownerNameFor(key))}'s side: the part of the booking they keep. Blank for payments and refunds, which move money but don't split a booking.">${escapeHtml(ownerNameFor(key))} keeps</span><span class="letting-rec-ctl"></span></div>`}${rows.map((e) => {
+${upcomingTableHtml(key)}
+${rows.length ? `<div class="letting-recs">${mine ? '' : `<div class="letting-rec-head"><span class="settings-note" style="margin:0;" title="Your side: how this row changes what ${escapeHtml(ownerNameFor(key))} owes you. Plus means they owe you more; minus means less (a payment or refund).">Owed to you</span><span class="settings-note" style="margin:0;" title="${escapeHtml(ownerNameFor(key))}'s side: the part of the booking they keep. Blank for payments and refunds, which move money but don't split a booking.">${escapeHtml(ownerNameFor(key))} keeps</span><span class="letting-rec-ctl"></span></div>`}${ledgerSectionsHtml(key, rows, (e) => {
 const nightRate = nightRateFor(e);
 const isOrphanedAccrual = e.kind === 'accrual' && (!e.reservationId || !reservationIds.has(e.reservationId));
 const showStartDate = e.kind === 'earned' || isOrphanedAccrual;
@@ -880,14 +933,25 @@ ${showPlatform ? `<label>Platform<select data-letting-platform="${escapeHtml(e.i
 </select></label>` : ''}
 </div></div>` : ''}
 </div>`;
-}).join('')}</div>` : '<div class="settings-note" style="margin:4px 0 0;">Nothing yet.</div>'}
-${upcomingTableHtml(key)}
+})}</div>` : '<div class="settings-note" style="margin:4px 0 0;">Nothing yet.</div>'}
 ${taxYearSummaryHtml(key, taxYears)}
 </div>
 </div>`;
 }).join('');
 bindLogoFallbacks(el);
-bindSuperhost(el, renderLetting);
+bindSuperhost(el, renderLetting, revealLedgerEntry);
+el.querySelectorAll('[data-letting-section]').forEach((head) => {
+const toggle = () => {
+const k = head.dataset.lettingSection;
+const [owner, id] = [k.slice(0, k.lastIndexOf('|')), k.slice(k.lastIndexOf('|') + 1)];
+const sec = id === 'month' ? { id, open: true } : { id };
+ledgerSectionState[k] = !ledgerSectionOpen(owner, sec);
+saveLedgerSections();
+renderLetting();
+};
+head.addEventListener('click', toggle);
+head.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggle(); } });
+});
 el.querySelectorAll('[data-letting-owner-toggle]').forEach((head) => {
 head.addEventListener('click', () => {
 const key = head.dataset.lettingOwnerToggle;

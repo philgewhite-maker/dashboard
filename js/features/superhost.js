@@ -327,13 +327,13 @@ ${open ? `<div class="sh-reviews">${recent.length ? recent.map((x) => `<div clas
 }
 
 // Wire the chip, panel and any rating selects inside `root`. `rerender` redraws Letting income.
-export function bindSuperhost(root, rerender) {
+export function bindSuperhost(root, rerender, reveal = null) {
   root.querySelectorAll('[data-sh-toggle]').forEach((t) => t.addEventListener('click', () => {
     const k = t.dataset.shToggle;
     if (shOpen.has(k)) shOpen.delete(k); else shOpen.add(k);
     rerender();
   }));
-  root.querySelectorAll('[data-sh-goto]').forEach((t) => t.addEventListener('click', () => scrollAndFlash(`[data-letting-rec="${CSS.escape(t.dataset.shGoto)}"]`)));
+  root.querySelectorAll('[data-sh-goto]').forEach((t) => t.addEventListener('click', () => (reveal ? reveal(t.dataset.shGoto) : scrollAndFlash(`[data-letting-rec="${CSS.escape(t.dataset.shGoto)}"]`))));
   root.querySelectorAll('[data-sh-set]').forEach((input) => input.addEventListener('change', () => {
     const key = input.dataset.shKey;
     const all = data.prefs.superhostByOwner || (data.prefs.superhostByOwner = {});
