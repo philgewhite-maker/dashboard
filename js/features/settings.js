@@ -1247,6 +1247,17 @@ onBtn.disabled = on;
 status.textContent = message || (on
 ? (keyed ? 'On — the server holds ciphertext it cannot read.' : 'On, but this device has no key. Paste the recovery key below.')
 : 'Off — the document is stored as readable JSON.');
+// The paste-a-key fold: urgent and open when this device can't read the encrypted copy; otherwise a quiet
+// "replace the key" option (a device that already reads it has no need to paste one).
+const fold = document.getElementById('encrypt-paste-fold');
+const summary = document.getElementById('encrypt-paste-summary');
+if (fold && summary) {
+const locked = on && !keyed;
+fold.hidden = !on;
+summary.textContent = locked ? 'This device can’t read the encrypted copy — paste the recovery key' : 'Use a different recovery key on this device';
+summary.style.color = locked ? 'var(--red)' : '';
+if (locked) fold.open = true;
+}
 }
 
 

@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1007</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1008</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -3475,8 +3475,8 @@ Photos added before task attachments existed live only on the device that added 
 <span class="sync-status" id="encrypt-status"></span>
 </div>
 <div id="encrypt-key-box" hidden></div>
-<details class="settings-subgroup" style="margin-top:10px;">
-<summary>This device can&rsquo;t read the encrypted copy &mdash; paste the recovery key</summary>
+<details class="settings-subgroup" id="encrypt-paste-fold" style="margin-top:10px;">
+<summary id="encrypt-paste-summary">Paste a recovery key</summary>
 <input type="text" autocomplete="off" id="encrypt-key-input" class="settings-input" style="margin-top:8px;" placeholder="44 characters from your password manager">
 <div class="sync-row" style="margin-top:8px;">
 <button class="sync-btn" id="encrypt-adopt-btn" type="button">Use this key</button>
