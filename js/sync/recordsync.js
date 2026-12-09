@@ -380,8 +380,13 @@ state.autoSwitched = [...(state.autoSwitched || []), ...ready.map((key) => ({ ke
 console.info('Record store: switched over automatically after matching the store:', ready);
 }
 
+// Paused 9 Dec 2026 after most records vanished across devices: while this is true no device pulls or pushes
+// record-store rows, so tombstones already on the server can't delete a surviving device's local copy, and no
+// device can send more. Each device keeps what it has. Lift only once the data has been recovered.
+const RECORD_SYNC_PAUSED = true;
 async function ping() {
 checkedServer = true;
+if (RECORD_SYNC_PAUSED) { active = false; lastError = 'Record store sync is paused while lost data is recovered.'; console.warn(lastError); return false; }
 if (!(await isConfigured()) || !(await recordsUrl())) { active = false; return false; }
 try {
 serverInfo = await request('GET', '?ping');
