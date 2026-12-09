@@ -15,6 +15,7 @@
 //
 // Inactive until records.php answers its ping, so shipping this changes
 // nothing for a server that doesn't have the file yet.
+import { bindStoreRestore } from './storerestore.js';
 import { data, setLocalChangeHandler, mergeChatLog } from '../state.js';
 import { kvGet, kvSet } from '../db.js';
 import { isConfigured, getConfig } from './selfhost.js';
@@ -554,6 +555,7 @@ if (bad.length) console.error(`Record store: ${bad.length} data key${bad.length 
 
 async function initRecordSync() {
 bindRecordStoreCheck();
+bindStoreRestore();
 warnUnregistered();
 if (!(await ping())) return;
 setLocalChangeHandler(schedule);
