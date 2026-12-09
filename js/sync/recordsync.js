@@ -501,6 +501,41 @@ const shown = items.slice(0, 8).map(esc).join(', ');
 return items.length > 8 ? `${shown} and ${items.length - 8} more` : shown;
 }
 
+function reportHtml(r) {
+// Problems first, each with its records named; then one aligned table of everything, state as a pill and the
+// action in its own right-hand column; matching lists folded away.
+const items = r.collections.map((c) => {
+const bad = c.differ.length + c.missing.length + c.extra.length;
+const isOn = r.flipped.includes(c.entry.key);
+const isHeld = (r.held || []).includes(c.entry.key);
+const auto = (r.autoSwitched || []).filter((a) => a.key === c.entry.key).pop();
+const tab = `<span class="inline-goto-link" data-goto-tab="${c.entry.tab}">${esc(c.entry.label)}</span>`;
+const state = isOn
+? `<span class="rs-pill on" title="${auto ? `Switched over automatically ${esc(auto.at.slice(0, 10))}` : 'Read from the store'}">Store</span>`
+: isHeld ? '<span class="rs-pill held" title="Switched back by hand: kept on the whole document">Whole doc (by hand)</span>'
+: '<span class="rs-pill shadow" title="Copied into the store alongside the whole document; switches over by itself once it has matched for half an hour">Shadow</span>';
+const action = isOn
+? `<button class="sync-btn sm inline" type="button" data-flip-off="${c.entry.key}">Switch back</button>`
+: (!bad && c.local ? `<button class="sync-btn sm inline" type="button" data-flip-on="${c.entry.key}">Read from the store</button>` : '');
+const count = c.entry.kind === 'singleton' ? (c.local ? '1 row' : '–') : String(c.local || 0);
+return { c, bad, tab, state, action, count };
+});
+const problems = items.filter((x) => x.bad);
+const fine = items.filter((x) => !x.bad);
+const rowHtml = (x) => `<tr class="${x.bad ? 'rs-bad' : ''}"><td>${x.tab}</td><td class="rs-num">${x.count}</td><td>${x.bad ? `<span class="rs-pill bad">${x.bad} to check</span>` : (x.c.local ? '<span class="rs-pill ok">Matches</span>' : '<span class="rs-pill empty">Empty</span>')}</td><td>${x.state}</td><td class="rs-act">${x.action}</td></tr>`;
+const issueHtml = (x) => {
+const groups = [['missing', 'Not in the store yet', x.c.missing], ['differ', 'Different in the store', x.c.differ], ['extra', 'Only in the store', x.c.extra]].filter((g) => g[2].length);
+return `<div class="rs-issue"><div class="rs-issue-head">${x.tab}<span class="rs-pill bad">${x.bad} of ${x.c.local}</span><span class="rs-act">${x.action}</span></div>${groups.map(([k, label, list]) => `<div class="rs-issue-row"><span class="rs-issue-kind ${k}">${label}</span><span>${listHtml(list)}</span></div>`).join('')}</div>`;
+};
+const heldNote = lastError && /^Held back/.test(lastError) ? `<div class="rs-alert">${esc(lastError)}</div>` : '';
+return `<div class="rs-summary ${problems.length ? 'warn' : 'ok'}"><strong>${problems.length ? `${problems.length} list${problems.length === 1 ? ' needs' : 's need'} attention` : 'Everything matches'}</strong><span>${fine.length} matching</span><span>${r.flipped.length} read from the store</span><span>Signed in as <strong>${esc(r.user || '?')}</strong></span></div>
+${heldNote}
+${problems.length ? `<div class="settings-note" style="margin:6px 0;">Differences usually clear on the next sync; one that stays is worth a look.</div>${problems.map(issueHtml).join('')}` : ''}
+<details class="rs-all"${problems.length ? '' : ' open'}><summary>All lists (${items.length})</summary>
+<div class="rs-table-wrap"><table class="rs-table"><thead><tr><th>List</th><th class="rs-num">Rows</th><th>Check</th><th>Source</th><th></th></tr></thead><tbody>${[...problems, ...fine].map(rowHtml).join('')}</tbody></table></div></details>
+${outsideHtml()}`;
+}
+
 // Settings -> Sync -> Record store: one button, one report per collection.
 // Each collection names its tab as a link, and lists the records that
 // differ by name, so a mismatch can be found rather than just counted.
@@ -531,25 +566,7 @@ const stuck = flippedKeys();
 out.innerHTML = `${esc(`Not active: ${r.reason}.${r.error ? ` (${r.error})` : ''}`)} The whole-document sync carries on as before.${stuck.length ? ` <button class="sync-btn sm inline" type="button" data-flip-clear="1">Stop reading ${stuck.length} collection${stuck.length === 1 ? '' : 's'} from the store on this device</button>` : ''}`;
 return;
 }
-const rows = r.collections.map((c) => {
-const bad = c.differ.length + c.missing.length + c.extra.length;
-const tab = `<span class="inline-goto-link" data-goto-tab="${c.entry.tab}">${esc(c.entry.label)}</span>`;
-const isOn = r.flipped.includes(c.entry.key);
-const isHeld = (r.held || []).includes(c.entry.key);
-const auto = (r.autoSwitched || []).filter((a) => a.key === c.entry.key).pop();
-const waiting = !isOn && !isHeld && !bad && c.local ? ' <span class="settings-note" style="margin:0;">switches over by itself once it has matched for half an hour</span>' : '';
-const flipBtn = isOn
-? ` <span class="settings-note" style="margin:0;">read from the store${auto ? `, switched over automatically ${esc(auto.at.slice(0, 10))}` : ''}</span> <button class="sync-btn sm inline" type="button" data-flip-off="${c.entry.key}">Switch back</button>`
-: (!bad && c.local ? `${waiting}${isHeld ? ' <span class="settings-note" style="margin:0;">kept on the whole document (switched back by hand)</span>' : ''} <button class="sync-btn sm inline" type="button" data-flip-on="${c.entry.key}">Read from the store</button>` : '');
-if (!bad) return `<li>${tab}: ${c.local ? (c.entry.kind === 'singleton' ? 'matches (kept as one row for the whole list)' : `all ${c.local} match`) : 'nothing to store yet'}${flipBtn}</li>`;
-const parts = [];
-if (c.missing.length) parts.push(`not in the store yet: ${listHtml(c.missing)}`);
-if (c.differ.length) parts.push(`different in the store: ${listHtml(c.differ)}`);
-if (c.extra.length) parts.push(`only in the store: ${listHtml(c.extra)}`);
-return `<li>${tab}: ${bad} of ${c.local} need attention &mdash; ${parts.join('; ')}${flipBtn}</li>`;
-});
-const allGood = r.collections.every((c) => !c.differ.length && !c.missing.length && !c.extra.length);
-out.innerHTML = `<div>${allGood ? 'The record store matches this device exactly.' : 'Differences found. They usually clear on the next sync; if one stays, that record is worth a look.'} Signed in to the store as <strong>${esc(r.user || '?')}</strong>.</div><ul style="margin:6px 0 0 18px;padding:0;">${rows.join('')}</ul>${outsideHtml()}`;
+out.innerHTML = reportHtml(r);
 } catch (err) {
 out.textContent = `Check failed: ${err.message || err}`;
 } finally {
@@ -613,4 +630,4 @@ if (bucket && !state.rows[key][2] && !local.has(key)) bucket.extra.push(id);
 return { active: true, user: serverInfo && serverInfo.user, collections: [...byColl.values()], flipped: flippedKeys(), held: state.held || [], autoSwitched: state.autoSwitched || [] };
 }
 
-export { initRecordSync, runOnce as syncRecordsNow, compareWithStore, flippedKeys, setCollectionFlipped, keepBothSides };
+export { reportHtml, initRecordSync, runOnce as syncRecordsNow, compareWithStore, flippedKeys, setCollectionFlipped, keepBothSides };

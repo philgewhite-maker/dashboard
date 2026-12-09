@@ -5112,3 +5112,32 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .tinder-opener-text{font-size:14px;margin-bottom:2px;}
 .tinder-bulk-clues{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0 2px 26px;}
 .tinder-bulk-clue-strong{border-color:var(--sage);}
+
+/* Settings → Record store check */
+.rs-summary{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;padding:10px 12px;border-radius:10px;margin:8px 0 6px;font-size:13px;}
+.rs-summary.ok{background:var(--sage-bg);}
+.rs-summary.warn{background:var(--amber-bg);}
+.rs-summary strong:first-child{font-size:14px;}
+.rs-alert{padding:8px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);margin:6px 0;font-size:13px;}
+.rs-issue{border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:8px;padding:8px 10px;margin:6px 0;}
+.rs-issue-head{display:flex;align-items:center;gap:10px;font-weight:600;}
+.rs-issue-head .rs-act{margin-left:auto;}
+.rs-issue-row{display:flex;gap:10px;align-items:baseline;margin-top:6px;font-size:13px;}
+.rs-issue-kind{flex:0 0 160px;color:var(--muted);font-size:12px;}
+.rs-pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;}
+.rs-pill.ok{background:var(--sage-bg);color:var(--sage);}
+.rs-pill.bad{background:var(--amber-bg);color:var(--amber);}
+.rs-pill.empty{background:var(--slate-bg);color:var(--muted);}
+.rs-pill.on{background:var(--teal-bg);color:var(--teal);}
+.rs-pill.shadow{background:var(--slate-bg);color:var(--slate);}
+.rs-pill.held{background:var(--rose-bg);color:var(--rose);}
+.rs-all{margin-top:8px;}
+.rs-all summary{cursor:pointer;font-size:13px;font-weight:600;padding:4px 0;}
+.rs-table-wrap{overflow-x:auto;}
+.rs-table{width:100%;border-collapse:collapse;font-size:13px;}
+.rs-table th{text-align:left;font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:4px 8px;border-bottom:1px solid var(--line);}
+.rs-table td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:middle;}
+.rs-table tr.rs-bad td{background:var(--amber-bg);}
+.rs-num{text-align:right;font-variant-numeric:tabular-nums;}
+.rs-act{text-align:right;white-space:nowrap;}
+@media (max-width:600px){.rs-issue-row{flex-direction:column;gap:2px;}.rs-issue-kind{flex:none;}}
