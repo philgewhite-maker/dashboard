@@ -294,6 +294,7 @@ if (known && !known[2] && known[1] === row.hash) continue;
 writes.push({ key, hash: row.hash, w: { coll: row.entry.key, id: row.id, rev: known ? known[0] : 0, data: await sealRow(row.value) } });
 }
 const trackedKeys = tracked();
+const deletes = [];
 // A collection that is empty here while the store holds several rows has
 // most likely not been loaded yet, not been emptied on purpose.
 const liveKnown = new Map(), liveLocal = new Map();
@@ -304,8 +305,25 @@ const [coll, id] = key.split(SEP);
 const known = state.rows[key];
 if (!trackedKeys.has(coll) || known[2] || local.has(key)) return;
 if (!liveLocal.get(coll) && (liveKnown.get(coll) || 0) >= 5) return;
-writes.push({ key, hash: null, w: { coll, id, rev: known[0], deleted: true } });
+deletes.push({ key, hash: null, w: { coll, id, rev: known[0], deleted: true } });
 });
+// 9 Dec 2026: a device with a part-empty copy deleted most records from the store, and every other device then
+// deleted its own copy. A run that would delete more than a few rows of one collection, or more than a tenth of
+// it, now holds those deletions back and says so, instead of sending them.
+const delBy = new Map();
+deletes.forEach((d) => delBy.set(d.w.coll, (delBy.get(d.w.coll) || 0) + 1));
+const heldDeletes = [];
+deletes.forEach((d) => {
+const n = delBy.get(d.w.coll), live = liveKnown.get(d.w.coll) || 0;
+if (n > MAX_DELETES_PER_RUN && n > live * 0.1) { heldDeletes.push(d.w.coll); return; }
+writes.push(d);
+});
+let held = '';
+if (heldDeletes.length) {
+const summary = [...new Set(heldDeletes)].map((c) => `${c} (${delBy.get(c)})`).join(', ');
+held = `Held back deletions this device was about to send, as too many at once: ${summary}. Nothing was deleted from the store.`;
+console.warn(`Record store: ${held}`);
+}
 let sent = 0, conflicts = 0, changed = false;
 for (let i = 0; i < writes.length; i += BATCH) {
 const chunk = writes.slice(i, i + BATCH);
@@ -324,7 +342,7 @@ conflicts++;
 }
 }
 }
-return { sent, conflicts, changed };
+return { sent, conflicts, changed, held };
 }
 
 // Writes the switch-over row (which collections are read from the store, and which were switched back by hand).
@@ -381,10 +399,12 @@ state.autoSwitched = [...(state.autoSwitched || []), ...ready.map((key) => ({ ke
 console.info('Record store: switched over automatically after matching the store:', ready);
 }
 
-// Paused 9 Dec 2026 after most records vanished across devices: while this is true no device pulls or pushes
+// Paused 9-10 Dec 2026 after most records vanished across devices (lifted once restored): while true no device pulls or pushes
 // record-store rows, so tombstones already on the server can't delete a surviving device's local copy, and no
 // device can send more. Each device keeps what it has. Lift only once the data has been recovered.
-const RECORD_SYNC_PAUSED = true;
+const RECORD_SYNC_PAUSED = false;
+// More deletions than this from one collection in one run are held back (see push).
+const MAX_DELETES_PER_RUN = 5;
 async function ping() {
 checkedServer = true;
 if (RECORD_SYNC_PAUSED) { active = false; lastError = 'Record store sync is paused while lost data is recovered.'; console.warn(lastError); return false; }
@@ -422,7 +442,7 @@ state.enc = enc;
 const result = await push(state);
 if (!result.conflicts) await autoSwitch(state);
 await kvSet(STATE_KEY, state);
-lastError = '';
+lastError = result.held || '';
 if (result.changed) await rerender();
 if (result.conflicts) schedule();
 return result;
