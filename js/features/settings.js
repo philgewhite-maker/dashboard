@@ -1238,15 +1238,19 @@ if (!status || !onBtn) return;
 const crypt = await import('../synccrypto.js');
 const on = await crypt.isEncrypted();
 const keyed = await crypt.hasKey();
-onBtn.textContent = on ? 'Encryption is on' : 'Turn on encryption';
-onBtn.disabled = on;
+// Once on there is nothing to press: the button goes and a status label says so (a greyed-out button read as broken).
+onBtn.textContent = 'Turn on encryption';
+onBtn.hidden = on;
+onBtn.disabled = false;
 // Three states, not two, and the middle one is the one that matters:
 // "on but this device can't read it" is what a device looks like after
 // pairing by typed code, and it needs the recovery key rather than
 // reassurance.
-status.textContent = message || (on
-? (keyed ? 'On — the server holds ciphertext it cannot read.' : 'On, but this device has no key. Paste the recovery key below.')
-: 'Off — the document is stored as readable JSON.');
+const pill = on ? (keyed ? '<span class="rs-pill ok">Encryption on</span>' : '<span class="rs-pill bad">Encryption on — no key here</span>') : '<span class="rs-pill empty">Encryption off</span>';
+const text = message || (on
+? (keyed ? 'The server holds ciphertext it cannot read.' : 'This device has no key. Paste the recovery key below.')
+: 'The document is stored as readable JSON.');
+status.innerHTML = `${pill} ${escapeHtml(text)}`;
 // The paste-a-key fold: urgent and open when this device can't read the encrypted copy; otherwise a quiet
 // "replace the key" option (a device that already reads it has no need to paste one).
 const fold = document.getElementById('encrypt-paste-fold');
