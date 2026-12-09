@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1004</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1005</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -3399,10 +3399,10 @@ Photos added before task attachments existed live only on the device that added 
 </div>
 <div class="settings-note" id="record-store-status"></div>
 <div class="sync-row" style="align-items:flex-start;margin-top:10px;">
-<button class="sync-btn sm inline" id="store-restore-btn" type="button">Restore missing records from a store backup…</button>
+<button class="sync-btn sm inline" id="store-restore-btn" type="button">Restore from a store backup…</button>
 <input type="file" id="store-restore-file" accept=".json,application/json" hidden>
 </div>
-<div class="settings-note" id="store-restore-status">Adds back records this device is missing, from a backup of the server's store. Nothing this device has is overwritten, and a backup of the current data is saved first.</div>
+<div class="settings-note" id="store-restore-status">Puts back every record from a backup of the server's store, as it was then: missing records return and changed ones are set back. Records the backup doesn't have are kept. A backup of the current data is saved first.</div>
 </div>
 </details>
 

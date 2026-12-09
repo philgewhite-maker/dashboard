@@ -6,13 +6,13 @@
 // rev,data}], wholeDoc}. Each row is still encrypted; it is opened here with
 // this device's key, so the key never leaves the device.
 //
-// Only ADDS what is missing: a record this device already has (an edit made
-// since the backup) is never overwritten. Lists kept as one value (a
-// singleton) and top-level whole-document keys are filled only where this
-// device's copy is missing or empty. A backup of the current data is saved
-// first.
+// The backup wins: every record, preference and list it holds replaces this
+// device's copy (edits made since the backup are undone, by choice: 9 Dec's
+// changes were not wanted). Records the backup doesn't have are left alone.
+// Top-level whole-document keys are filled only where this device's copy is
+// missing or empty. A backup of the current data is saved first.
 import { data, queueSave, exportBackup } from '../state.js';
-import { COLLECTIONS, rowsOf } from './collections.js';
+import { COLLECTIONS, rowsOf, rowIndex } from './collections.js';
 
 const isEmpty = (v) => v === undefined || v === null || v === ''
   || (Array.isArray(v) && v.length === 0)
@@ -39,23 +39,27 @@ async function restoreFromStoreBackup(file, say) {
     let added = 0;
     if (entry.kind === 'singleton') {
       const row = rows.find((r) => r.id === 'value');
-      if (row && isEmpty(data[entry.key])) { const v = await open(row.data); if (!isEmpty(v)) { data[entry.key] = v; added = 1; } }
+      if (row) { const v = await open(row.data); if (!isEmpty(v) && JSON.stringify(v) !== JSON.stringify(data[entry.key])) { data[entry.key] = v; added = 1; } }
     } else if (entry.kind === 'prefs') {
       if (!data.prefs || typeof data.prefs !== 'object') data.prefs = {};
       const have = rowsOf(entry, data.prefs);
       for (const r of rows) {
-        if (have.has(r.id)) continue;
         // A pref's row id is its name unless the name needed encoding (rowId's "x." form), which can't be reversed here.
-        if (r.id.startsWith('x.')) continue;
-        data.prefs[r.id] = await open(r.data); added++;
+        if (r.id.startsWith('x.') && !have.has(r.id)) continue;
+        const name = Object.keys(data.prefs).find((n) => rowsOf(entry, { [n]: 1 }).has(r.id)) || r.id;
+        const v = await open(r.data);
+        if (JSON.stringify(v) !== JSON.stringify(data.prefs[name])) { data.prefs[name] = v; added++; }
       }
     } else {
       if (!Array.isArray(data[entry.key])) data[entry.key] = [];
-      const have = rowsOf(entry, data[entry.key]);
+      const at = rowIndex(entry, data[entry.key]);
       for (const r of rows) {
-        if (have.has(r.id) || /~\d+$/.test(r.id)) continue;
+        if (/~\d+$/.test(r.id)) continue;
         const v = await open(r.data);
-        if (v && typeof v === 'object') { data[entry.key].push(v); added++; }
+        if (!v || typeof v !== 'object') continue;
+        const i = at.get(r.id);
+        if (i === undefined) { data[entry.key].push(v); added++; }
+        else if (JSON.stringify(data[entry.key][i]) !== JSON.stringify(v)) { data[entry.key][i] = v; added++; }
       }
       if (added && entry.kind === 'dated') data[entry.key].sort((a, b) => String(a[entry.dateField] || '').localeCompare(String(b[entry.dateField] || '')));
     }
@@ -91,8 +95,8 @@ function bindStoreRestore() {
     try {
       const report = await restoreFromStoreBackup(file, say);
       out.innerHTML = report.length
-        ? `Restored, adding only what was missing:<br>${report.map((r) => r.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch])).join('<br>')}<br><b>Reload the page</b> to see everything.`
-        : 'Nothing was missing: this device already has every record in that backup.';
+        ? `Restored from the backup (records added or put back as they were):<br>${report.map((r) => r.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch])).join('<br>')}<br><b>Reload the page</b> to see everything.`
+        : 'Nothing to change: this device already matches that backup.';
     } catch (err) {
       say(`Restore failed: ${err.message || err}. Nothing was saved; reload the page before trying again.`);
     } finally {
