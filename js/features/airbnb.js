@@ -2071,7 +2071,7 @@ const share = Number(listing.sharePct);
 const pct = Number.isFinite(share) ? share : 50;
 const amount = Math.round(payout * (pct / 100) * 100) / 100;
 data.lettingLedger.push({
-id: uid(), ownerKey, kind: 'cancellation', amount, gross: payout, pct,
+id: `cancel:${ownerKey}:${releaseDate}:${Math.round(payout * 100)}`, ownerKey, kind: 'cancellation', amount, gross: payout, pct,
 // Which room and which night it was for, so the occupancy timeline can draw it hatched.
 listingId: listing.id, checkin, ...(stayCheckout > checkin ? { checkout: stayCheckout } : {}),
 // The stay itself, when it is on file: stays are never deleted now, so this id stays valid.

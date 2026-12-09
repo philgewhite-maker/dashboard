@@ -3783,6 +3783,23 @@ if (copied.length) console.info('Booking code copied onto a second stay, cleared
 }
 // One accrual row per stay, on every load (a device on old code can charge a
 // stay a second time under another id; see dedupeAccruals).
+// Duplicate ledger rows (9 Dec 2026): the same row stored twice under one id (loan interest re-posted after its
+// "done" list was lost), and one cancellation payout recorded by two devices under two ids (7 Dec, Christopher).
+// The first copy is kept. New cancellations now get an id from what they are, so two devices write the same row.
+if (Array.isArray(data.lettingLedger)) {
+const seenId = new Set(), seenCancel = new Set();
+data.lettingLedger = data.lettingLedger.filter((e) => {
+if (!e || !e.id) return true;
+if (seenId.has(e.id)) return false;
+seenId.add(e.id);
+if (e.kind === 'cancellation') {
+const k = `${e.ownerKey}|${e.date}|${Math.round((Number(e.gross) || 0) * 100)}`;
+if (seenCancel.has(k)) return false;
+seenCancel.add(k);
+}
+return true;
+});
+}
 if (Array.isArray(data.lettingLedger)) {
 const dupes = dedupeAccruals(data);
 if (dupes.length) console.info('Duplicate Letting income rows removed:', dupes);
