@@ -382,6 +382,7 @@ writes.push({ key, hash: row.hash, w: { coll: row.entry.key, id: row.id, rev: kn
 }
 const trackedKeys = tracked();
 const deletes = [];
+const emptyHere = new Set();
 // A collection that is empty here while the store holds several rows has
 // most likely not been loaded yet, not been emptied on purpose.
 const liveKnown = new Map(), liveLocal = new Map();
@@ -391,7 +392,7 @@ Object.keys(state.rows).forEach((key) => {
 const [coll, id] = key.split(SEP);
 const known = state.rows[key];
 if (!trackedKeys.has(coll) || known[2] || local.has(key)) return;
-if (!liveLocal.get(coll) && (liveKnown.get(coll) || 0) >= 5) return;
+if (!liveLocal.get(coll) && (liveKnown.get(coll) || 0) >= 5) { emptyHere.add(coll); return; }
 deletes.push({ key, hash: null, w: { coll, id, rev: known[0], deleted: true } });
 });
 // 9 Dec 2026: a device with a part-empty copy deleted most records from the store, and every other device then
@@ -430,7 +431,8 @@ conflicts++;
 }
 }
 }
-return { sent, conflicts, changed, held, heldColls: [...new Set(heldDeletes)] };
+// Lists that are empty here while the store has rows are fetched back too (reclaim in runOnce).
+return { sent, conflicts, changed, held, heldColls: [...new Set([...heldDeletes, ...emptyHere])] };
 }
 
 // Writes the switch-over row (which collections are read from the store, and which were switched back by hand).
