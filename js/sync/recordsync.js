@@ -87,6 +87,16 @@ const log = deletionLog().map((e) => ({ ...e, seen: true }));
 try { localStorage.setItem(DEL_LOG_LS, JSON.stringify(log)); } catch { /* storage full */ }
 window.dispatchEvent(new CustomEvent('health-alerts-refresh'));
 }
+// A held-back delete that a later run no longer wants to send is over (the
+// rows came back or were loaded): its alert clears by itself.
+function resolveHeldLog(stillHeld) {
+const log = deletionLog();
+let touched = false;
+log.forEach((e) => { if (e.dir === 'held' && !e.seen && !stillHeld.includes(e.coll)) { e.seen = true; e.resolved = true; touched = true; } });
+if (!touched) return;
+try { localStorage.setItem(DEL_LOG_LS, JSON.stringify(log)); } catch { /* storage full */ }
+window.dispatchEvent(new CustomEvent('health-alerts-refresh'));
+}
 function collLabel(coll) { const e = COLLECTIONS.find((x) => x.key === coll); return e ? e.label : coll; }
 
 async function recordsUrl() {
@@ -533,6 +543,7 @@ const result = await push(state);
 if (!result.conflicts) await autoSwitch(state);
 await kvSet(STATE_KEY, state);
 lastError = result.held || '';
+if (!state.reclaim) resolveHeldLog(result.heldColls || []);
 // A held-back bulk delete almost always means this device lost rows, not
 // that you removed them: re-read the store from the start and put back
 // what it still holds (at most once every 6 hours per list).
