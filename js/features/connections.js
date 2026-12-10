@@ -2498,6 +2498,9 @@ import('../tabs.js').then(({ switchTab }) => {
 // filters them out) -- their own row lives on the Family tab.
 if (data.connections.find((c) => c.id === id)?.isFamily) {
 switchTab('family');
+// Straight into their edit dialog (name, date of birth, email): the Family
+// row itself has no fields to fill in.
+if (chip.hasAttribute('data-open-edit')) { import('./family.js').then((m) => m.openFamilyMember(id)); return; }
 setTimeout(() => scrollAndFlash(`[data-family-kid-row="${id}"]`), 80);
 return;
 }

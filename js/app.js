@@ -400,6 +400,14 @@ accrueLettings();
 initLetting();
 initLoans();
 initMoneyPlan();
+// Typing a year into a date box: Chrome fires 'change' as soon as the box
+// holds any valid date (year 0002, 0020, 0204...), and panels that re-render
+// on change then wipe the half-typed year. Swallow change events while the
+// year is still implausible; the one for the finished year goes through.
+document.addEventListener('change', (e) => {
+const t = e.target;
+if (t && t.type === 'date' && t.value && Number(t.value.slice(0, 4)) < 1900) e.stopImmediatePropagation();
+}, true);
 initChildArrangements();
 initMarriottPoints();
 initTaskBatches();

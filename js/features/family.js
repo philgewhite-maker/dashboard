@@ -36,6 +36,8 @@ ${age ? `<span class="settings-note" style="margin:0;">${age.value} yrs</span>` 
 </div>`;
 }
 
+export function openFamilyMember(id) { openKidDialog(id); }
+
 function openKidDialog(id) {
 const existing = id ? data.connections.find((c) => c.id === id) : null;
 const dialog = document.createElement('div');
@@ -44,6 +46,7 @@ dialog.innerHTML = `<div class="mail-view-card" style="max-width:360px;">
 <div class="mail-view-subject">${existing ? 'Edit family member' : 'Add a family member'}</div>
 <label style="font-size:12px;display:block;margin-bottom:6px;">Name<input type="text" autocomplete="off" class="tag-add-input" data-kid-field="name" value="${escapeHtml(existing?.name || '')}" style="width:100%;display:block;"></label>
 <label style="font-size:12px;display:block;margin-bottom:6px;">Date of birth <span class="settings-note" style="display:inline;margin:0;">(what "next to read" matches age against)</span><input type="date" class="tag-add-input" data-kid-field="dob" value="${escapeHtml(existing?.dob || '')}" style="width:100%;display:block;"></label>
+<label style="font-size:12px;display:block;margin-bottom:6px;">Email <span class="settings-note" style="display:inline;margin:0;">(where reports like the owner statement are sent)</span><input type="email" autocomplete="off" class="tag-add-input" data-kid-field="email" value="${escapeHtml(existing?.email || '')}" style="width:100%;display:block;"></label>
 <div class="mail-view-actions">
 ${existing ? '<button class="sync-btn sm" type="button" data-kid-remove title="Delete this family member">Remove</button>' : ''}
 <button class="sync-btn sm" type="button" data-kid-cancel>Cancel</button>
@@ -82,12 +85,14 @@ close();
 dialog.querySelector('[data-kid-save]').addEventListener('click', () => {
 const name = dialog.querySelector('[data-kid-field="name"]').value.trim();
 const dob = dialog.querySelector('[data-kid-field="dob"]').value.trim();
+const email = dialog.querySelector('[data-kid-field="email"]').value.trim();
 if (!name) return;
 if (existing) {
 existing.name = name;
 existing.dob = dob;
+existing.email = email;
 } else {
-data.connections.push(blankConnection({ name, dob, isFamily: true }));
+data.connections.push(blankConnection({ name, dob, email, isFamily: true }));
 }
 queueSave();
 renderFamily();

@@ -616,7 +616,7 @@ box.className = 'settings-note';
 box.style.cssText = 'margin:8px 0;padding:8px 10px;border:1px solid var(--border,#888);border-radius:7px;';
 const toHtml = ownerConn && ownerConn.email
 ? `<b>To:</b> ${escapeHtml(ownerConn.email)} (${connectionChipHtml(ownerConn)})`
-: `<b>To:</b> <input type="email" autocomplete="off" class="tag-add-input" data-gmail-to placeholder="${escapeHtml(ownerNameFor(key))}'s email address" style="max-width:240px;">${ownerConn ? ` <span class="settings-note" style="margin:0;">${connectionChipHtml(ownerConn)} has no email on file.</span>` : ''}`;
+: `<b>To:</b> <input type="email" autocomplete="off" class="tag-add-input" data-gmail-to placeholder="${escapeHtml(ownerNameFor(key))}'s email address" style="max-width:240px;">${ownerConn ? ` <span class="settings-note" style="margin:0;">${connectionChipHtml(ownerConn).replace('data-open-connection=', 'data-open-edit data-open-connection=')} has no email on file: click the name to add one.</span>` : ''}`;
 box.innerHTML = `<div><b>About to send an email from your Gmail.</b></div>
 <div style="margin-top:4px;">${toHtml}</div>
 <div><b>Subject:</b> ${escapeHtml(subject)}</div>
