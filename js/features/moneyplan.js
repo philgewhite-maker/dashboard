@@ -71,6 +71,8 @@ const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number); const t = y
 const ymDiff = (a, b) => { const [ay, am] = a.split('-').map(Number); const [by, bm] = b.split('-').map(Number); return (by * 12 + bm) - (ay * 12 + am); };
 const ymLabel = (ym) => new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
 const quarterOf = (ym) => `${ym.slice(0, 4)}-Q${Math.floor((Number(ym.slice(5, 7)) - 1) / 3) + 1}`;
+const ordinal = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th'}`;
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const gbp = (n) => `£${Math.round(n).toLocaleString('en-GB')}`;
 const num = (v, d = 0) => { const n = Number(String(v ?? '').replace(/[£,\s]/g, '')); return isFinite(n) && String(v ?? '').trim() !== '' ? n : d; };
 
@@ -79,6 +81,12 @@ function plan() {
   const p = data.moneyPlan;
   ['maintenance', 'cpi', 'schoolFees', 'baseRate', 'view', 'cards'].forEach((k) => { if (!p[k] || typeof p[k] !== 'object') p[k] = {}; });
   if (!Array.isArray(p.lines)) p.lines = [];
+  // Salary on the 15th and a yearly March bonus, seeded once with blank amounts.
+  if (!p.view.seededPay) {
+    p.view.seededPay = true;
+    if (!p.lines.some((l) => /salary/i.test(l.label || ''))) p.lines.push({ id: uid(), kind: 'income', label: 'Salary (net)', amount: '', freq: 'monthly', payDay: '15', fromYm: '', toYm: '', growthPct: '' });
+    if (!p.lines.some((l) => /bonus/i.test(l.label || ''))) p.lines.push({ id: uid(), kind: 'income', label: 'Bonus (net)', amount: '', freq: 'yearly', month: '3', payDay: '15', fromYm: '', toYm: '', growthPct: '' });
+  }
   return p;
 }
 const maint = () => ({ ...MAINT_DEFAULTS, ...plan().maintenance });
@@ -235,11 +243,13 @@ function linesForMonth(ym, kind) {
     let a = num(l.amount);
     if (l.freq === 'annual') a /= 12;
     if (l.freq === 'once') a = ym === (l.fromYm || '') ? num(l.amount) : 0;
+    // Once a year in a chosen month (a bonus), the whole amount that month.
+    if (l.freq === 'yearly') a = Number(ym.slice(5, 7)) === (Number(l.month) || 3) ? num(l.amount) : 0;
     const g = num(l.growthPct);
     if (g && l.freq !== 'once') a *= Math.pow(1 + g / 100, Math.max(0, ymDiff(l.fromYm || ymOf(todayStr()), ym)) / 12);
     if (!a) return;
     amount += a;
-    parts.push(`${l.label || 'Untitled'}: ${gbp(a)}`);
+    parts.push(`${l.label || 'Untitled'}: ${gbp(a)}${l.payDay ? ` (paid on the ${ordinal(Number(l.payDay))})` : ''}`);
   });
   return { amount, detail: parts.join('\n') };
 }
@@ -426,7 +436,8 @@ function linesEditorHtml() {
 <td><select class="mini" data-mp-line="${l.id}:kind"><option value="income" ${l.kind === 'income' ? 'selected' : ''}>Income</option><option value="outgoing" ${l.kind === 'outgoing' ? 'selected' : ''}>Outgoing</option></select></td>
 <td><input class="settings-input mp-in" list="money-plan-line-names" data-mp-line="${l.id}:label" value="${escapeHtml(l.label || '')}"></td>
 <td><input type="number" class="settings-input mp-in sm" data-mp-line="${l.id}:amount" value="${escapeHtml(String(l.amount ?? ''))}"></td>
-<td><select class="mini" data-mp-line="${l.id}:freq">${[['monthly', 'a month'], ['annual', 'a year'], ['once', 'once']].map(([v, t]) => `<option value="${v}" ${l.freq === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+<td><select class="mini" data-mp-line="${l.id}:freq">${[['monthly', 'a month'], ['yearly', 'once a year in'], ['annual', 'a year, spread'], ['once', 'once']].map(([v, t]) => `<option value="${v}" ${l.freq === v ? 'selected' : ''}>${t}</option>`).join('')}</select>${l.freq === 'yearly' ? `<select class="mini" data-mp-line="${l.id}:month">${MONTH_NAMES.map((mn, i) => `<option value="${i + 1}" ${(Number(l.month) || 3) === i + 1 ? 'selected' : ''}>${mn}</option>`).join('')}</select>` : ''}</td>
+<td><select class="mini" data-mp-line="${l.id}:payDay" title="Day of the month it is paid"><option value="">–</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${Number(l.payDay) === i + 1 ? 'selected' : ''}>${ordinal(i + 1)}</option>`).join('')}</select></td>
 <td><input type="month" class="settings-input mp-in" data-mp-line="${l.id}:fromYm" value="${escapeHtml(l.fromYm || '')}"></td>
 <td><input type="month" class="settings-input mp-in" data-mp-line="${l.id}:toYm" value="${escapeHtml(l.toYm || '')}"></td>
 <td><input type="number" step="0.1" class="settings-input mp-in sm" data-mp-line="${l.id}:growthPct" value="${escapeHtml(String(l.growthPct ?? ''))}" title="Yearly growth %, e.g. a pay rise"></td>
@@ -435,7 +446,7 @@ function linesEditorHtml() {
   return `<details class="mp-fold" id="money-plan-lines" ${lines.length ? '' : 'open'}><summary>Income and other outgoings — ${lines.length} line${lines.length === 1 ? '' : 's'}</summary>
 <div class="settings-note">Salary, bonus, other income and any regular outgoing not covered above. Leave the dates blank for "from now, no end".</div>
 <datalist id="money-plan-line-names"><option value="Salary (net)"><option value="Bonus (net)"><option value="Airbnb income"><option value="Council tax"><option value="Service charge"><option value="Utilities"><option value="Insurance"><option value="Childcare"><option value="Car"><option value="Food and household"></datalist>
-${lines.length ? `<div class="mp-table-wrap"><table class="rs-table mp-small"><thead><tr><th>Kind</th><th>Name</th><th>£</th><th>How often</th><th>From</th><th>To</th><th>Growth %</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+${lines.length ? `<div class="mp-table-wrap"><table class="rs-table mp-small"><thead><tr><th>Kind</th><th>Name</th><th>£</th><th>How often</th><th>Paid on</th><th>From</th><th>To</th><th>Growth %</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
 <div class="sync-row" style="margin-top:8px;"><button type="button" class="sync-btn sm inline" data-mp-line-add="income">Add income</button><button type="button" class="sync-btn sm inline" data-mp-line-add="outgoing">Add outgoing</button></div>
 </details>`;
 }
