@@ -76,14 +76,19 @@ const airbnbIncome = stays.reduce((n, e) => n + (Number(e.gross) || 0), 0);
 const dadsShare = stays.reduce((n, e) => n + (Number(e.amount) || 0), 0);
 // What's left -- the owner's own money to keep, no further tracking
 // needed on it.
-const yourShare = airbnbIncome - dadsShare;
+// The monthly cap's own rows (reconcileMonthlyCaps, autoCap) move money
+// between the two shares -- what the owner kept above the cap becomes
+// Dad's -- so they belong in the split, not in "adjustments".
+const capMoves = entries.filter((e) => e.autoCap).reduce((n, e) => n + (Number(e.amount) || 0), 0);
+const dadsShareAll = dadsShare + capMoves;
+const yourShare = airbnbIncome - dadsShareAll;
 const { paidToDad, receivedFromDad } = paymentSplit(entries);
-const adjustments = entries.filter((e) => e.kind === 'adjustment').reduce((n, e) => n + (Number(e.amount) || 0), 0);
+const adjustments = entries.filter((e) => e.kind === 'adjustment' && !e.autoCap).reduce((n, e) => n + (Number(e.amount) || 0), 0);
 // The period's own net effect on the balance held for Dad -- every
 // entry dated in the period, whatever kind -- distinct from the
 // all-time running total (balanceFor, below).
 const netHeldFromPeriod = entries.reduce((n, e) => n + (Number(e.amount) || 0), 0);
-return { entries, stays, airbnbIncome, yourShare, dadsShare, paidToDad, receivedFromDad, adjustments, netHeldFromPeriod, stayCount: stays.length };
+return { entries, stays, airbnbIncome, yourShare, dadsShare: dadsShareAll, capMoves, paidToDad, receivedFromDad, adjustments, netHeldFromPeriod, stayCount: stays.length };
 }
 
 // A human label for a transaction line when the entry itself has no
@@ -121,7 +126,8 @@ date: e.date,
 description: kindLabel(e),
 kind: e.kind,
 airbnbPayment: isStay ? (Number(e.gross) || 0) : null,
-yourShare: isStay ? (Number(e.gross) || 0) - dadsShare : null,
+// A cap row moves money from the owner's kept share to Dad's.
+yourShare: isStay ? (Number(e.gross) || 0) - dadsShare : (e.autoCap ? -dadsShare : null),
 dadsShare,
 heldForDad: running,
 };
@@ -196,9 +202,19 @@ const dadsShare = Number(e.amount) || 0;
 bucket.dads += dadsShare;
 bucket.yours += (Number(e.gross) || 0) - dadsShare;
 });
+// The monthly cap rows move kept money to Dad's share in their own month
+// (the month is in the row id: capkeep:/capadj:<owner>:<YYYY-MM>).
+entriesFor(key).filter((e) => e.autoCap).forEach((e) => {
+const ym = (String(e.id).match(/:(\d{4}-\d{2})$/) || [])[1] || String(e.date || '').slice(0, 7);
+const bucket = byMonth.get(ym);
+if (!bucket) return;
+const amt = Number(e.amount) || 0;
+bucket.dads += amt;
+bucket.yours -= amt;
+});
 const values = months.map((ym) => byMonth.get(ym));
 const max = Math.max(...values.map((v) => v.yours + v.dads), 1);
-const padLeft = 50, padBottom = 32, padTop = 14, padRight = 10;
+const padLeft = 50, padBottom = 32, padTop = 22, padRight = 10;
 const plotW = width - padLeft - padRight, plotH = height - padTop - padBottom;
 ctx.strokeStyle = '#ccc';
 ctx.fillStyle = '#333';
@@ -219,6 +235,14 @@ ctx.fillStyle = colours.yours;
 ctx.fillRect(x, padTop + plotH - yoursH, w, yoursH);
 ctx.fillStyle = colours.dads;
 ctx.fillRect(x, padTop + plotH - yoursH - dadsH, w, dadsH);
+// Data labels: each share inside its segment when there is room, the
+// month's total above the bar.
+ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '10px sans-serif';
+ctx.fillStyle = '#fff';
+if (yoursH >= 14 && v.yours > 0) ctx.fillText(money0(v.yours), x + w / 2, padTop + plotH - yoursH / 2);
+if (dadsH >= 14 && v.dads > 0) ctx.fillText(money0(v.dads), x + w / 2, padTop + plotH - yoursH - dadsH / 2);
+const total = v.yours + v.dads;
+if (total > 0) { ctx.fillStyle = '#333'; ctx.textBaseline = 'bottom'; ctx.fillText(money0(total), x + w / 2, padTop + plotH - yoursH - dadsH - 2); }
 });
 ctx.fillStyle = '#555';
 ctx.textAlign = 'center';
