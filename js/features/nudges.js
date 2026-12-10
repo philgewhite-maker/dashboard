@@ -7,7 +7,13 @@ import { gapsFor } from './travel.js';
 import { accountLabel } from './financeaccounts.js';
 import { reviewDueMonth } from './bookingprojection.js';
 
-const TARGET_TABS = { connection: 'dating', search: 'dating', habit: 'overview', goal: 'overview', job: 'jobhunt', voucher: 'finances', financeAccount: 'finances', switchOffers: 'finances', calendar: 'overview', business: 'business', task: 'tasks', want: 'shopping', health: 'health', trip: 'travel', 'trip-suggestion': 'travel', airbnb: 'overview', media: 'media', modelReview: 'finances', bookingRequest: 'overview', agentInbox: 'tasks' };
+const TARGET_TABS = { connection: 'dating', search: 'dating', habit: 'overview', goal: 'overview', job: 'jobhunt', voucher: 'finances', financeAccount: 'finances', switchOffers: 'finances', calendar: 'overview', business: 'business', task: 'tasks', want: 'shopping', health: 'health', trip: 'travel', 'trip-suggestion': 'travel', airbnb: 'overview', media: 'media', modelReview: 'finances', bookingRequest: 'overview', agentInbox: 'tasks', childArrangement: 'family', marriott: 'travel' };
+// Child-arrangement reminders (notice deadlines, upcoming visits) come from
+// childarrangements.js, loaded once on first use so the pool stays synchronous.
+let childArrMod = null;
+import('./childarrangements.js').then((m) => { childArrMod = m; }).catch(() => {});
+let marriottMod = null;
+import('./marriottpoints.js').then((m) => { marriottMod = m; }).catch(() => {});
 // Lead time for the "trip's coming up and still has gaps" nudge -- same
 // 14-day window as NEW_MATCH_STAGES below, so a trip nudge doesn't start
 // nagging the moment it's created, only once it's genuinely close.
@@ -410,6 +416,8 @@ buildBookingRequestNudges(pool);
 buildModelReviewNudge(pool);
 buildStockNudges(pool);
 
+if (childArrMod && childArrMod.childArrangementNudges) { try { pool.push(...childArrMod.childArrangementNudges()); } catch (e) { console.warn('[nudges] child arrangements', e); } }
+if (marriottMod && marriottMod.marriottNudges) { try { pool.push(...marriottMod.marriottNudges()); } catch (e) { console.warn('[nudges] marriott', e); } }
 return pool;
 }
 
@@ -668,6 +676,10 @@ setTimeout(() => scrollAndFlash(`[data-idea-row="${target.id}"]`), 50);
 setTimeout(() => scrollAndFlash(`[data-task-row="${target.id}"], [data-alloc-card="${target.id}"]`), 50);
 } else if (target.type === 'agentInbox') {
 setTimeout(() => scrollAndFlash('#agent-inbox-panel'), 50);
+} else if (target.type === 'marriott') {
+import('./marriottpoints.js').then((m) => m.revealMarriott(target.id));
+} else if (target.type === 'childArrangement') {
+import('./childarrangements.js').then((m) => m.revealWindow(target.id));
 } else if (target.type === 'trip') {
 import('./travel.js').then((m) => m.revealTrip(target.id));
 } else if (target.type === 'trip-suggestion') {

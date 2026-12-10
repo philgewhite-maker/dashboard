@@ -1804,6 +1804,10 @@ status: 'booked', cancelledOn: '',
 altUids: [],
 checkin: '', checkout: '', // ISO yyyy-mm-dd, checkout is exclusive (the turnover day, not an occupied night)
 guestName: '', notes: '',
+// Optional arrival/departure times ('HH:MM', '' = not known) and whether
+// the guest asked for an early check-in / late check-out. Shown on the
+// stay only when set.
+arrivalTime: '', departureTime: '', earlyRequested: false, lateRequested: false,
 // Airbnb's own booking code (the HM... in every host email's reservation
 // link): the one key that ties an email to this exact stay. Read from the
 // booking confirmation email; empty for manual/external bookings.
@@ -2844,6 +2848,18 @@ lettingLedger: [],
 // startDate, repayDate, ratePct, note}]. Interest on whatever the owner is
 // net owed is posted into lettingLedger monthly -- see js/features/loans.js.
 loans: [],
+// Forward money plan (js/features/moneyplan.js): maintenance terms (loaded from the private details file, privatedata.js),
+// CPI index readings, school fees by year (schoolfees.js), Bank Rate
+// history + projection (mortgage.js), extra income/outgoing lines and the
+// view's own fold state. Mortgage sub-accounts live on the Mortgage
+// finance account itself (a.mortgage).
+moneyPlan: { maintenance: {}, cpi: {}, schoolFees: {}, baseRate: {}, lines: [], view: {} },
+// Contact arrangements (js/features/childarrangements.js): the private
+// clauses, the projected contact windows and the plan for each.
+childArrangements: { clauses: [], windows: [], plans: {}, settings: {} },
+// Marriott Vacation Club points per Use Year (js/features/marriottpoints.js);
+// each trip carries its own marriottPoints {amount, status, useYear}.
+marriottPoints: { settings: {}, years: {} },
 // Every date-range rate-uplift proposal a quarterly review
 // (js/features/airbnbrates.js) has ever generated -- {id, listingId,
 // startDate, endDate, reason, upliftPct, upliftAmount, minStayNights,
@@ -3048,6 +3064,11 @@ if (data.bookingHindcast && (typeof data.bookingHindcast !== 'object' || !Array.
 if (!data.proxyRefusals || typeof data.proxyRefusals !== 'object') data.proxyRefusals = {};
 if (!Array.isArray(data.lettingLedger)) data.lettingLedger = [];
 if (!Array.isArray(data.loans)) data.loans = [];
+if (!data.moneyPlan || typeof data.moneyPlan !== 'object') data.moneyPlan = {};
+['maintenance', 'cpi', 'schoolFees', 'baseRate', 'view'].forEach((k) => { if (!data.moneyPlan[k] || typeof data.moneyPlan[k] !== 'object') data.moneyPlan[k] = {}; });
+if (!Array.isArray(data.moneyPlan.lines)) data.moneyPlan.lines = [];
+if (!data.childArrangements || typeof data.childArrangements !== 'object') data.childArrangements = { clauses: [], windows: [], plans: {}, settings: {} };
+if (!data.marriottPoints || typeof data.marriottPoints !== 'object') data.marriottPoints = { settings: {}, years: {} };
 data.loans = data.loans.filter((l) => l && typeof l === 'object').map((l) => ({ ...blankLoan(), ...l, id: l.id || uid() }));
 if (!Array.isArray(data.airbnbRateProposals)) data.airbnbRateProposals = [];
 if (!Array.isArray(data.bookingProjections)) data.bookingProjections = [];
@@ -3440,6 +3461,20 @@ t.leaveDaysOverride = (t.leaveDaysOverride === null || typeof t.leaveDaysOverrid
 // One row per UK holiday year ever touched -- see js/features/leave.js.
 if (!Array.isArray(data.leaveYears)) data.leaveYears = [];
 data.leaveYears = data.leaveYears.map((y) => ({ ...blankLeaveYear(), ...y, id: y.id || uid() }));
+// One record per leave year. Duplicates (two devices each creating the year
+// with a random id) made a typed entitlement flip back to the default 30;
+// keep the one set most recently by hand, else one that isn't the default.
+{
+const byStart = new Map();
+data.leaveYears.forEach((y) => {
+const cur = byStart.get(y.startDate);
+if (!cur) { byStart.set(y.startDate, y); return; }
+const score = (r) => [r.entitlementSetAt || '', r.entitlementDays !== 30 ? 1 : 0];
+const [a1, a2] = score(cur); const [b1, b2] = score(y);
+if (b1 > a1 || (b1 === a1 && b2 > a2)) byStart.set(y.startDate, y);
+});
+if (byStart.size !== data.leaveYears.length) data.leaveYears = data.leaveYears.filter((y) => byStart.get(y.startDate) === y);
+}
 // Cat-sitting visits -- see js/features/catsitting.js. A visit whose
 // trip was deleted has nothing left to attach to (same "nothing left to
 // route it to" reasoning as the trip/plannerEntries filters elsewhere);

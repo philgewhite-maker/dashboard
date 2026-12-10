@@ -9,6 +9,7 @@ import { data, queueSave, blankFinanceAccount } from '../state.js';
 import { createViewGate } from '../viewstamp.js';
 import { uid, escapeHtml, bindForm, daysUntil, scrollAndFlash, logoBadgeHtml, bindLogoFallbacks } from '../utils.js';
 import { matchBankLogo } from '../bankLogos.js';
+import { mortgageEditorHtml, bindMortgageEditor } from './mortgage.js'; // mortgage hook
 import { providerLogo } from '../providers.js';
 // Subscriptions carry the account link (subscription.accountId), so
 // changing it here has to redraw their panel too -- both sit on the
@@ -740,6 +741,7 @@ ${isCreditCard(a) ? `<div class="account-field-row">
 <label>Paid by Direct Debit from<select data-field="repaymentFromAccountId" data-account-id="${a.id}">${otherAccountOptionsHtml(a.id, a.repaymentFromAccountId)}</select></label>
 <label>Amount taken<select data-field="repaymentAmountType" data-account-id="${a.id}">${REPAYMENT_TYPES.map((r) => `<option value="${r.value}" ${r.value === a.repaymentAmountType ? 'selected' : ''}>${r.label}</option>`).join('')}</select></label>
 </div>` : ''}
+${mortgageEditorHtml(a) /* mortgage hook: sub-accounts, SVR, replacement, Bank Rate */}
 <label class="account-field-full">Purpose<input type="text" autocomplete="off" data-field="purpose" data-account-id="${a.id}" value="${escapeHtml(a.purpose)}" placeholder="e.g. Switch bonus farming, Emergency fund"></label>
 <div class="account-field-row">
 <label>Monthly funding in (£)<input type="number" step="0.01" min="0" autocomplete="off" data-field="fundingAmount" data-account-id="${a.id}" value="${escapeHtml(a.fundingAmount)}" placeholder="e.g. 1000"></label>
@@ -1582,6 +1584,7 @@ list.innerHTML = shown.length
 ? '<div class="empty">No accounts match that filter.</div>'
 : '<div class="empty">No accounts tracked yet. Add one below.</div>');
 bindLogoFallbacks(list);
+bindMortgageEditor(list, renderFinanceAccounts); // mortgage hook
 
 list.querySelectorAll('details.account-card').forEach((el) => {
 el.addEventListener('toggle', () => {

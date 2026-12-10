@@ -597,6 +597,8 @@ ${cardToggleHtml(trip.id)}
 ${trip.startDate && (trip.endDate || trip.startDate) >= todayStr() ? `<span class="inline-goto-link" data-goto-tab="planner" data-goto-target="[data-planner-trip='${trip.id}']">Show in Planner</span>` : ''}
 </div>
 <div data-leave-mount="${trip.id}"></div>
+<div data-mvcp-mount="${trip.id}"></div>
+<div data-trip-tasks-mount="${trip.id}"></div>
 <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:8px;">
 ${trip.people.map((p) => personChipHtml(trip.id, p)).join('')}
 <span data-trip-person-picker-mount="${trip.id}"></span>
@@ -702,6 +704,27 @@ el.querySelectorAll('[data-leave-mount]').forEach((mount) => {
 mount.outerHTML = leaveControlHtml(tripById(mount.dataset.leaveMount));
 });
 bindLeaveControls(el);
+});
+}
+// Marriott points control (draft/booked points on the trip), same lazy
+// mount-then-fill shape as leave -- see marriottpoints.js.
+if (el.querySelector('[data-mvcp-mount]')) {
+import('./marriottpoints.js').then(({ marriottTripControlHtml, bindMarriottTripControls }) => {
+el.querySelectorAll('[data-mvcp-mount]').forEach((mount) => {
+mount.outerHTML = marriottTripControlHtml(tripById(mount.dataset.mvcpMount));
+});
+bindMarriottTripControls(el, renderTravel);
+});
+}
+// Tasks linked to this trip (before/during), from whichever tasks module
+// exports tripTasksHtml. Guarded: if neither does yet, the mount stays empty.
+if (el.querySelector('[data-trip-tasks-mount]')) {
+loadTripTasksModule().then((m) => {
+if (!m) return;
+el.querySelectorAll('[data-trip-tasks-mount]').forEach((mount) => {
+try { mount.outerHTML = m.tripTasksHtml(tripById(mount.dataset.tripTasksMount)) || ''; } catch (err) { console.warn('[travel] trip tasks', err); }
+});
+if (typeof m.bindTripTasks === 'function') m.bindTripTasks(el, renderTravel);
 });
 }
 // Cat sitting day grid, same shape.
@@ -1095,6 +1118,18 @@ setTimeout(() => scrollAndFlash(`[data-trip-card="${id}"]`), 60);
 // (connections.js) exactly -- same delegated click pattern, same
 // switchTab → reveal → scroll-and-flash shape, just no avatar (a trip has
 // no photo) and a plane glyph instead.
+// Cached once: the module that exports tripTasksHtml/bindTripTasks
+// (taskbatches.js, else tasks.js), or null if neither does.
+let tripTasksModulePromise = null;
+function loadTripTasksModule() {
+if (!tripTasksModulePromise) {
+tripTasksModulePromise = import('./taskbatches.js').catch(() => null)
+.then((m) => (m && typeof m.tripTasksHtml === 'function' ? m : import('./tasks.js').catch(() => null)))
+.then((m) => (m && typeof m.tripTasksHtml === 'function' ? m : null));
+}
+return tripTasksModulePromise;
+}
+
 function tripChipHtml(trip, extraHtml = '') {
 return `<span class="trip-chip" data-open-trip="${escapeHtml(trip.id)}">&#9992; ${escapeHtml(trip.title)}</span>${extraHtml}`;
 }

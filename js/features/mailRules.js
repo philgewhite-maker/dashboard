@@ -40,7 +40,7 @@ source: { kind: 'mail', label: m.subject, url: m.link },
 }));
 return 'draft';
 }
-await outcome.run({ title: m.subject, url: m.link, source: { kind: 'mail', label: m.subject, url: m.link } });
+await outcome.run({ title: m.subject, url: m.link, mailMessageId: m.id, source: { kind: 'mail', label: m.subject, url: m.link } });
 return 'direct';
 }
 

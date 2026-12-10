@@ -31,8 +31,10 @@ const SYNCABLE = [
 { key: 'notionProxyUrl', label: 'Notion proxy URL', domId: 'notion-url-input', byDefault: true },
 { key: 'notionDatabaseId', label: 'Notion database id', domId: 'notion-db-input', byDefault: true },
 { key: 'telegramBotUrl', label: 'Telegram bot URL', domId: 'telegrambot-url-input' },
-{ key: 'agentWriteUrl', label: 'Agent-write URL', domId: 'agent-write-url-input' },
-{ key: 'agentSecret', label: 'Agent-write secret', domId: 'agent-secret-input', secret: true },
+// Dec 2026: carried by default, and taken by any device that has none of its own -- a device without them
+// silently stops draining the staging mailbox (9 days unnoticed after the 9 Dec data loss).
+{ key: 'agentWriteUrl', label: 'Agent-write URL', domId: 'agent-write-url-input', byDefault: true, followIfEmpty: true },
+{ key: 'agentSecret', label: 'Agent-write secret', domId: 'agent-secret-input', secret: true, byDefault: true, followIfEmpty: true },
 ];
 const KEYS = new Set(SYNCABLE.map((s) => s.key));
 const OPTED_KEY = 'vaultKeys'; // local setting: which keys this device syncs
@@ -182,4 +184,10 @@ document.getElementById('synced-settings-details')?.addEventListener('toggle', r
 reconcile().then(renderPanel);
 }
 
-export { initSettingsVault, reconcile as reconcileSyncedSettings, SYNCABLE };
+// Does the vault hold a live value for this key (set on some device)? Presence only -- never decrypts.
+function vaultHolds(key) {
+const e = data.settingsVault && data.settingsVault.entries ? data.settingsVault.entries[key] : null;
+return !!(e && e.env && !e.removed);
+}
+
+export { initSettingsVault, reconcile as reconcileSyncedSettings, SYNCABLE, vaultHolds };

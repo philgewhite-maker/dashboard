@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1010</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1011</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -67,6 +67,31 @@
 </div>
 <textarea id="answers-fallback" rows="6" style="display:none;width:100%;font-family:'IBM Plex Mono',monospace;font-size:11px;margin-bottom:10px;" readonly></textarea>
 <div id="questions-list"></div>
+</section>
+
+<section class="panel wide" id="trip-now-panel" data-tab="overview" hidden>
+<div class="panel-head">
+<h2><span class="dot amber"></span><span id="trip-now-title">With them now</span></h2>
+</div>
+<div class="settings-note" style="margin:0 0 8px;">Food requests, activities and anything else noted for this visit. Add more on the trip card in Travel.</div>
+<div id="trip-now-body"></div>
+</section>
+
+<section class="panel wide" id="task-now-panel" data-tab="overview">
+<div class="panel-head">
+<h2><span class="dot sage"></span>What to do now</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="tasks" data-goto-target="#tasks-panel" title="All tasks">&#9776;</span>
+<span class="count-badge" id="task-now-count"></span>
+</div>
+<div id="task-now-body"></div>
+</section>
+
+<section class="panel wide" id="task-next-panel" data-tab="overview">
+<div class="panel-head">
+<h2><span class="dot blue"></span>When I get there</h2>
+<span class="count-badge" id="task-next-count"></span>
+</div>
+<div id="task-next-body"></div>
 </section>
 
 <section class="panel wide" id="nudges-panel" data-tab="overview">
@@ -379,6 +404,15 @@
 <div id="family-kids-strip" class="family-kids-strip"></div>
 </section>
 
+<section class="panel wide" id="child-arrangements-panel" data-tab="family">
+<div class="panel-head">
+<h2><span class="dot plum"></span>Contact visits</h2>
+<span class="count-badge" id="ca-count"></span>
+</div>
+<div class="settings-note" style="margin:0 0 10px;">Every contact visit over the next 18 months, with the date each one must be agreed by and the wording behind it. Draft trips and leave you create here also show in <span class="inline-goto-link" data-goto-tab="travel" data-goto-target="#child-visits-panel">Travel</span>.</div>
+<div id="ca-family-body"></div>
+</section>
+
 <section class="panel wide" id="school-calendar-panel" data-tab="family">
 <div class="panel-head">
 <h2><span class="dot sage"></span>School &amp; uni calendars</h2>
@@ -481,6 +515,15 @@
 <input type="text" autocomplete="off" id="account-name-input" placeholder="Account name">
 <button class="add-btn" type="button">Add</button>
 </div>
+</section>
+
+<section class="panel wide" id="money-plan-panel" data-tab="finances">
+<div class="panel-head">
+<h2><span class="dot sage"></span>Money plan</h2>
+<span class="count-badge" id="money-plan-net"></span>
+</div>
+<div class="settings-note" style="margin:0 0 10px;">What comes in and goes out each month from now on: maintenance with its CPI uplifts and step-downs, school fees by year, the mortgage, balance-transfer repayments and anything else you add below.</div>
+<div id="money-plan-body"></div>
 </section>
 
 <section class="panel wide" id="letting-panel" data-tab="finances">
@@ -3139,6 +3182,24 @@ Needs the WHOLE exported folder tree (hundreds of files, not a single JSON) &mda
 <div id="mvc-pivot"></div>
 </section>
 
+<section class="panel wide" id="marriott-points-panel" data-tab="travel">
+<div class="panel-head">
+<h2><span class="dot amber"></span>Marriott points</h2>
+<span class="count-badge" id="marriott-points-count"></span>
+</div>
+<div class="settings-note" style="margin:0 0 10px;">Vacation Club points by Use Year: what each year has, what trips have taken (booked) or are pencilled in for (draft), what is left to allocate before the banking deadline and the end of the year, and the key dates. Add points to a trip on its card in <span class="inline-goto-link" data-goto-tab="travel" data-goto-target="#travel-panel">Trips</span>.</div>
+<div id="marriott-points-body"></div>
+</section>
+
+<section class="panel wide" id="child-visits-panel" data-tab="travel">
+<div class="panel-head">
+<h2><span class="dot plum"></span>Visit slots</h2>
+<span class="count-badge" id="ca-travel-count"></span>
+</div>
+<div class="settings-note" style="margin:0 0 10px;">Contact visit windows for the next 18 months, with their trips and agree-by dates.</div>
+<div id="ca-travel-body"></div>
+</section>
+
 <section class="panel wide" id="leave-panel" data-tab="travel">
 <div class="panel-head">
 <h2><span class="dot teal"></span>Annual leave</h2>
@@ -3232,6 +3293,8 @@ Needs the WHOLE exported folder tree (hundreds of files, not a single JSON) &mda
 <span class="pick-chip" data-goto-tab="settings" data-goto-target="#settings-group-connections-admin">Connections admin</span>
 <span class="pick-chip" data-goto-tab="settings" data-goto-target="#settings-group-advanced">Advanced</span>
 </div>
+
+<div id="health-alerts-panel" class="ha-block" hidden></div>
 
 <details class="settings-group" id="settings-group-account">
 <summary><span class="dot teal"></span>Account &amp; sync</summary>

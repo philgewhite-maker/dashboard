@@ -2646,6 +2646,43 @@ const holidays = (Array.isArray(data && data.holidays) ? data.holidays : [])
 return { termRanges, breaks, holidays };
 }
 
+// ---- School fees extraction ----
+//
+// The fees page is separate from the term-dates page (Bright Horizons
+// Zagreb publishes /fees once a year, ahead of the 1 May re-enrolment
+// deadline). Same model and token budget as the calendar extraction:
+// one call a year, only when the page's text has actually changed.
+async function extractSchoolFees(text, guidance = '') {
+const prompt = `This is text from a school's fees page.
+
+Text:
+"""
+${String(text || '').slice(0, 40000)}
+"""
+${guidance ? `Guidance for this page: ${guidance}\n` : ''}
+Extract the TUITION fees per year group (grade) band, and any re-enrolment fee for returning pupils. Ignore one-off fees for new pupils (assessment, first-time enrolment), meals, transport, uniforms, exams and other extras.
+
+- schoolYear: the school year the fees are for, as "YYYY-YY" (e.g. "2026-27"); "" if the page doesn't say.
+- currency: ISO code of the amounts (EUR, GBP, HRK...).
+- bands: one per tuition row. yearFrom/yearTo are the year/grade numbers the row covers (e.g. "Years (Grades) 1 - 6" -> 1 and 6). annual is the per-year amount as a plain number; monthly the per-month amount if stated (else null); instalments the number of instalments a year if the page says (else null).
+- reEnrolment: the re-enrolment fee for returning pupils per band (same yearFrom/yearTo idea; for "primary school" vs "high school" columns, map primary to the primary year range and high school to the high school year range used in the tuition rows).
+- paymentNote: one short sentence on how/when fees are paid, from the page's own wording.
+
+Only use numbers the page actually states. Reply with ONLY a JSON object, no other text, no markdown fences: {"schoolYear":"","currency":"","bands":[{"label":"","yearFrom":0,"yearTo":0,"annual":0,"monthly":null,"instalments":null}],"reEnrolment":[{"yearFrom":0,"yearTo":0,"amount":0}],"paymentNote":""}`;
+const { data } = await callTextJson(prompt, SCHOOL_CALENDAR_MAX_TOKENS, MAIL_EXTRACT_MODEL, 'School fees extraction');
+const num = (v) => { const n = Number(String(v ?? '').replace(/[^0-9.\-]/g, '')); return isFinite(n) && n > 0 ? n : null; };
+const int = (v) => { const n = Math.round(Number(v)); return isFinite(n) && n >= 0 && n <= 14 ? n : null; };
+const schoolYear = /^\d{4}-\d{2}$/.test(String(data && data.schoolYear || '').trim()) ? String(data.schoolYear).trim() : '';
+const currency = String((data && data.currency) || '').trim().toUpperCase().slice(0, 3) || 'EUR';
+const bands = (Array.isArray(data && data.bands) ? data.bands : [])
+.map((b) => ({ label: String((b && b.label) || '').trim(), yearFrom: int(b && b.yearFrom), yearTo: int(b && b.yearTo), annual: num(b && b.annual), monthly: num(b && b.monthly), instalments: int(b && b.instalments) }))
+.filter((b) => b.yearFrom != null && b.yearTo != null && b.yearTo >= b.yearFrom && (b.annual || b.monthly));
+const reEnrolment = (Array.isArray(data && data.reEnrolment) ? data.reEnrolment : [])
+.map((r) => ({ yearFrom: int(r && r.yearFrom), yearTo: int(r && r.yearTo), amount: num(r && r.amount) }))
+.filter((r) => r.yearFrom != null && r.yearTo != null && r.amount);
+return { schoolYear, currency, bands, reEnrolment, paymentNote: String((data && data.paymentNote) || '').trim() };
+}
+
 // ---- Country lookup ----
 //
 // For a city, school or university name — often not in English, and
@@ -2747,7 +2784,7 @@ callTextJson, DEFAULT_MODEL, useModel, modelsInUse, summarizeUsage, summarizeSyn
 extractRecipeFromImage, extractRecipeFromPdf, extractRecipeFromHtml, searchShoppingItem, searchAgentProvocateurElsewhere, searchEbayResaleEstimate, cleanEstimateText, searchDepartmentStoresForMissingSetPiece, generateAirbnbRateReview, analyseOngoingAccountValue, identifyProduct, translateText, romanizeName, parseCaptureIntent,
 resolveUrlTitle, resolveJobPostingUrl, resolveBookDetails, resolveSeriesBooks,
 identifyCountry, identifyPlaces, nameOrigin, suggestOpeners, extractWellnessScreenshot,
-extractTripScreenshot, extractMediaScreenshot, extractTripLegFromEmail, extractTaskFromEmail, extractSubscriptionFromEmails, extractDateEventFromEmail, extractMediaRecommendations, rankMediaCandidates, findLatestArticleUrl, extractSchoolCalendar, extractLoyaltyBalanceWithAI,
+extractTripScreenshot, extractMediaScreenshot, extractTripLegFromEmail, extractTaskFromEmail, extractSubscriptionFromEmails, extractDateEventFromEmail, extractMediaRecommendations, rankMediaCandidates, findLatestArticleUrl, extractSchoolCalendar, extractSchoolFees, extractLoyaltyBalanceWithAI,
 parseIngredients, assessIngredient, ALLERGEN_LIST, DIETARY_FLAGS, FODMAP_COMPONENTS, FODMAP_LEVELS,
 FODMAP_THRESHOLDS_G, OLIGO_CATEGORIES, fodmapLevelFromGrams, regenerateRecipeVariant, assessUnitWeight, assessUnitRatio,
 GLYCEMIC_LOAD_THRESHOLDS, glycemicLevelFromLoad,

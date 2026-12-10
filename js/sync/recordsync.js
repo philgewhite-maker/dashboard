@@ -16,7 +16,7 @@
 // Inactive until records.php answers its ping, so shipping this changes
 // nothing for a server that doesn't have the file yet.
 import { bindStoreRestore } from './storerestore.js';
-import { data, setLocalChangeHandler, mergeChatLog } from '../state.js';
+import { data, setLocalChangeHandler, mergeChatLog, queueSave } from '../state.js';
 import { kvGet, kvSet } from '../db.js';
 import { isConfigured, getConfig } from './selfhost.js';
 import { COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel, NOT_YET, keyPlace, unregisteredKeys } from './collections.js';
@@ -39,6 +39,55 @@ let serverInfo = null; // {ok, version, user} once pinged
 let lastError = '';
 let running = null;
 let pushTimer = null;
+
+// ---- Deletion safety net (Dec 2026) ----------------------------------------
+// Every record another device's deletion removes from THIS device is first
+// copied into a local "recently deleted" list (IndexedDB via kvSet), so it can
+// be put back with one click from Settings -> Record store. A run that
+// removes more than a few records of one list, or that this device held back
+// from sending, is written to a small local log; js/features/healthalerts.js
+// turns recent entries into a ticker alert. Values never leave the device.
+const TRASH_KEY = 'recsync-trash';
+const TRASH_MAX = 3000;
+const TRASH_DAYS = 60;
+const DEL_LOG_LS = 'recsync-deletion-log';
+const LAST_OK_LS = 'recsync-last-ok';
+let pendingTrash = [];
+let restoreNote = '';
+let trashCache = null;
+
+async function loadTrash(fresh = false) {
+if (trashCache && !fresh) return trashCache;
+const t = await kvGet(TRASH_KEY);
+trashCache = Array.isArray(t) ? t : [];
+return trashCache;
+}
+async function addToTrash(items) {
+const t = await loadTrash(true); // re-read: another tab may have written it
+const cutoff = Date.now() - TRASH_DAYS * 864e5;
+const at = new Date().toISOString();
+const next = [...t.filter((x) => new Date(x.at).getTime() > cutoff), ...items.map((x) => ({ ...x, at }))].slice(-TRASH_MAX);
+trashCache = next;
+await kvSet(TRASH_KEY, next);
+}
+function deletionLog() {
+try { const l = JSON.parse(localStorage.getItem(DEL_LOG_LS) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; }
+}
+function logDeletion(entry) {
+const log = deletionLog();
+const now = Date.now();
+// The same held-back batch is retried every run: log it once per 6 hours.
+if (log.some((e) => e.dir === entry.dir && e.coll === entry.coll && e.count === entry.count && now - new Date(e.at).getTime() < 6 * 3600e3)) return;
+log.push({ ...entry, at: new Date(now).toISOString(), seen: false });
+try { localStorage.setItem(DEL_LOG_LS, JSON.stringify(log.slice(-50))); } catch { /* storage full */ }
+window.dispatchEvent(new CustomEvent('health-alerts-refresh'));
+}
+function dismissDeletionLog() {
+const log = deletionLog().map((e) => ({ ...e, seen: true }));
+try { localStorage.setItem(DEL_LOG_LS, JSON.stringify(log)); } catch { /* storage full */ }
+window.dispatchEvent(new CustomEvent('health-alerts-refresh'));
+}
+function collLabel(coll) { const e = COLLECTIONS.find((x) => x.key === coll); return e ? e.label : coll; }
 
 async function recordsUrl() {
 const { url } = await getConfig();
@@ -214,6 +263,8 @@ if (conflicts.length && ch.coll === 'connections') result = keepBothSides(result
 if (conflicts.length) console.warn(`Record store: ${key} changed on two devices, store value kept for`, conflicts);
 }
 const changed = hashOf(result) !== hashOf(ours);
+// About to remove this device's copy because another device deleted it: keep it in the local trash first.
+if (changed && result === undefined && ours !== undefined) pendingTrash.push({ coll: ch.coll, id: ch.id, label: rowLabel(entry, ch.id, ours), value: JSON.parse(JSON.stringify(ours)) });
 if (changed) putRow(entry, ch.id, result);
 await remember(state, ch.coll, ch.id, ch.rev, ch.deleted, ch.data);
 if (theirs === undefined) delete state.base[key]; else state.base[key] = theirs;
@@ -274,9 +325,25 @@ state.held = Array.isArray(v.held) ? v.held : [];
 adoptFlipSet(state, v.keys || []);
 }
 let changed = false;
+pendingTrash = [];
 for (const ch of incoming) {
 if (isFlag(ch)) continue;
 if (await absorb(state, ch)) changed = true;
+}
+if (pendingTrash.length) {
+const removed = pendingTrash;
+pendingTrash = [];
+await addToTrash(removed);
+const byColl = new Map();
+removed.forEach((x) => byColl.set(x.coll, (byColl.get(x.coll) || 0) + 1));
+byColl.forEach((n, coll) => {
+const entry = COLLECTIONS.find((e) => e.key === coll);
+const left = entry ? rowsOf(entry, data[coll]).size : 0;
+if (n > MAX_DELETES_PER_RUN && n > (left + n) * 0.1) {
+logDeletion({ dir: 'in', coll, count: n, of: left + n });
+console.warn(`Record store: another device deleted ${n} of ${left + n} ${collLabel(coll)} rows; copies kept in Recently deleted.`);
+}
+});
 }
 state.cursor = cursor;
 if (changed) await rerender();
@@ -322,6 +389,7 @@ let held = '';
 if (heldDeletes.length) {
 const summary = [...new Set(heldDeletes)].map((c) => `${c} (${delBy.get(c)})`).join(', ');
 held = `Held back deletions this device was about to send, as too many at once: ${summary}. Nothing was deleted from the store.`;
+[...new Set(heldDeletes)].forEach((c) => logDeletion({ dir: 'held', coll: c, count: delBy.get(c), of: liveKnown.get(c) || 0 }));
 console.warn(`Record store: ${held}`);
 }
 let sent = 0, conflicts = 0, changed = false;
@@ -443,6 +511,7 @@ const result = await push(state);
 if (!result.conflicts) await autoSwitch(state);
 await kvSet(STATE_KEY, state);
 lastError = result.held || '';
+try { localStorage.setItem(LAST_OK_LS, new Date().toISOString()); } catch { /* storage full */ }
 if (result.changed) await rerender();
 if (result.conflicts) schedule();
 return result;
@@ -527,13 +596,57 @@ const issueHtml = (x) => {
 const groups = [['missing', 'Not in the store yet', x.c.missing], ['differ', 'Different in the store', x.c.differ], ['extra', 'Only in the store', x.c.extra]].filter((g) => g[2].length);
 return `<div class="rs-issue"><div class="rs-issue-head">${x.tab}<span class="rs-pill bad">${x.bad} of ${x.c.local}</span><span class="rs-act">${x.action}</span></div>${groups.map(([k, label, list]) => `<div class="rs-issue-row"><span class="rs-issue-kind ${k}">${label}</span><span>${listHtml(list)}</span></div>`).join('')}</div>`;
 };
-const heldNote = lastError && /^Held back/.test(lastError) ? `<div class="rs-alert">${esc(lastError)}</div>` : '';
+const heldNote = (lastError && /^Held back/.test(lastError) ? `<div class="rs-alert">${esc(lastError)}</div>` : '') + (restoreNote ? `<div class="rs-summary ok"><strong>${esc(restoreNote)}</strong></div>` : '');
+restoreNote = '';
 return `<div class="rs-summary ${problems.length ? 'warn' : 'ok'}"><strong>${problems.length ? `${problems.length} list${problems.length === 1 ? ' needs' : 's need'} attention` : 'Everything matches'}</strong><span>${fine.length} matching</span><span>${r.flipped.length} read from the store</span><span>Signed in as <strong>${esc(r.user || '?')}</strong></span></div>
 ${heldNote}
 ${problems.length ? `<div class="settings-note" style="margin:6px 0;">Differences usually clear on the next sync; one that stays is worth a look.</div>${problems.map(issueHtml).join('')}` : ''}
 <details class="rs-all"${problems.length ? '' : ' open'}><summary>All lists (${items.length})</summary>
 <div class="rs-table-wrap"><table class="rs-table"><thead><tr><th>List</th><th class="rs-num">Rows</th><th>Check</th><th>Source</th><th></th></tr></thead><tbody>${[...problems, ...fine].map(rowHtml).join('')}</tbody></table></div></details>
+${deletionsHtml()}
 ${outsideHtml()}`;
+}
+
+// The local deletion log and the "recently deleted" list, each record restorable.
+function deletionsHtml() {
+const log = deletionLog().slice(-10).reverse();
+const trash = (trashCache || []).slice().reverse();
+const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const logHtml = log.length ? `<div class="settings-note" style="margin:8px 0 4px;"><strong>Large deletions seen on this device</strong></div><ul class="ha-dellog">${log.map((e) => `<li>${esc(when(e.at))}: ${e.dir === 'held' ? 'this device held back sending' : 'another device deleted'} ${e.count}${e.of ? ` of ${e.of}` : ''} ${esc(collLabel(e.coll))}${e.dir === 'held' ? ' (nothing was deleted)' : ''}</li>`).join('')}</ul>` : '';
+if (!trash.length) return logHtml;
+const groups = new Map();
+trash.forEach((x) => { if (!groups.has(x.coll)) groups.set(x.coll, []); groups.get(x.coll).push(x); });
+const groupHtml = [...groups].map(([coll, rows]) => `<div class="rs-issue"><div class="rs-issue-head"><span>${esc(collLabel(coll))}</span><span class="rs-pill empty">${rows.length}</span><span class="rs-act"><button class="sync-btn sm inline" type="button" data-trash-restore-coll="${esc(coll)}">Restore all ${rows.length}</button></span></div>
+<div class="rs-issue-row"><span>${rows.slice(0, 30).map((x) => `<span class="ha-trash-item">${esc(x.label || x.id)} <span class="ha-sub">${esc(when(x.at))}</span> <button class="sync-btn sm inline" type="button" data-trash-restore="${esc(x.coll)}${SEP}${esc(x.id)}">Restore</button></span>`).join('')}${rows.length > 30 ? ` and ${rows.length - 30} more` : ''}</span></div></div>`).join('');
+return `${logHtml}<details class="rs-all" id="record-store-trash"><summary>Recently deleted here (${trash.length})</summary><div class="settings-note" style="margin:6px 0;">Records another device's deletion removed from this device in the last ${TRASH_DAYS} days. Restoring puts the record back and sends it to the store again.</div>${groupHtml}</details>`;
+}
+
+// Puts trashed records back (only where the record is not already present again).
+async function restoreDeleted(keys) {
+const t = await loadTrash(true);
+const want = new Set(keys);
+let restored = 0;
+const keep = [];
+t.forEach((x) => {
+const k = `${x.coll}${SEP}${x.id}`;
+if (!want.has(k)) { keep.push(x); return; }
+want.delete(k);
+const entry = COLLECTIONS.find((e) => e.key === x.coll);
+if (!entry) { keep.push(x); return; }
+if (rowsOf(entry, data[x.coll]).get(x.id) === undefined) { putRow(entry, x.id, x.value); restored++; }
+});
+trashCache = keep;
+await kvSet(TRASH_KEY, keep);
+if (restored) { queueSave(); await rerender(); schedule(); }
+return restored;
+}
+async function recentlyDeleted() { return (await loadTrash(true)).slice(); }
+
+// For health alerts: is the record store syncing, and when did it last succeed?
+function recordSyncHealth() {
+let lastOk = '';
+try { lastOk = localStorage.getItem(LAST_OK_LS) || ''; } catch { /* no storage */ }
+return { checked: checkedServer, active, lastOk, lastError, held: /^Held back/.test(lastError || '') };
 }
 
 // Settings -> Sync -> Record store: one button, one report per collection.
@@ -544,10 +657,17 @@ const btn = document.getElementById('record-store-check-btn');
 const out = document.getElementById('record-store-status');
 if (!btn || !out) return;
 out.addEventListener('click', async (ev) => {
-const t = ev.target.closest('[data-flip-on],[data-flip-off],[data-flip-clear]');
+const t = ev.target.closest('[data-flip-on],[data-flip-off],[data-flip-clear],[data-trash-restore],[data-trash-restore-coll]');
 if (!t) return;
 t.disabled = true;
 try {
+if (t.dataset.trashRestore || t.dataset.trashRestoreColl) {
+const keys = t.dataset.trashRestore ? [t.dataset.trashRestore] : (trashCache || []).filter((x) => x.coll === t.dataset.trashRestoreColl).map((x) => `${x.coll}${SEP}${x.id}`);
+const n = await restoreDeleted(keys);
+restoreNote = n ? `Restored ${n} record${n === 1 ? '' : 's'}; they are sent to the store on the next sync.` : 'Nothing restored: those records are already back.';
+btn.click();
+return;
+}
 if (t.dataset.flipClear) setFlippedLocal([]);
 else await setCollectionFlipped(t.dataset.flipOn || t.dataset.flipOff, !!t.dataset.flipOn);
 btn.click();
@@ -592,6 +712,7 @@ if (bad.length) console.error(`Record store: ${bad.length} data key${bad.length 
 
 async function initRecordSync() {
 bindRecordStoreCheck();
+loadTrash().catch(() => {});
 bindStoreRestore();
 warnUnregistered();
 if (!(await ping())) return;
@@ -630,4 +751,4 @@ if (bucket && !state.rows[key][2] && !local.has(key)) bucket.extra.push(id);
 return { active: true, user: serverInfo && serverInfo.user, collections: [...byColl.values()], flipped: flippedKeys(), held: state.held || [], autoSwitched: state.autoSwitched || [] };
 }
 
-export { reportHtml, initRecordSync, runOnce as syncRecordsNow, compareWithStore, flippedKeys, setCollectionFlipped, keepBothSides };
+export { reportHtml, initRecordSync, runOnce as syncRecordsNow, compareWithStore, flippedKeys, setCollectionFlipped, keepBothSides, deletionLog, dismissDeletionLog, recentlyDeleted, restoreDeleted, recordSyncHealth };

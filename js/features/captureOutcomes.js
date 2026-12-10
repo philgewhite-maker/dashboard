@@ -72,6 +72,31 @@ source: ctx.source || null,
 });
 },
 },
+// A list of things to build, one per line: the body of an email with the
+// "zxc B" subject marker (or a mail rule pointing here), or any captured
+// text. Each line becomes a build task in the Dashboard project's Build
+// group with the With Claude context (taskbatches.js importBuildList).
+buildList: {
+label: 'Things to build (one task per line)',
+commitMode: 'direct',
+aiCost: 'none',
+tab: 'tasks',
+successBanner: () => "Added to the Dashboard project's Build group.",
+run: async (ctx) => {
+let text = ctx.notes || '';
+if (ctx.mailMessageId) {
+try {
+const { getMessageDetail } = await import('../googlemail.js');
+const detail = await getMessageDetail(ctx.mailMessageId);
+text = (detail && detail.bodyText) || text;
+} catch (err) { console.warn('[buildList] could not read the email body', err); }
+}
+if (!String(text).trim()) text = String(ctx.title || '').replace(/\bzxc\s+[a-z]\b/i, '').trim();
+const { importBuildList } = await import('./taskbatches.js');
+const res = importBuildList(text, { source: ctx.source || null });
+if (!res.added && !res.skipped) throw new Error('No lines to turn into tasks.');
+},
+},
 reading: {
 label: 'Reading list',
 commitMode: 'direct',

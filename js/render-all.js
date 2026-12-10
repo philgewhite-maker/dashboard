@@ -39,6 +39,10 @@ import { renderTelegramFamily } from './features/telegramfamily.js';
 // showing the old data until a reload.
 import { renderLetting } from './features/letting.js';
 import { renderLoans } from './features/loans.js';
+import { renderMoneyPlan } from './features/moneyplan.js';
+import { renderChildArrangements } from './features/childarrangements.js';
+import { renderMarriottPoints } from './features/marriottpoints.js';
+import { renderTaskBatches } from './features/taskbatches.js';
 import { renderTicker } from './features/ticker.js';
 import { renderWifiPresence } from './features/wifipresence.js';
 import { renderLeave } from './features/leave.js';
@@ -90,6 +94,11 @@ const RENDERERS = [
   [renderTelegramFamily, 'settings'],
   [renderLetting, 'finances'],
   [renderLoans, 'finances'],
+  [renderMoneyPlan, 'finances'],
+  [renderChildArrangements, 'family'],
+  [renderChildArrangements, 'travel'],
+  [renderMarriottPoints, 'travel'],
+  [renderTaskBatches, 'overview'],
   [renderTicker, null],
   [renderLeave, 'travel'],
   [renderBooks, 'family'],

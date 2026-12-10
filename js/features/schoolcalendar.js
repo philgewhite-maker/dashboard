@@ -20,8 +20,49 @@ import { data, queueSave, SCHOOL_CALENDAR_SITES } from '../state.js';
 import { escapeHtml, uid, todayStr, dateStrAdd, daysSince, stripHtmlForExtraction, MISSING_KEY_LINK_HTML } from '../utils.js';
 import { fetchPageHtml } from '../files.js';
 import { canAttemptGoogleAction, hasCalendarWrite } from '../sync/googleauth.js';
+import { checkSchoolFees, schoolFeesHtml, bindSchoolFees, setSchoolFeesSite } from './schoolfees.js';
 
 const CHECK_INTERVAL_DAYS = 7;
+
+// The fees page per site, kept here rather than on SCHOOL_CALENDAR_SITES
+// (state.js) so a site entry there can still override it with its own
+// feesUrl. Only one school's fees feed the money plan.
+// Fees are checked on their own cycle: weekly from 1 March (the school
+// publishes next year's fees ahead of its 1 May re-enrolment deadline)
+// until that year's page has been read, with the same no-AI hash gate.
+const SITE_FEES = {
+charlotte: {
+feesUrl: 'https://www.britishschool-zagreb.hr/fees',
+feesGuidance: 'Tuition is quoted per "Years (Grades)" band with MONTHLY and ANNUALLY columns, paid in ten monthly instalments; the enrolment fee table has PRIMARY SCHOOL and HIGH SCHOOL columns -- use the RE-ENROLLMENT (RETURNING PUPILS) row, mapping primary to Years 1-8 and high school to Years 9-13.',
+},
+};
+function feesSiteFor(site) {
+const extra = SITE_FEES[site.key] || {};
+const feesUrl = site.feesUrl || extra.feesUrl;
+return feesUrl ? { ...site, ...extra, feesUrl, feesGuidance: site.feesGuidance || extra.feesGuidance || '' } : null;
+}
+function feesDue(site) {
+const today = todayStr();
+const year = Number(today.slice(0, 4));
+if (today < `${year}-03-01`) return false;
+const st = checksStore()[site.key] || {};
+if (st.feesFoundYear === year) return false;
+if (st.feesCheckedAt && daysSince(st.feesCheckedAt) < CHECK_INTERVAL_DAYS) return false;
+return true;
+}
+async function runFeesCheck(site, { force = false } = {}) {
+const fs = feesSiteFor(site);
+if (!fs) return null;
+const result = await checkSchoolFees(fs, { force, hashText, fetchPageHtml });
+const checks = checksStore();
+const year = Number(todayStr().slice(0, 4));
+// "Found this year" once the page lists fees for the school year that
+// starts this September (or later).
+const found = result.changed ? result.schoolYear >= `${year}-` : (checks[site.key] || {}).feesFoundYear === year;
+checks[site.key] = { ...(checks[site.key] || {}), feesCheckedAt: new Date().toISOString(), ...(found ? { feesFoundYear: year } : {}) };
+queueSave();
+return result;
+}
 
 // A cheap, deterministic digest -- djb2, the smallest well-known string
 // hash that's good enough here: this only ever needs to answer "did the
@@ -297,6 +338,19 @@ reportCheck(`school-calendar-${site.key}`, false, err.message || String(err));
 results.push({ label: site.label, state: 'failed', error: err.message || String(err), missingKey: err.name === 'MissingKeyError' });
 }
 }
+for (const site of SCHOOL_CALENDAR_SITES) {
+if (!feesSiteFor(site) || (!force && !feesDue(site))) continue;
+const { reportCheck } = await import('./sitehealth.js');
+try {
+const r = await runFeesCheck(site, { force });
+reportCheck(`school-fees-${site.key}`, true, r && r.changed ? `Fees read for ${r.schoolYear} -- ${r.bands} band(s).` : 'No change.');
+results.push({ label: `${site.label} fees`, state: r && r.changed ? 'fees' : 'unchanged', schoolYear: r && r.schoolYear });
+} catch (err) {
+console.error(`School fees check failed (${site.label}):`, err);
+reportCheck(`school-fees-${site.key}`, false, err.message || String(err));
+results.push({ label: `${site.label} fees`, state: 'failed', error: err.message || String(err), missingKey: err.name === 'MissingKeyError' });
+}
+}
 renderSchoolCalendar();
 return results;
 }
@@ -307,6 +361,7 @@ if (!results.length) return 'Nothing to check.';
 return results.map((r) => {
 if (r.state === 'failed') return `${escapeHtml(r.label)}: failed &mdash; ${r.missingKey ? `needs your Anthropic key in ${MISSING_KEY_LINK_HTML}` : escapeHtml(r.error)}`;
 if (r.state === 'changed') return `${escapeHtml(r.label)}: ${r.periods} period${r.periods === 1 ? '' : 's'} found`;
+if (r.state === 'fees') return `${escapeHtml(r.label)}: read for ${escapeHtml(r.schoolYear || '')}`;
 return `${escapeHtml(r.label)}: no change`;
 }).join(' &middot; ');
 }
@@ -365,9 +420,13 @@ function renderSchoolCalendar() {
 const el = document.getElementById('school-calendar-list');
 if (!el) return;
 const updates = data.schoolCalendarUpdates || [];
-el.innerHTML = updates.length
+el.innerHTML = (updates.length
 ? updates.map(updateHtml).join('')
-: '<div class="settings-note" style="margin:0;">No changes detected yet -- checked weekly from 1 May each year, no AI involved unless one actually is. Per-site status: <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#site-health-row-school-calendar-charlotte">Site health</span>.</div>';
+: '<div class="settings-note" style="margin:0;">No changes detected yet -- checked weekly from 1 May each year, no AI involved unless one actually is. Per-site status: <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#site-health-row-school-calendar-charlotte">Site health</span>.</div>')
++ schoolFeesHtml();
+const feesSite = SCHOOL_CALENDAR_SITES.find((x) => feesSiteFor(x));
+if (feesSite) setSchoolFeesSite(feesSite.key);
+bindSchoolFees(el, renderSchoolCalendar, feesSite ? () => runFeesCheck(feesSite, { force: true }) : null);
 el.querySelectorAll('[data-school-push]').forEach((btn) => {
 btn.addEventListener('click', () => {
 const sep = btn.dataset.schoolPush.indexOf(':');

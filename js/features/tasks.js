@@ -17,6 +17,8 @@ import { safeHref } from '../utils.js';
 import { data, queueSave, TASK_BUCKETS, SHOPPING_CONTEXTS, blankTask } from '../state.js';
 import { photoDelete } from '../db.js';
 import { uid, todayStr, dateStrAdd, escapeHtml, affiliateLink, hydratePhotoBackgrounds, resizeImageToBlob, daysUntil, daysSince, scrollAndFlash, looksLikeUrl, prettyUrl, bindBackdropClose } from '../utils.js';
+import { legacyRule, nextOccurrence, describeRule, ruleEditorHtml, readRuleEditor } from '../daterules.js';
+import { TASK_KINDS, TASK_MINUTES, TASK_NOISE } from './taskbatches.js';
 import { uploadAttachment, storePhoto, deleteAttachment, openAttachment, formatBytes } from '../files.js';
 
 const BUCKET_LABEL = Object.fromEntries(TASK_BUCKETS.map((b) => [b.bucket, b.label]));
@@ -63,6 +65,17 @@ while (next <= today && k < 4000) next = step(base, ++k);
 return next;
 }
 
+// A task's repeat as a date rule (js/daterules.js): a custom rule
+// ('3rd Saturday of the month') or one of the old fixed choices.
+function repeatRuleOf(t) {
+if (t.repeat === 'custom') return t.repeatRule || null;
+return REPEAT_LABELS[t.repeat] ? legacyRule(t.repeat) : null;
+}
+function repeatLabelOf(t) {
+const rule = repeatRuleOf(t);
+return rule ? describeRule(rule) : '';
+}
+
 function toggleTaskDone(id, done) {
 const t = taskById(id);
 if (!t) return;
@@ -70,6 +83,15 @@ if (!t) return;
 // the next due date, and a note of when it was last done.
 if (done && t.repeat && REPEAT_LABELS[t.repeat]) {
 t.due = nextRepeatDate(t.due, t.repeat);
+t.lastDoneAt = new Date().toISOString();
+return;
+}
+// A custom rule: the next date the rule gives after today (or after the
+// current due date, if it was ticked early), so it stays on its rule.
+if (done && t.repeat === 'custom' && t.repeatRule) {
+const today = todayStr();
+const after = t.due && t.due > today ? t.due : today;
+t.due = nextOccurrence(t.repeatRule, after, { anchor: t.due || today }) || t.due;
 t.lastDoneAt = new Date().toISOString();
 return;
 }
@@ -228,7 +250,8 @@ return `<span class="task-kidcount">${doneKids}/${kids.length}</span>`;
 
 function dateBadgeHtml(t) {
 if (t.bucket === 'done') return '';
-const repeatChip = t.repeat && REPEAT_LABELS[t.repeat] ? ` <span class="task-badge" title="Repeats: ticking it done moves the due date on">&#8635; ${escapeHtml(REPEAT_LABELS[t.repeat])}</span>` : '';
+const repeatLabel = repeatLabelOf(t);
+const repeatChip = repeatLabel ? ` <span class="task-badge" title="Repeats: ticking it done moves the due date on">&#8635; ${escapeHtml(repeatLabel)}</span>` : '';
 if (t.due) {
 const dn = daysUntil(t.due);
 const cls = dn < 0 ? 'overdue' : dn <= 2 ? 'soon' : '';
@@ -418,9 +441,13 @@ ${TASK_BUCKETS.map((b) => `<option value="${b.bucket}"${b.bucket === t.bucket ? 
 </select></label>
 <label>Due<input type="date" data-task-field="due" data-task-id="${t.id}" value="${escapeHtml(t.due || '')}"></label>
 <label>Bring forward<input type="date" data-task-field="bringForward" data-task-id="${t.id}" value="${escapeHtml(t.bringForward || '')}"></label>
-<label title="Ticking it done moves the due date on and keeps the task, instead of finishing it">Repeats<select data-task-field="repeat" data-task-id="${t.id}"><option value="">Never</option>${Object.entries(REPEAT_LABELS).map(([k, label]) => `<option value="${k}"${t.repeat === k ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}</select></label>
+<label title="Ticking it done moves the due date on and keeps the task, instead of finishing it">Repeats<select data-task-field="repeat" data-task-id="${t.id}"><option value="">Never</option>${Object.entries(REPEAT_LABELS).map(([k, label]) => `<option value="${k}"${t.repeat === k ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}<option value="custom"${t.repeat === 'custom' ? ' selected' : ''}>Custom rule…</option></select></label>
 <label>Part of${taskPickerHtml(t)}</label>
+<label title="Roughly how long it takes, so short ones can be batched">Takes<select data-task-field="estMins" data-task-id="${t.id}"><option value="">Not set</option>${TASK_MINUTES.map((m) => `<option value="${m.value}"${String(t.estMins ?? '') === String(m.value) ? ' selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}</select></label>
+<label title="What kind of work it is, for batching (deploy steps, research, calls...)">Kind<select data-task-field="kind" data-task-id="${t.id}"><option value="">Not set</option>${TASK_KINDS.map((k) => `<option value="${k.value}"${t.kind === k.value ? ' selected' : ''}>${escapeHtml(k.label)}</option>`).join('')}</select></label>
+<label title="Whether it needs quiet, or makes noise -- with guests in, neither fits">Noise<select data-task-field="noise" data-task-id="${t.id}"><option value="">Either</option>${TASK_NOISE.map((n) => `<option value="${n.value}"${t.noise === n.value ? ' selected' : ''}>${escapeHtml(n.label)}</option>`).join('')}</select></label>
 </div>
+${t.repeat === 'custom' ? `<div class="task-repeat-rule">Repeats ${ruleEditorHtml(t.repeatRule, `task-${t.id}`)}${t.due ? '' : ' <span class="settings-note" style="margin:0;">Set a due date for the first one.</span>'}</div>` : ''}
 <label class="full">Reference link (OneNote, doc, anything)<input type="text" autocomplete="off" placeholder="https://…" data-task-field="link" data-task-id="${t.id}" value="${escapeHtml(t.link || '')}"></label>
 ${t.link ? `<a class="task-link" href="${escapeHtml(safeHref(affiliateLink(t.link)))}" target="_blank" rel="noopener">Open reference &#8599;</a>` : ''}
 ${t.source ? `<div class="task-source">From ${escapeHtml(t.source.kind)}: ${t.source.url ? `<a href="${escapeHtml(safeHref(affiliateLink(t.source.url)))}" target="_blank" rel="noopener">${escapeHtml(t.source.label)}</a>${originLinkHtml(t) ? ' ' + originLinkHtml(t) : ''}` : originLinkHtml(t) ? originLinkHtml(t) : t.source.ideaId ? `<span class="inline-goto-link" data-goto-tab="business" data-goto-target="[data-idea-row='${escapeHtml(t.source.ideaId)}']" title="Open the idea on the Business tab">${escapeHtml(t.source.label)}</span>` : t.source.recipeId ? `<span class="inline-goto-link" data-goto-tab="menu" data-goto-target="[data-recipe-row='${escapeHtml(t.source.recipeId)}']" title="Open the recipe on the Menu tab">${escapeHtml(t.source.label)}</span>` : escapeHtml(t.source.label)}</div>` : ''}
@@ -919,7 +946,21 @@ t.parentId = input.value || null;
 }
 } else {
 t[field] = input.value;
+if (field === 'repeat' && input.value === 'custom' && !t.repeatRule) t.repeatRule = { type: 'nthWeekday', nth: 3, weekday: 6, every: 1 };
+if (field === 'estMins') t.estMins = input.value === '' ? null : Number(input.value);
 }
+renderTasks();
+queueSave();
+});
+});
+
+// A custom repeat rule's dropdowns (js/daterules.js editor).
+root.querySelectorAll('[data-rule^="task-"]').forEach((input) => {
+input.addEventListener('change', () => {
+const prefix = input.dataset.rule;
+const t = taskById(prefix.slice(5));
+if (!t) return;
+t.repeatRule = readRuleEditor(input.closest('.date-rule-editor') || root, prefix);
 renderTasks();
 queueSave();
 });
@@ -1218,4 +1259,4 @@ revealTask(chip.dataset.openTask);
 });
 }
 
-export { renderTasks, initTasks, captureTask, isDormant, setNotionPanel, revealTask, taskChipHtml, bindTaskChips, isPriorityTask, buildChildrenMap, childCountHtml, contextChipsHtml, dateBadgeHtml, toggleTaskDone, displayTaskTitle, taskById };
+export { repeatRuleOf, repeatLabelOf, renderTasks, initTasks, captureTask, isDormant, setNotionPanel, revealTask, taskChipHtml, bindTaskChips, isPriorityTask, buildChildrenMap, childCountHtml, contextChipsHtml, dateBadgeHtml, toggleTaskDone, displayTaskTitle, taskById };

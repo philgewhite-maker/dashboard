@@ -570,7 +570,27 @@ function activeItems() {
 const mine = (data.ticker.items || []).filter((i) => !i.hidden);
 const seen = new Set(mine.map(keyFor));
 const extra = [...travelItems(), ...cassBonusItems(), ...yearlyPerkItems(), ...siteHealthFailureItems(), ...modelUpgradeItems(), ...deadVoidItems(), ...claudeUsageItems(), ...incompleteSetItems(), ...heatingAlertItems()].filter((i) => !seen.has(keyFor(i)));
-return [...mine, ...extra];
+// Health alerts lead the strip: a missing key or a bulk deletion is the one
+// thing on it that must not scroll past unseen.
+return [...healthAlertTickerItems(), ...mine, ...extra];
+}
+
+// One red tile while js/features/healthalerts.js has anything to fix --
+// missing device settings, a quiet pipeline, a large deletion. Started from
+// here (the ticker always renders) so it needs no wiring of its own.
+let healthAlertsMod = null;
+let healthAlertsLoading = false;
+function healthAlertTickerItems() {
+if (!healthAlertsMod) {
+if (!healthAlertsLoading) {
+healthAlertsLoading = true;
+import('./healthalerts.js').then((m) => { healthAlertsMod = m; m.ensureHealthAlerts(() => renderTicker()); }).catch((e) => console.warn('[ticker] health alerts unavailable', e));
+}
+return [];
+}
+const all = healthAlertsMod.healthAlerts();
+if (!all.length) return [];
+return [{ id: 'auto-healthalerts', kind: 'healthalerts', auto: true, count: all.length, bad: all.filter((a) => a.level === 'bad').length, top: all[0], all }];
 }
 
 // ---- The share scheme -----------------------------------------------------
@@ -796,6 +816,12 @@ return tile('Stock', item.count === 1 ? '1 set' : `${item.count} sets`, '',
 `Missing a piece: ${names.join(' · ')}. Inventory — Shopping tab.`,
 { auto: true, gotoTab: 'shopping', gotoTarget: '#inventory-list' });
 }
+if (item.kind === 'healthalerts') {
+const value = item.count === 1 ? escapeHtml(item.top.title) : item.bad ? `${item.bad} to fix${item.count > item.bad ? `, ${item.count - item.bad} to check` : ''}` : `${item.count} to check`;
+return tile('Alert', `<span class="tick-alert">${value}</span>`, '',
+`${item.all.map((a) => a.title).join(' · ')}. Click to see what to do.`,
+{ auto: true, gotoTab: 'settings', gotoTarget: '#health-alerts-panel' });
+}
 if (item.kind === 'sitehealth') {
 const { check, row } = item.worst;
 // Naming the check directly in the tile's own value, not just its
@@ -950,6 +976,7 @@ case 'holding': return 'Holding';
 case 'cass': return 'CASS';
 case 'yearlyperk': return 'Perk';
 case 'sitehealth': return 'Checks';
+case 'healthalerts': return 'Alert';
 case 'modelcheck': return 'Models';
 case 'claudeusage': return 'Claude';
 default: return item.kind;

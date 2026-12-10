@@ -34,8 +34,10 @@ res = await fetch(`${url}?fields=claudeSubscriptionUsage,agentInbox`, { headers:
 } catch {
 return; // offline or misconfigured -- same quiet-skip resilience pull() already has
 }
-if (!res.ok) return;
+if (!res.ok) { try { localStorage.setItem('agent-staging-last-error', JSON.stringify({ at: new Date().toISOString(), status: res.status })); } catch { /* storage full */ } return; }
 const body = await res.json();
+// Health alerts (js/features/healthalerts.js) flag a mailbox nobody has drained for a day.
+try { localStorage.setItem('agent-staging-last-ok', new Date().toISOString()); localStorage.removeItem('agent-staging-last-error'); } catch { /* storage full */ }
 const { rev, claudeSubscriptionUsage, agentInbox } = body;
 let changed = false;
 if (claudeSubscriptionUsage) {

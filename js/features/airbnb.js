@@ -814,9 +814,29 @@ return cleanerClaims().get(`${reservation.id}:${edge}`) || null;
 // plannerAddOpenKeys).
 const openCleanerForms = new Set();
 
+// Same-day turnover: another live stay in the same listing leaves on this
+// stay's check-in day (checkin edge) or arrives on its checkout day
+// (checkout edge), so the clean has to happen between 11:00 and 15:00.
+function isSameDayTurnover(reservation, edge) {
+const day = edge === 'checkin' ? reservation.checkin : reservation.checkout;
+return data.airbnbReservations.some((o) => o.id !== reservation.id && o.listingId === reservation.listingId && notCancelled(o)
+&& (edge === 'checkin' ? o.checkout === day : o.checkin === day));
+}
+// Weekday or weekend, because a weekday clean usually means paying
+// someone and a weekend one can be done yourself. Plus the same-day "!".
+function cleanDayTagHtml(reservation, edge, date) {
+const d = new Date(`${date}T00:00:00`);
+if (isNaN(d)) return '';
+const dow = d.getDay();
+const weekend = dow === 0 || dow === 6;
+const name = d.toLocaleDateString('en-GB', { weekday: 'short' });
+const same = isSameDayTurnover(reservation, edge);
+return `<span class="clean-day ${weekend ? 'wkend' : 'wkday'}" title="${weekend ? 'Weekend clean: one you could do yourself' : 'Weekday clean: probably needs a cleaner'}">${name}</span>${same ? '<span class="clean-sameday" title="Same-day turnover: the next guest arrives the day this one leaves, so the clean must fit between check-out and check-in">!</span>' : ''}`;
+}
+
 function cleanerChipHtml(reservation, edge) {
 const match = findCleanerMatch(reservation, edge);
-const label = edge === 'checkin' ? '&rarr;&#129529;' : '&#129529;&rarr;';
+const label = `${edge === 'checkin' ? '&rarr;&#129529;' : '&#129529;&rarr;'}${cleanDayTagHtml(reservation, edge, match ? match.date : (edge === 'checkin' ? reservation.checkin : reservation.checkout))}`;
 const edgeName = edge === 'checkin' ? 'Check-in clean' : 'Check-out clean';
 const here = match ? cleanerPresence(match.name) : '';
 if (match) return `<span class="cal-badge cleaner-chip${here === 'live' ? ' wifi-live' : here === 'today' ? ' wifi-seen' : ''}" title="${edgeName}${here === 'live' ? `: ${escapeHtml(match.name)} is on the Wi-Fi now` : here === 'today' ? `: ${escapeHtml(match.name)} was on the Wi-Fi today` : ''}">${label} ${formatAirbnbDate(match.date)} &middot; ${escapeHtml(match.name)} <span class="tag-x" data-airbnb-cleaner-unassign="${reservation.id}:${edge}" title="Un-assign this clean from this stay. The calendar event stays where it is; it just stops counting for this ${edge === 'checkin' ? 'check-in' : 'check-out'}.">&times;</span></span>`;
@@ -881,6 +901,16 @@ return who ? `${room} · ${who[0].toUpperCase()}` : room;
 }
 const AIRBNB_LOGO = '<svg class="airbnb-logo" viewBox="0 0 24 24" width="15" height="15" role="img" aria-label="Airbnb"><title>Airbnb</title><path fill="currentColor" d="M12.001 18.275c-1.353-1.697-2.148-3.184-2.413-4.457-.263-1.027-.16-1.848.291-2.465.477-.71 1.188-1.056 2.121-1.056s1.643.345 2.12 1.063c.446.61.558 1.432.286 2.465-.291 1.298-1.085 2.785-2.412 4.458zm9.601 1.14c-.185 1.246-1.034 2.28-2.2 2.783-2.253.98-4.483-.583-6.392-2.704 3.157-3.951 3.74-7.028 2.385-9.018-.795-1.14-1.933-1.695-3.394-1.695-2.944 0-4.563 2.49-3.927 5.382.37 1.565 1.352 3.343 2.917 5.332-.98 1.085-1.91 1.856-2.732 2.333-.636.344-1.245.558-1.828.609-2.679.399-4.778-2.2-3.825-4.88.132-.345.395-.98.845-1.961l.025-.053c1.464-3.178 3.242-6.79 5.285-10.795l.053-.132.58-1.116c.45-.822.635-1.19 1.351-1.643.346-.21.77-.315 1.246-.315.954 0 1.698.558 2.016 1.007.158.239.345.557.582.953l.558 1.089.08.159c2.041 4.004 3.821 7.608 5.279 10.794l.026.025.533 1.22.318.764c.243.613.294 1.222.213 1.858zm1.22-2.39c-.186-.583-.505-1.271-.9-2.094v-.03c-1.889-4.006-3.642-7.608-5.307-10.844l-.111-.163C15.317 1.461 14.468 0 12.001 0c-2.44 0-3.476 1.695-4.535 3.898l-.081.16c-1.669 3.236-3.421 6.843-5.308 10.849v.053l-.559 1.22c-.21.504-.317.768-.345.847C-.172 20.74 2.611 24 5.98 24c.027 0 .132 0 .265-.027h.372c1.75-.213 3.554-1.325 5.384-3.317 1.829 1.989 3.635 3.104 5.382 3.317h.372c.133.027.239.027.265.027 3.37.003 6.152-3.261 4.802-6.975z"/></svg>';
 
+// Arrival/departure times and early/late requests, only when set.
+function stayTimesHtml(r) {
+const bits = [];
+if (r.arrivalTime) bits.push(`<span class="stay-time" title="Arriving at ${escapeHtml(r.arrivalTime)}">&rarr;${escapeHtml(r.arrivalTime)}</span>`);
+if (r.earlyRequested) bits.push('<span class="stay-time req" title="Asked for an early check-in">Early</span>');
+if (r.departureTime) bits.push(`<span class="stay-time" title="Leaving at ${escapeHtml(r.departureTime)}">${escapeHtml(r.departureTime)}&rarr;</span>`);
+if (r.lateRequested) bits.push('<span class="stay-time req" title="Asked for a late check-out">Late</span>');
+return bits.join('');
+}
+
 function reservationRowHtml(r) {
 const listing = data.airbnbListings.find((l) => l.id === r.listingId);
 if (!listing) return '';
@@ -905,7 +935,7 @@ return `<div class="cal-row stay-row" data-airbnb-row="${r.id}">
 <div class="cal-head">
 <span class="cal-name" title="${escapeHtml(label)}"><span class="dot ${escapeHtml(listing.colour)}"></span>${escapeHtml(shortListingLabel(label))}</span>
 <input type="text" autocomplete="off" class="tag-add-input stay-guest${wifi ? (wifi.live ? ' wifi-live' : ' wifi-seen') : ''}"${wifi ? ` title="${wifi.live ? 'On the guest Wi-Fi now' : 'Devices seen on the guest Wi-Fi'}: open the stay's details for times"` : ''} placeholder="${escapeHtml(pend && pend.guestName ? `${pend.guestName} (pending)` : 'Guest name')}" data-airbnb-res-field="guestName" data-airbnb-res-id="${r.id}" value="${escapeHtml(r.guestName)}">
-<span class="cal-badge ${escapeHtml(listing.colour)}" title="${escapeHtml(lengthLabel)}">${escapeHtml(formatAirbnbRange(r.checkin, r.checkout))} &middot; ${nights <= 0 ? 'day' : `${nights}n`}</span>
+<span class="cal-badge ${escapeHtml(listing.colour)}" title="${escapeHtml(lengthLabel)}">${escapeHtml(formatAirbnbRange(r.checkin, r.checkout))} &middot; ${nights <= 0 ? 'day' : `${nights}n`}</span>${stayTimesHtml(r)}
 </div>
 <div class="cal-turn-row">
 ${isLong ? `<span class="settings-note" style="margin:0;" title="One let paid by a schedule of income entries in Letting income. The entries are unchanged; this stay only says the nights are one let.">Long let &middot; ${r.paymentIds.length} payments</span>` : `<input type="number" step="0.01" min="0" class="tag-add-input" placeholder="${escapeHtml(pend && pend.payout != null ? `£${Math.round(pend.payout)} if accepted` : 'Income £')}" data-airbnb-res-field="income" data-airbnb-res-id="${r.id}" value="${r.income ?? ''}" style="max-width:86px;" title="What this stay earned. The owner's share becomes a debt on the checkout date — see Letting income on Finances.">`}
@@ -918,6 +948,10 @@ ${data.prefs.airbnbCalendarId && listing.needsCleaning && !isLong ? `<div class=
 <div class="stay-more"${more ? '' : ' hidden'}>
 ${data.airbnbListings.length > 1 ? `<label>Listing <select data-airbnb-res-move="${r.id}" title="Which listing this stay belongs to. Change it when someone else rented the room out this time, e.g. you took the booking yourself, so the income and occupancy go to the right listing and owner.">${data.airbnbListings.map((l) => `<option value="${escapeHtml(l.id)}"${l.id === r.listingId ? ' selected' : ''}>${escapeHtml(l.label || l.prefix || 'Listing')}</option>`).join('')}</select></label>` : ''}
 <label>Guests <input type="number" min="1" max="30" step="1" class="tag-add-input" data-airbnb-res-field="guests" data-airbnb-res-id="${r.id}" value="${r.guests != null ? escapeHtml(String(r.guests)) : ''}" style="max-width:64px;" title="Paying guests on this stay (adults and children; infants don't count). Read from the confirmation email by Sync; correct it here if it is wrong. Airbnb's extra-guest fee is part of the payout and depends on this."></label>
+<label>Arrives <input type="time" class="tag-add-input" data-airbnb-res-field="arrivalTime" data-airbnb-res-id="${r.id}" value="${escapeHtml(r.arrivalTime || '')}" style="max-width:96px;" title="Expected arrival time, if the guest said. Check-in is from ${CHECKIN_TIME}."></label>
+<label><input type="checkbox" data-airbnb-res-field="earlyRequested" data-airbnb-res-id="${r.id}"${r.earlyRequested ? ' checked' : ''}> Early check-in asked</label>
+<label>Leaves <input type="time" class="tag-add-input" data-airbnb-res-field="departureTime" data-airbnb-res-id="${r.id}" value="${escapeHtml(r.departureTime || '')}" style="max-width:96px;" title="Expected departure time, if the guest said. Check-out is by ${CHECKOUT_TIME}."></label>
+<label><input type="checkbox" data-airbnb-res-field="lateRequested" data-airbnb-res-id="${r.id}"${r.lateRequested ? ' checked' : ''}> Late check-out asked</label>
 <label>Booked <input type="date" class="tag-add-input" data-airbnb-res-field="confirmedOn" data-airbnb-res-id="${r.id}" value="${escapeHtml(r.confirmedOn || '')}" style="max-width:130px;" title="The day this booking was made (the confirmation email's date). Lead times in the booking model and the Nights booked chart are worked out from it. Sync fills it in when the confirmation email is in your inbox."></label>
 ${r.checkin ? `<span class="stay-paidout" title="Airbnb pays the owner out the day after check-in, so a capped owner's monthly limit counts this stay in that month.">Paid out ${escapeHtml(payoutDateFor(r))}</span>` : ''}
 <label>Channel ${channelBadgeHtml(channelById(data.prefs.lettingChannels, r.channel) || { name: r.channel || '?' })} <select data-airbnb-stay-channel="${r.id}" title="Where this stay came from (channels are edited in Settings). The Letting income chart on Finances draws Airbnb solid and every other channel striped. A channel that is a long let by default also sets the let type to long.">${channelChoices(data.prefs.lettingChannels, r.channel).map((c) => `<option value="${escapeHtml(c.id)}"${c.id === r.channel ? ' selected' : ''}>${escapeHtml(c.name)}${c.active ? '' : ' (inactive)'}</option>`).join('')}</select></label>
@@ -1224,7 +1258,9 @@ r[field] = field === 'income'
 ? (input.value.trim() === '' ? null : Number(input.value))
 : field === 'guests'
 ? (input.value.trim() === '' || !(Number(input.value) >= 1) ? null : Math.round(Number(input.value)))
+: input.type === 'checkbox' ? input.checked
 : input.value;
+if (['arrivalTime', 'departureTime', 'earlyRequested', 'lateRequested'].includes(field)) { queueSave(); renderAirbnb(); return; }
 // A hand-corrected count no longer matches the email's adults/children breakdown.
 if (field === 'guests' && r.guestDetail && r.guests !== (r.guestDetail.adults || 0) + (r.guestDetail.children || 0)) r.guestDetail = null;
 // Typing the new payout is the answer to a "check the payout" flag.

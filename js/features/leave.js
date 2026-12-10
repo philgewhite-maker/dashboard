@@ -77,12 +77,18 @@ return trip.leaveDaysOverride != null ? trip.leaveDaysOverride : computeLeaveDay
 
 function ensureLeaveYear(startDate) {
 let y = data.leaveYears.find((x) => x.startDate === startDate);
-if (!y) { y = blankLeaveYear({ startDate }); data.leaveYears.push(y); queueSave(); }
+// A fixed id per leave year: two devices that each create the year before
+// they have synced now make the SAME record, instead of two with random
+// ids where the default 30 could win over the figure you typed.
+if (!y) { y = blankLeaveYear({ id: `leave-year-${startDate}`, startDate }); data.leaveYears.push(y); queueSave(); }
 return y;
 }
 function setLeaveYearEntitlement(startDate, days) {
 const y = ensureLeaveYear(startDate);
 y.entitlementDays = Number(days) || 0;
+y.entitlementSetAt = new Date().toISOString();
+// Any other record for the same year follows, so whichever survives says the same.
+data.leaveYears.forEach((x) => { if (x !== y && x.startDate === startDate) { x.entitlementDays = y.entitlementDays; x.entitlementSetAt = y.entitlementSetAt; } });
 queueSave();
 }
 
