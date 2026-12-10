@@ -3538,11 +3538,14 @@ data.plannerEntries = data.plannerEntries.map((e) => ({ ...blankPlannerEntry(), 
 // the orphaned-trip filter just above) has nowhere left to render -- same
 // "nothing left to route it" reasoning as the trip filter itself.
 const plannerTripIds = new Set(data.trips.map((t) => t.id));
-data.plannerEntries = data.plannerEntries.filter((e) => !e.tripId || plannerTripIds.has(e.tripId));
+// No longer dropped at load (Dec 2026): when trips had not loaded yet on a
+// device, this deleted real entries and tried to send the deletions. An
+// entry whose trip is gone simply never renders.
+void plannerTripIds;
 // Same reasoning, for a task-kind entry whose task was since deleted --
 // nothing left to render, nothing left to complete.
 const plannerTaskIds = new Set(data.tasks.map((t) => t.id));
-data.plannerEntries = data.plannerEntries.filter((e) => e.kind !== 'task' || plannerTaskIds.has(e.taskId));
+void plannerTaskIds; // kept, not dropped: see above (taskEntryCardHtml skips a missing task)
 // Marriott availability import -- shape-guarded then defaulted, same
 // "not an object/array -> replace, otherwise merge over the blank
 // shape" pattern as data.ticker above, so a field added to
@@ -4426,7 +4429,7 @@ if (typeof r.variantOf !== 'string') r.variantOf = '';
 // render again, so drop it (same rule as a task entry whose task is gone).
 {
 const recipeIds = new Set(data.recipes.map((r) => r.id));
-data.plannerEntries = data.plannerEntries.filter((e) => e.kind !== 'recipe' || recipeIds.has(e.recipeId));
+void recipeIds; // kept, not dropped at load: see the planner-entry note above
 }
 if (!Array.isArray(data.ingredientReference)) data.ingredientReference = [];
 // FODMAP moved from a flat low/moderate/high rating per component (old

@@ -242,6 +242,18 @@ setFlippedLocal(next);
 // `data` changed.
 async function absorb(state, ch) {
 const entry = COLLECTIONS.find((e) => e.key === ch.coll);
+// Reclaiming after a held-back bulk delete: a row the store still has but
+// this device lost comes back, whatever this device thinks it deleted.
+if (entry && state.reclaim && state.reclaim.includes(ch.coll) && !ch.deleted) {
+const theirsR = await openRow(ch.data);
+if (theirsR !== undefined && rowsOf(entry, data[ch.coll]).get(ch.id) === undefined) {
+putRow(entry, ch.id, theirsR);
+await remember(state, ch.coll, ch.id, ch.rev, ch.deleted, ch.data);
+state.base[`${ch.coll}${SEP}${ch.id}`] = theirsR;
+reclaimed.set(ch.coll, (reclaimed.get(ch.coll) || 0) + 1);
+return true;
+}
+}
 if (!entry || !flipped.has(ch.coll)) {
 await remember(state, ch.coll, ch.id, ch.rev, ch.deleted, ch.data);
 return false;
@@ -305,8 +317,11 @@ try { (await import('../render-all.js')).renderAll(); } catch (err) { console.wa
 // Brings the local picture of the store up to date (one page at a time), and
 // applies what arrived to every switched-over collection. Returns whether
 // `data` changed.
+let reclaimed = new Map();
+let reclaimNote = '';
 async function pull(state) {
 const incoming = [];
+reclaimed = new Map();
 let cursor = state.cursor;
 for (let guard = 0; guard < 200; guard++) {
 const page = await request('GET', `?since=${cursor}`);
@@ -346,6 +361,11 @@ console.warn(`Record store: another device deleted ${n} of ${left + n} ${collLab
 });
 }
 state.cursor = cursor;
+if (state.reclaim) {
+if (reclaimed.size) console.warn('Record store: brought back rows this device had lost:', Object.fromEntries(reclaimed));
+reclaimNote = reclaimed.size ? `Brought back from the store: ${[...reclaimed].map(([c, n]) => `${n} ${collLabel(c)}`).join(', ')}.` : '';
+delete state.reclaim;
+}
 if (changed) await rerender();
 return changed;
 }
@@ -410,7 +430,7 @@ conflicts++;
 }
 }
 }
-return { sent, conflicts, changed, held };
+return { sent, conflicts, changed, held, heldColls: [...new Set(heldDeletes)] };
 }
 
 // Writes the switch-over row (which collections are read from the store, and which were switched back by hand).
@@ -511,6 +531,20 @@ const result = await push(state);
 if (!result.conflicts) await autoSwitch(state);
 await kvSet(STATE_KEY, state);
 lastError = result.held || '';
+// A held-back bulk delete almost always means this device lost rows, not
+// that you removed them: re-read the store from the start and put back
+// what it still holds (at most once every 6 hours per list).
+if (result.heldColls && result.heldColls.length) {
+state.reclaimAt = state.reclaimAt || {};
+const due = result.heldColls.filter((c) => !state.reclaimAt[c] || Date.now() - state.reclaimAt[c] > 6 * 36e5);
+if (due.length) {
+due.forEach((c) => { state.reclaimAt[c] = Date.now(); });
+state.reclaim = due;
+state.cursor = 0;
+await kvSet(STATE_KEY, state);
+schedule();
+}
+}
 try { localStorage.setItem(LAST_OK_LS, new Date().toISOString()); } catch { /* storage full */ }
 if (result.changed) await rerender();
 if (result.conflicts) schedule();
@@ -596,7 +630,7 @@ const issueHtml = (x) => {
 const groups = [['missing', 'Not in the store yet', x.c.missing], ['differ', 'Different in the store', x.c.differ], ['extra', 'Only in the store', x.c.extra]].filter((g) => g[2].length);
 return `<div class="rs-issue"><div class="rs-issue-head">${x.tab}<span class="rs-pill bad">${x.bad} of ${x.c.local}</span><span class="rs-act">${x.action}</span></div>${groups.map(([k, label, list]) => `<div class="rs-issue-row"><span class="rs-issue-kind ${k}">${label}</span><span>${listHtml(list)}</span></div>`).join('')}</div>`;
 };
-const heldNote = (lastError && /^Held back/.test(lastError) ? `<div class="rs-alert">${esc(lastError)}</div>` : '') + (restoreNote ? `<div class="rs-summary ok"><strong>${esc(restoreNote)}</strong></div>` : '');
+const heldNote = (reclaimNote ? `<div class="rs-summary ok"><strong>${esc(reclaimNote)}</strong></div>` : '') + (lastError && /^Held back/.test(lastError) ? `<div class="rs-alert">${esc(lastError)}</div>` : '') + (restoreNote ? `<div class="rs-summary ok"><strong>${esc(restoreNote)}</strong></div>` : '');
 restoreNote = '';
 return `<div class="rs-summary ${problems.length ? 'warn' : 'ok'}"><strong>${problems.length ? `${problems.length} list${problems.length === 1 ? ' needs' : 's need'} attention` : 'Everything matches'}</strong><span>${fine.length} matching</span><span>${r.flipped.length} read from the store</span><span>Signed in as <strong>${esc(r.user || '?')}</strong></span></div>
 ${heldNote}
