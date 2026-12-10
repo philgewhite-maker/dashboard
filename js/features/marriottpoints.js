@@ -38,7 +38,7 @@ const DEFAULT_SETTINGS = { tier: 'Select', useYearStartMonth: 1, bankMonths: '',
 
 const num = (v) => { const n = Number(String(v ?? '').replace(/[,\s]/g, '')); return String(v ?? '').trim() !== '' && isFinite(n) ? n : 0; };
 const pts = (n) => Math.round(n).toLocaleString('en-GB');
-const fmtDate = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const fmtDate = (iso) => { const d = String(iso || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : String(iso || ''); };
 
 function store() {
   if (!data.marriottPoints || typeof data.marriottPoints !== 'object') data.marriottPoints = {};
@@ -115,8 +115,8 @@ function relevantYears() {
 
 // Key dates in the next 18 months: [{id, date, kind, title, detail, y}].
 function marriottKeyDates(from = todayStr(), months = 18) {
-  const to = new Date(`${from}T00:00:00`); to.setMonth(to.getMonth() + months);
-  const toStr = to.toISOString().slice(0, 10);
+  const [fy, fm, fd] = from.split('-').map(Number);
+  const toStr = new Date(Date.UTC(fy, fm - 1 + months, fd)).toISOString().slice(0, 10);
   const s = settings();
   const out = [];
   const y0 = useYearOf(from) - 1;
@@ -164,7 +164,7 @@ function marriottTripControlHtml(trip) {
 <button type="button" class="leave-status-dot status-${status === 'booked' ? 'approved' : status || 'none'}" data-mvcp-cycle="${escapeHtml(trip.id)}" title="${escapeHtml(STATUS_TITLES[status])}"></button>
 <span class="field-label" style="margin:0;">Marriott points</span>
 ${status ? `<span class="settings-note" style="margin:0;">${status === 'draft' ? 'Draft' : 'Booked'}</span>
-<input type="number" min="0" step="250" data-mvcp-amount="${escapeHtml(trip.id)}" value="${p.amount ?? ''}" placeholder="points" style="width:90px;" title="Points this trip uses (or is expected to)">
+<input type="number" min="0" step="250" data-mvcp-amount="${escapeHtml(trip.id)}" value="${escapeHtml(String(p.amount ?? ''))}" placeholder="points" style="width:90px;" title="Points this trip uses (or is expected to)">
 <select data-mvcp-year="${escapeHtml(trip.id)}" title="Which Use Year's points pay for it">${years.map((y) => `<option value="${y}"${y === uy ? ' selected' : ''}>Use Year ${y}</option>`).join('')}</select>
 <span class="inline-goto-link" data-goto-tab="travel" data-goto-target="#marriott-points-panel">Points summary</span>` : ''}
 </div></div>`;

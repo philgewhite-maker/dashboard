@@ -72,11 +72,18 @@ export const DEFAULT_PROJECTION = {
 };
 
 // Halifax Homeowner Variable Rate (what Halifax fixes revert to): 7.24%
-// from 1 Feb 2026, still 7.24% at a Sept 2026 check, so before the 5 Nov
-// 2026 Bank Rate rise was passed on. Halifax passed the Dec 2025 cut on
+// from 1 Feb 2026, then 7.49% from 1 Dec 2026, passing on the 5 Nov 2026
+// Bank Rate rise (found by research on 2026-12-10; check the page below). Halifax passed the Dec 2025 cut on
 // about six weeks later, hence the lag in mortgage.js's SVR maths.
+// The earlier seed, so a mortgage still holding it untouched moves to the
+// new one while a figure the user typed in is left alone.
+export const HALIFAX_SVR_OLD_SEEDS = [{ pct: '7.24', asOf: '2026-09-03' }];
+// A starting guess for the replacement deal (2026-12-10 research): a Bank
+// Rate tracker with no early-repayment charges. The margin is a guess until
+// a real quote comes in.
+export const SUGGESTED_REPLACEMENT = { kind: 'tracker', marginPct: '0.90', feeGbp: '999', startDate: '2027-02-01', fixedMonths: '24' };
 export const HALIFAX_SVR_DEFAULT = {
-  pct: 7.24,
-  asOf: '2026-09-03',
+  pct: 7.49,
+  asOf: '2026-12-01',
   url: 'https://www.halifax.co.uk/mortgages/existing-customers/bank-rate-changes.html',
 };

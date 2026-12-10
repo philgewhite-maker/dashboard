@@ -33,7 +33,7 @@ import { data, queueSave } from '../state.js';
 import { uid, escapeHtml, todayStr, dateStrAdd } from '../utils.js';
 import {
   BANK_RATE_HISTORY, BANK_RATE_HISTORY_SOURCE, MPC_DATES, MPC_DATES_SOURCE,
-  DEFAULT_PROJECTION, HALIFAX_SVR_DEFAULT,
+  DEFAULT_PROJECTION, HALIFAX_SVR_DEFAULT, HALIFAX_SVR_OLD_SEEDS, SUGGESTED_REPLACEMENT,
 } from '../data/bankrate.js';
 
 const SVR_LAG_DAYS = 45;
@@ -174,6 +174,7 @@ function mortgageOf(a) {
   if (m.svrFrom == null) m.svrFrom = '2027-01-31';
   if (m.svrPct == null) { m.svrPct = String(HALIFAX_SVR_DEFAULT.pct); m.svrAsOf = HALIFAX_SVR_DEFAULT.asOf; }
   if (m.svrAsOf == null) m.svrAsOf = todayStr();
+  if (HALIFAX_SVR_OLD_SEEDS.some((o) => String(m.svrPct) === o.pct && m.svrAsOf === o.asOf)) { m.svrPct = String(HALIFAX_SVR_DEFAULT.pct); m.svrAsOf = HALIFAX_SVR_DEFAULT.asOf; }
   if (m.svrFollowsBankRate == null) m.svrFollowsBankRate = true;
   if (!Array.isArray(m.subAccounts)) m.subAccounts = [];
   if (!m.replacement || typeof m.replacement !== 'object') m.replacement = {};
@@ -207,7 +208,9 @@ function phaseFor(m, part, ym) {
   if (rep.enabled && rep.startDate && ym >= ymOf(rep.startDate) && repAppliesTo(rep, part)) {
     if (rep.kind === 'tracker') {
       const margin = num(rep.marginPct);
-      return { phase: 'replacement', ratePct: margin == null ? null : r2(bankRateOn(d) + margin) };
+      const tm = num(rep.fixedMonths);
+      if (!tm || ymDiff(ymOf(rep.startDate), ym) < tm) return { phase: 'replacement', ratePct: margin == null ? null : r2(bankRateOn(d) + margin) };
+      return { phase: 'svr', ratePct: svrRateOn(m, d) };
     }
     const months = num(rep.fixedMonths);
     if (!months || ymDiff(ymOf(rep.startDate), ym) < months) return { phase: 'replacement', ratePct: num(rep.ratePct) };
@@ -384,9 +387,11 @@ ${table}
 </div>
 <div class="account-field-row">
 <label><input type="checkbox" data-mtg-rf="enabled" data-mtg-id="${id}" ${rep.enabled ? 'checked' : ''}> Replacement deal</label>
+<button type="button" class="sync-btn sm inline" data-mtg-suggest="${id}" title="Fills only the empty fields: a Bank Rate tracker at +0.90% (a guess until you get the real quote), £999 fee, from 1 Feb 2027 for 2 years, no early-repayment charges">Suggested replacement</button>
 ${rep.enabled ? `<label>Starts${rf('startDate', 'date')}</label>
 <label>Kind<select data-mtg-rf="kind" data-mtg-id="${id}">${opt('tracker', 'Bank Rate tracker', rep.kind)}${opt('fixed', 'Fixed rate', rep.kind)}</select></label>
-${rep.kind === 'tracker' ? `<label>Margin over Bank Rate %${rf('marginPct', 'number', 'step="0.01" placeholder="e.g. 0.79"')}</label>` : `<label>Fixed rate %${rf('ratePct', 'number', 'step="0.01" min="0" placeholder="e.g. 4.29"')}</label>
+${rep.kind === 'tracker' ? `<label>Margin over Bank Rate %${rf('marginPct', 'number', 'step="0.01" placeholder="e.g. 0.79"')}${rep.marginGuess ? ' <span class="settings-note" style="display:inline;margin:0;">(a guess until you get the real quote)</span>' : ''}</label>
+<label>Deal length<select data-mtg-rf="fixedMonths" data-mtg-id="${id}">${FIXED_MONTH_OPTIONS.map((o) => opt(o.value, o.label, rep.fixedMonths)).join('')}</select></label>` : `<label>Fixed rate %${rf('ratePct', 'number', 'step="0.01" min="0" placeholder="e.g. 4.29"')}</label>
 <label>Fixed for<select data-mtg-rf="fixedMonths" data-mtg-id="${id}">${FIXED_MONTH_OPTIONS.map((o) => opt(o.value, o.label, rep.fixedMonths)).join('')}</select></label>`}
 <label>Fee £${rf('feeGbp', 'number', 'step="1" min="0" placeholder="0"')}</label>` : ''}
 </div>
@@ -400,24 +405,47 @@ function bindMortgageEditor(root, rerender) {
   if (!root) return;
   const acct = (id) => data.financeAccounts.find((x) => x.id === id);
   const done = () => { queueSave(); rerender(); };
+  // A date box saves on every change but redraws only once you leave it (or
+  // press Enter): redrawing mid-typing wiped the half-typed year (0004).
+  const dateDone = (el) => {
+    queueSave();
+    if (el.dataset.mtgBlurPending) return;
+    el.dataset.mtgBlurPending = '1';
+    el.addEventListener('blur', () => { delete el.dataset.mtgBlurPending; rerender(); }, { once: true });
+  };
+  root.querySelectorAll('input[type="date"]').forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') el.blur(); }));
   root.querySelectorAll('[data-mtg-bankrate]').forEach((el) => el.addEventListener('toggle', () => {
     if (el.open) openBankRate.add(el.dataset.mtgBankrate); else openBankRate.delete(el.dataset.mtgBankrate);
   }));
   root.querySelectorAll('[data-mtg-f]').forEach((el) => el.addEventListener('change', () => {
     const a = acct(el.dataset.mtgId); if (!a) return;
     mortgageOf(a)[el.dataset.mtgF] = el.type === 'checkbox' ? el.checked : el.value.trim();
-    done();
+    if (el.type === 'date') dateDone(el); else done();
   }));
   root.querySelectorAll('[data-mtg-rf]').forEach((el) => el.addEventListener('change', () => {
     const a = acct(el.dataset.mtgId); if (!a) return;
     mortgageOf(a).replacement[el.dataset.mtgRf] = el.type === 'checkbox' ? el.checked : el.value.trim();
-    done();
+    if (el.dataset.mtgRf === 'marginPct') mortgageOf(a).replacement.marginGuess = false;
+    if (el.type === 'date') dateDone(el); else done();
   }));
   root.querySelectorAll('[data-mtg-part]').forEach((el) => el.addEventListener('change', () => {
     const [aid, pid] = el.dataset.mtgPart.split(':');
     const a = acct(aid); if (!a) return;
     const p = mortgageOf(a).subAccounts.find((x) => x.id === pid); if (!p) return;
     p[el.dataset.mtgPf] = el.value.trim();
+    if (el.type === 'date') dateDone(el); else done();
+  }));
+  root.querySelectorAll('[data-mtg-suggest]').forEach((el) => el.addEventListener('click', () => {
+    const a = acct(el.dataset.mtgSuggest); if (!a) return;
+    const r = mortgageOf(a).replacement;
+    r.enabled = true;
+    // Fills empty fields only; kind/startDate carry defaults, so those count
+    // as empty while they still hold them.
+    if (!r.marginPct) { r.marginPct = SUGGESTED_REPLACEMENT.marginPct; r.marginGuess = true; }
+    if (!r.feeGbp) r.feeGbp = SUGGESTED_REPLACEMENT.feeGbp;
+    if (!r.fixedMonths) r.fixedMonths = SUGGESTED_REPLACEMENT.fixedMonths;
+    if (!r.ratePct) r.kind = SUGGESTED_REPLACEMENT.kind;
+    if (!r.startDate) r.startDate = SUGGESTED_REPLACEMENT.startDate;
     done();
   }));
   root.querySelectorAll('[data-mtg-setup]').forEach((el) => el.addEventListener('click', () => {

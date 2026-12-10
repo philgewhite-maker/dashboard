@@ -347,7 +347,8 @@ function bindTaskBatches() {
 
 // ---------- AI: suggest time/kind/noise for untagged tasks ----------
 async function suggestAttributes() {
-  const status = document.getElementById('tb-ai-status');
+  // Looked up when written: the busy re-render below replaces the element.
+  const say = (html) => { const el = document.getElementById('tb-ai-status'); if (el) el.innerHTML = html; };
   const list = untagged().slice(0, 60);
   if (!list.length) return;
   aiBusy = true; renderTaskBatches();
@@ -363,7 +364,7 @@ ${JSON.stringify(items)}`;
     let res;
     try { res = await callTextJson(prompt, 4000, useModel('claude-haiku-5-5'), 'Task batching', 'low'); }
     catch (err) {
-      if (err instanceof MissingKeyError) { if (status) status.innerHTML = 'Needs your Anthropic key: add it in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#settings-group-ai">Settings → AI features</span>.'; return; }
+      if (err instanceof MissingKeyError) { aiBusy = false; renderTaskBatches(); say('Needs your Anthropic key: add it in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#settings-group-ai">Settings → AI features</span>.'); return; }
       throw err;
     }
     const arr = Array.isArray(res && res.data) ? res.data : [];
@@ -382,11 +383,12 @@ ${JSON.stringify(items)}`;
     queueSave();
     aiBusy = false;
     renderTaskBatches();
-    const s2 = document.getElementById('tb-ai-status');
-    if (s2) s2.textContent = `Tagged ${n} of ${list.length}. Change any in the row or the task's details.`;
+    say(`Tagged ${n} of ${list.length}. Change any in the row or the task's details.`);
   } catch (err) {
     console.error('[taskbatches] suggest failed', err);
-    if (status) status.textContent = `Couldn't suggest: ${err.message || err}`;
+    aiBusy = false;
+    renderTaskBatches();
+    say(`Couldn't suggest: ${escapeHtml(String(err.message || err))}`);
   } finally {
     aiBusy = false;
   }
@@ -394,7 +396,8 @@ ${JSON.stringify(items)}`;
 
 // ---------- Things to build: a list of lines into the Build group ----------
 function withClaudeContext() {
-  let known = (data.taskContexts || []).find((c) => lc(c) === lc(BUILD_CONTEXT));
+  if (!Array.isArray(data.taskContexts)) data.taskContexts = [];
+  let known = data.taskContexts.find((c) => lc(c) === lc(BUILD_CONTEXT));
   if (!known) { data.taskContexts.push(BUILD_CONTEXT); known = BUILD_CONTEXT; }
   return known;
 }
@@ -609,7 +612,8 @@ function bindTripTasks(root, rerender) {
       const cat = box.querySelector('[data-tt-cat]:checked');
       const phase = box.querySelector('[data-tt-phase]');
       if (!addTripTask(trip, { title: input && input.value, category: cat ? cat.value : '', phaseValue: phase ? phase.value : 'during' })) return;
-      if (rerender) rerender(); else box.outerHTML = tripTasksHtml(trip);
+      if (rerender) rerender();
+      else { const parent = box.parentElement; box.outerHTML = tripTasksHtml(trip); bindTripTasks(parent); }
       renderTaskBatches();
     };
     box.addEventListener('click', (e) => {

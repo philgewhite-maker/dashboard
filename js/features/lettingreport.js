@@ -15,7 +15,7 @@ import { data } from '../state.js';
 import { loadJsPdf, escapeHtml } from '../utils.js';
 import { isSignedIn, signIn, canAttemptGoogleAction, hasGmailSend } from '../sync/googleauth.js';
 import { sendMessage } from '../googlemail.js';
-import { connectionChipHtml } from './connections.js';
+import { connectionChipHtml, bindConnectionChips } from './connections.js';
 import {
 ownerKeyFor, ownerNameFor, entriesFor, nightRateFor, balanceFor, money, money0, monthRange, monthLabel, addMonths, today, isMyOwnListing, resolveColor, listingColorVar,
 } from './letting.js';
@@ -628,6 +628,7 @@ box.innerHTML = `<div><b>About to send an email from your Gmail.</b></div>
 <span class="sync-status" data-gmail-status></span>
 </div>`;
 container.appendChild(box);
+bindConnectionChips();
 const out = (h) => { box.querySelector('[data-gmail-status]').innerHTML = h; };
 box.querySelector('[data-gmail-cancel]').addEventListener('click', () => box.remove());
 const sendBtn = box.querySelector('[data-gmail-send]');

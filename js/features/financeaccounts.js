@@ -1604,8 +1604,15 @@ a[field] = el.type === 'checkbox' ? el.checked : el.value.trim();
 if (field === 'dealOngoing' && a.dealOngoing) a.dealEndDate = '';
 if (field === 'dealEndDate' && a.dealEndDate) a.dealOngoing = false;
 queueSave();
+// A date box redraws only once you leave it: redrawing mid-typing wiped
+// the half-typed year.
+if (el.type === 'date') {
+if (!el.dataset.blurPending) { el.dataset.blurPending = '1'; el.addEventListener('blur', () => renderFinanceAccounts(), { once: true }); }
+return;
+}
 renderFinanceAccounts();
 });
+if (el.type === 'date') el.addEventListener('keydown', (e) => { if (e.key === 'Enter') el.blur(); });
 });
 // The "Funded from" select fans out to THREE different fields
 // depending on what's picked (a tracked account, a preset source, or

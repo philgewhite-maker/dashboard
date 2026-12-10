@@ -26,7 +26,7 @@ async function importPrivateFile(file) {
   if (j.childArrangements && typeof j.childArrangements === 'object') {
     const ca = data.childArrangements || (data.childArrangements = { plans: {}, settings: {} });
     if (j.childArrangements.order) { ca.order = j.childArrangements.order; loaded.push('child arrangements order'); }
-    if (j.childArrangements.settings) ca.settings = { ...(ca.settings || {}), ...j.childArrangements.settings };
+    if (j.childArrangements.settings) { ca.settings = { ...(ca.settings || {}), ...j.childArrangements.settings }; loaded.push('child arrangements settings'); }
   }
   if (!loaded.length) throw new Error('The file had nothing to load.');
   queueSave();
@@ -54,6 +54,8 @@ function bindPrivateImport(root, after) {
         if (after) after();
       } catch (err) {
         if (status) status.textContent = err.message || String(err);
+      } finally {
+        input.value = ''; // so choosing the same file again (after editing it) loads it again
       }
     });
   });

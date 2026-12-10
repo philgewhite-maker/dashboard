@@ -41,6 +41,7 @@ import { renderLetting } from './features/letting.js';
 import { renderLoans } from './features/loans.js';
 import { renderMoneyPlan } from './features/moneyplan.js';
 import { renderChildArrangements } from './features/childarrangements.js';
+import { renderOrderDocs } from './features/orderdocs.js';
 import { renderMarriottPoints } from './features/marriottpoints.js';
 import { renderTaskBatches } from './features/taskbatches.js';
 import { renderTicker } from './features/ticker.js';
@@ -97,6 +98,9 @@ const RENDERERS = [
   [renderMoneyPlan, 'finances'],
   [renderChildArrangements, 'family'],
   [renderChildArrangements, 'travel'],
+  [renderOrderDocs, 'family'],
+  [renderOrderDocs, 'travel'],
+  [renderOrderDocs, 'finances'],
   [renderMarriottPoints, 'travel'],
   [renderTaskBatches, 'overview'],
   [renderTicker, null],

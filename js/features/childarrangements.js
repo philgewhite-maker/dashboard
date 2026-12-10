@@ -30,6 +30,9 @@
 // found the matching holiday it becomes "school dates known".
 import { data, queueSave, SCHOOL_CALENDAR_SITES } from '../state.js';
 import { uid, escapeHtml, todayStr, dateStrAdd, daysUntil, scrollAndFlash, MISSING_KEY_LINK_HTML } from '../utils.js';
+// --- visit ideas hook (js/data/visitideas.js) ---
+import { ideasFor, hubFor, fmtMins, CHECKED as IDEAS_CHECKED } from '../data/visitideas.js';
+// --- end visit ideas hook ---
 
 const HORIZON_MONTHS = 18;
 const SOON_DAYS = 45;
@@ -407,7 +410,7 @@ function childArrangementNudges() {
 function revealWindow(id) {
   import('../tabs.js').then(({ switchTab }) => {
     switchTab('family');
-    store().settings.openWindow = id;
+    openWindow = id;
     renderChildArrangements();
     setTimeout(() => scrollAndFlash(`[data-ca-window="${id}"]`), 80);
   });
@@ -418,6 +421,10 @@ function windowLinkHtml(w) {
 
 // ---------- rendering ----------
 let tripChip = null;
+// Which window's clause fold is open: this device's UI state only, never
+// written into the synced settings (it used to be, so every reveal
+// changed the document and synced to the other devices).
+let openWindow = '';
 const aiBusy = {};
 const aiErrors = {};
 
@@ -441,7 +448,7 @@ function deadlineBadgeHtml(w) {
 }
 
 function clausesHtml(w) {
-  return `<details class="ca-clauses"${store().settings.openWindow === w.id ? ' open' : ''}><summary>What the order says (${w.clauses.map((c) => escapeHtml(c.ref)).join(', ') || 'not covered'})</summary>
+  return `<details class="ca-clauses"${openWindow === w.id ? ' open' : ''}><summary>What the order says (${w.clauses.map((c) => escapeHtml(c.ref)).join(', ') || 'not covered'})</summary>
 ${w.clauses.map((c) => `<blockquote class="ca-clause"><span class="ca-ref">${escapeHtml(c.ref)}</span> <strong>${escapeHtml(c.title || '')}.</strong> ${escapeHtml(c.text || '')}</blockquote>`).join('') || '<div class="settings-note">The order does not mention this.</div>'}
 </details>`;
 }
@@ -461,6 +468,31 @@ ${(r.watchouts || []).length ? `<ul class="ca-ai-watch">${r.watchouts.map((x) =>
 <div class="ca-sub">Check times and prices before booking: this is a plan, not live availability.</div></div>`;
 }
 
+// --- visit ideas hook: places within a few hours of the child's city that suit the month ---
+function visitIdeas(w) {
+  const start = w.dates.start || w.range.start;
+  if (!start) return [];
+  // Only for visits based near the child's city: a London visit gets none.
+  return ideasFor(w.destination || settings().childCity, Number(start.slice(5, 7)), w.days);
+}
+function ideasHtml(w) {
+  const ideas = visitIdeas(w);
+  if (!ideas.length) return '';
+  ideas.hub = hubFor(w.destination || settings().childCity).label;
+  const row = (d) => `<li><strong>${escapeHtml(d.name)}</strong> <span class="ca-sub">${escapeHtml(d.country)} · ${d.by.map((b) => `${escapeHtml(b.mode)} ${fmtMins(b.mins)}${b.confidence === 'low' ? '?' : ''}`).join(', ')}</span>
+<div class="ca-sub">${escapeHtml(d.note)}</div><div>${d.kids.slice(0, 3).map(escapeHtml).join(' · ')}</div></li>`;
+  return `<details class="ca-ideas"><summary>Destination ideas for this window (${ideas.length})</summary>
+<ul>${ideas.map(row).join('')}</ul>
+<div class="ca-sub">Typical journey times from ${escapeHtml(ideas.hub)} by public transport, checked ${escapeHtml(fmtDate(IDEAS_CHECKED))}; “?” means unconfirmed. Check timetables before booking.</div></details>`;
+}
+function ideasPromptLines(w) {
+  const top = visitIdeas(w).slice(0, 3);
+  if (!top.length) return [];
+  return ['', 'DESTINATION IDEAS THAT SUIT THIS MONTH (typical public transport times; weigh them against just staying put):',
+    ...top.map((d) => `- ${d.name}, ${d.country}: ${d.by.map((b) => `${b.mode} ${fmtMins(b.mins)} (${b.operators}, ${b.freq})`).join('; ')}. ${d.note} For children: ${d.kids.slice(0, 3).join(', ')}.`)];
+}
+// --- end visit ideas hook ---
+
 function windowRowHtml(w, compact) {
   const trip = tripFor(w);
   const reminder = isReminderOnly(w);
@@ -479,9 +511,10 @@ function windowRowHtml(w, compact) {
 <div class="ca-title-row">${compact ? windowLinkHtml(w) : `<span class="ca-title">${w.icon} ${escapeHtml(w.title)}</span>`} ${statusChipHtml(w)} ${deadlineBadgeHtml(w)}</div>
 <div class="ca-ent">${escapeHtml(w.entitlement)}${w.note ? ` <span class="ca-sub">${escapeHtml(w.note)}</span>` : ''}</div>
 ${compact ? '' : `<div class="ca-row-tools">${datesEditor}${statusSel}</div>`}
-<div class="ca-row-tools">${tripHtml}${compact ? '' : actions}${compact ? '' : rangeNote}</div>
+<div class="ca-row-tools">${tripHtml}${deadlineTaskHtml(w)}${compact ? '' : actions}${compact ? '' : rangeNote}</div>
 ${compact ? '' : clausesHtml(w)}
 ${compact ? '' : aiPlanHtml(w)}
+${compact || reminder ? '' : ideasHtml(w)}
 </div></div>`;
 }
 
@@ -507,8 +540,9 @@ function timelineHtml(windows, compact) {
 function needsActionHtml(windows) {
   const urgent = windows.filter((w) => { const s = deadlineState(w); return s && (s.cls === 'overdue' || s.cls === 'soon'); })
     .sort((a, b) => a.deadline.date.localeCompare(b.deadline.date));
-  if (!urgent.length) return `<div class="ca-action ok">Nothing to agree in the next ${SOON_DAYS} days.</div>`;
-  return `<div class="ca-action"><div class="ca-action-head">Needs action</div>${urgent.map((w) => { const s = deadlineState(w); return `<div class="ca-action-row ${s.cls}">${windowLinkHtml(w)} <span>${escapeHtml(s.text)}</span></div>`; }).join('')}</div>`;
+  const bulk = bulkTaskHtml(windows);
+  if (!urgent.length) return `<div class="ca-action ok">Nothing to agree in the next ${SOON_DAYS} days. ${bulk}</div>`;
+  return `<div class="ca-action"><div class="ca-action-head">Needs action ${bulk}</div>${urgent.map((w) => { const s = deadlineState(w); return `<div class="ca-action-row ${s.cls}">${windowLinkHtml(w)} <span>${escapeHtml(s.text)}</span> ${deadlineTaskHtml(w)}</div>`; }).join('')}</div>`;
 }
 
 function schoolStatusHtml() {
@@ -617,6 +651,7 @@ function planningPrompt(w) {
     ...(pr.constraints || []).map((c) => `- ${c}`),
     ...(ruleNote ? [`- ${ruleNote}`] : []),
     ...(pr.travelNotes ? [`- ${pr.travelNotes}`] : []),
+    ...ideasPromptLines(w), // visit ideas hook
     '',
     'Reply with JSON only, in this shape:',
     '{"summary": "two or three sentences", "options": [{"title": "", "dates": "exact travel and handover dates", "travel": "flights/buses with typical times", "handover": "where and when", "leaveDays": 0, "weather": "", "costNote": "", "why": ""}], "watchouts": ["notice deadlines, school dates to confirm, anything easy to miss"]}',
@@ -631,7 +666,7 @@ async function runAiPlan(id) {
   const w = findWindow(id);
   if (!w) return;
   aiBusy[id] = true; delete aiErrors[id];
-  store().settings.openWindow = id;
+  openWindow = id;
   renderChildArrangements();
   try {
     const { callTextJson } = await import('../ai.js');
@@ -672,7 +707,7 @@ async function createDraftTrip(id) {
   renderChildArrangements();
 }
 
-function setField(id, field, value) {
+function setField(id, field, value, { render = true } = {}) {
   const p = planFor(id);
   p[field] = value;
   const trip = tripFor({ id });
@@ -693,15 +728,35 @@ function setField(id, field, value) {
     import('./travel.js').then((m) => m.renderTravel()).catch(() => {});
     import('./leave.js').then((m) => m.renderLeave()).catch(() => {});
   }
-  renderChildArrangements();
+  if (render) renderChildArrangements();
+}
+
+// A date box saves on every 'change' but only re-renders when you leave it
+// (or press Enter): Chrome fires 'change' for each keystroke that leaves a
+// valid date (a day typed over an existing date, a year of 0002), and a
+// re-render then wipes the box mid-typing. Saving straight away means
+// nothing is lost if the page goes away before the box loses focus.
+const isCaDate = (n) => !!(n && n.type === 'date' && n.dataset && n.dataset.caField);
+function saveDate(t, { render }) {
+  if (t.value && Number(t.value.slice(0, 4)) < 1900) return;
+  const [id, field] = t.dataset.caField.split(':');
+  setField(id, field, t.value, { render });
 }
 
 function bindBody(el) {
   if (!el || el.dataset.caBound) return;
   el.dataset.caBound = '1';
   el.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-ca-trip],[data-ca-ai],[data-ca-copy],[data-ca-open]');
+    const t = e.target.closest('[data-ca-trip],[data-ca-ai],[data-ca-copy],[data-ca-open],[data-ca-task],[data-ca-tasks-bulk]');
     if (!t) return;
+    if (t.dataset.caTask || t.hasAttribute('data-ca-tasks-bulk')) {
+      t.disabled = true;
+      loadTaskApi().then(() => {
+        if (t.dataset.caTask) { const w = findWindow(t.dataset.caTask); if (w) makeDeadlineTask(w); renderChildArrangements(); }
+        else makeBulkTasks();
+      }).catch(() => { t.disabled = false; });
+      return;
+    }
     if (t.dataset.caOpen) return revealWindow(t.dataset.caOpen);
     if (t.dataset.caTrip) { t.disabled = true; createDraftTrip(t.dataset.caTrip); return; }
     if (t.dataset.caAi) return runAiPlan(t.dataset.caAi);
@@ -725,6 +780,11 @@ function bindBody(el) {
       return;
     }
     if (t.dataset.caField) {
+      if (isCaDate(t)) {
+        const focused = document.activeElement === t;
+        if (focused) t.dataset.caPending = '1';
+        return saveDate(t, { render: !focused });
+      }
       const [id, field] = t.dataset.caField.split(':');
       return setField(id, field, t.value);
     }
@@ -734,9 +794,64 @@ function bindBody(el) {
       renderChildArrangements();
     }
   });
+  // Moving straight to the other date box skips the re-render, so the box
+  // you clicked into survives; its own blur renders.
+  el.addEventListener('focusout', (e) => {
+    const t = e.target;
+    if (!isCaDate(t) || !t.dataset.caPending) return;
+    delete t.dataset.caPending;
+    if (isCaDate(e.relatedTarget) && el.contains(e.relatedTarget)) e.relatedTarget.dataset.caPending = '1'; // it renders when you leave it
+    else renderChildArrangements();
+  });
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && isCaDate(e.target)) e.target.blur(); });
 }
 
+// --- deadline tasks hook: an agree-by / notice deadline becomes a real task ---
+let taskApi = null;
+function loadTaskApi() {
+  if (taskApi) return Promise.resolve(taskApi);
+  return import('./tasks.js').then((m) => { taskApi = m; m.bindTaskChips(); return m; });
+}
+const TASK_KIND = 'child arrangement';
+const taskKeyOf = (w) => `ca:${w.id}:${w.deadline.date}`;
+function deadlineTask(w) {
+  if (!w.deadline) return null;
+  const key = taskKeyOf(w);
+  return (data.tasks || []).find((t) => t.source && t.source.kind === TASK_KIND && t.source.key === key) || null;
+}
+function wantsTask(w) { return !!deadlineState(w) && !deadlineTask(w); }
+function makeDeadlineTask(w) {
+  if (!taskApi || !wantsTask(w)) return null;
+  const t = taskApi.captureTask({
+    title: `${w.deadline.text}: ${w.title}`,
+    due: w.deadline.date,
+    notes: [w.entitlement, w.deadline.ref ? `Clause ${w.deadline.ref}` : ''].filter(Boolean).join(' · '),
+    source: { kind: TASK_KIND, key: taskKeyOf(w), windowId: w.id, label: w.title },
+  });
+  const trip = tripFor(w);
+  if (trip) { t.tripId = trip.id; queueSave(); }
+  return t;
+}
+function deadlineTaskHtml(w) {
+  const t = deadlineTask(w);
+  if (t) return taskApi ? taskApi.taskChipHtml(t) : escapeHtml(t.title);
+  return wantsTask(w) ? `<button type="button" class="sync-btn sm inline" data-ca-task="${escapeHtml(w.id)}" title="Add “${escapeHtml(w.deadline.text)}” to Tasks, due ${escapeHtml(fmtDate(w.deadline.date))}">Make a task</button>` : '';
+}
+function bulkTaskHtml(windows) {
+  const until = addMonths(todayStr(), 6);
+  const n = windows.filter((w) => wantsTask(w) && w.deadline.date <= until).length;
+  return n ? `<button type="button" class="sync-btn sm inline" data-ca-tasks-bulk title="One task per agree-by date in the next 6 months; ones already made are skipped">Make tasks for the next 6 months (${n})</button>` : '';
+}
+function makeBulkTasks() {
+  const until = addMonths(todayStr(), 6);
+  const made = childArrangementWindows().filter((w) => wantsTask(w) && w.deadline.date <= until).map(makeDeadlineTask).filter(Boolean);
+  renderChildArrangements();
+  return made;
+}
+// --- end deadline tasks hook ---
+
 function initChildArrangements() {
+  loadTaskApi().then(() => renderChildArrangements()).catch(() => {});
   bindBody(document.getElementById('ca-family-body'));
   bindBody(document.getElementById('ca-travel-body'));
   renderChildArrangements();

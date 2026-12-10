@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1018</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1019</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -410,6 +410,7 @@
 <span class="count-badge" id="ca-count"></span>
 </div>
 <div class="settings-note" style="margin:0 0 10px;">Every contact visit over the next 18 months, with the date each one must be agreed by and the wording behind it. Draft trips and leave you create here also show in <span class="inline-goto-link" data-goto-tab="travel" data-goto-target="#child-visits-panel">Travel</span>.</div>
+<div id="ca-family-docs"></div>
 <div id="ca-family-body"></div>
 </section>
 
@@ -523,6 +524,7 @@
 <span class="count-badge" id="money-plan-net"></span>
 </div>
 <div class="settings-note" style="margin:0 0 10px;">What comes in and goes out each month from now on: maintenance with its CPI uplifts and step-downs, school fees by year, the mortgage, balance-transfer repayments and anything else you add below.</div>
+<div id="money-plan-docs"></div>
 <div id="money-plan-body"></div>
 </section>
 
@@ -612,6 +614,7 @@
 <span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#booking-evaluator-settings" title="Booking evaluator settings (what the model assumes)">&#9881;</span>
 </div>
 <div class="settings-note" style="margin:0 0 10px;">What the booking model expects the free nights to earn, and what to change on Airbnb to fill them. Run the projection, then record any price cut or minimum stay you set on a void so the next run uses it. How well past projections held up is in the <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#model-review">model review</span>, and each owner's Superhost outlook is in <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Letting income</span>.</div>
+<div id="dead-void-check"></div>
 </section>
 
 <section class="panel wide" id="price-breakdown-panel" data-tab="finances">
@@ -3197,6 +3200,7 @@ Needs the WHOLE exported folder tree (hundreds of files, not a single JSON) &mda
 <span class="count-badge" id="ca-travel-count"></span>
 </div>
 <div class="settings-note" style="margin:0 0 10px;">Contact visit windows for the next 18 months, with their trips and agree-by dates.</div>
+<div id="ca-travel-docs"></div>
 <div id="ca-travel-body"></div>
 </section>
 

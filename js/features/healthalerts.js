@@ -148,6 +148,14 @@ const h = hoursSince(beat.seenAt);
 if (beat.seenAt && h > 2) out.push({ id: 'home-agent', level: 'warn', title: 'Home agent not seen', why: `The NAS agent last checked in ${ago(h)}: page fetches, climate readings and SONIA through it are stopped.`, target: '#site-health-table', path: 'Settings → Monitoring → Site health' });
 }
 
+// Dead voids: short unsellable gaps between stays, over the target rate.
+try {
+const dv = await import('./deadvoids.js');
+dv.renderDeadVoidCheck();
+const s = dv.deadVoidStats();
+if (s.over && s.voids.length) out.push({ id: 'dead-voids', level: 'warn', ignorable: true, tab: 'finances', title: `${s.voids.length} dead void${s.voids.length === 1 ? '' : 's'} in the next 90 days`, why: `${s.unit === 'week' ? `${s.perWeek.toFixed(2)} a week` : `${s.perDay.toFixed(2)} a day`}, above your target of under ${s.target} a ${s.unit}: gaps between stays too short to sell.`, target: '#dead-void-check', path: 'Finances → Letting forecast and pricing → Dead-void check' });
+} catch { /* no Airbnb data here */ }
+
 const ignored = readJson(IGNORED_LS, {});
 return out.filter(Boolean).filter((a) => !(a.ignorable && ignored[a.id]))
 .sort((a, b) => (a.level === b.level ? 0 : a.level === 'bad' ? -1 : 1));
@@ -163,7 +171,7 @@ if (!alerts.length) return '';
 const item = (a) => `<li class="ha-item ${a.level}">
 <span class="ha-dot" aria-hidden="true"></span>
 <div class="ha-body"><div class="ha-title">${escapeHtml(a.title)}</div>
-<div class="ha-why">${escapeHtml(a.why)} <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="${escapeHtml(a.target)}">${escapeHtml(a.path)}</span></div></div>
+<div class="ha-why">${escapeHtml(a.why)} <span class="inline-goto-link" data-goto-tab="${escapeHtml(a.tab || 'settings')}" data-goto-target="${escapeHtml(a.target)}">${escapeHtml(a.path)}</span></div></div>
 ${a.dismissable ? `<button class="sync-btn sm inline" type="button" data-ha-dismiss="${escapeHtml(a.id)}">Got it</button>` : ''}
 ${a.ignorable ? `<button class="sync-btn sm inline" type="button" data-ha-ignore="${escapeHtml(a.id)}" title="Stop flagging this on this device">Not used here</button>` : ''}
 </li>`;

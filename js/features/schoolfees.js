@@ -399,7 +399,7 @@ queueSave(); rerender();
 const add = block.querySelector('#school-fees-add-btn');
 if (add) add.addEventListener('click', () => {
 const sy = schoolYearOf(todayStr().slice(0, 7));
-const yg = yearGroupFor(sy);
+const yg = child().dob ? Math.max(0, Math.min(13, yearGroupFor(sy))) : 1;
 s.rows.push({ id: uid(), schoolYear: sy, band: '', yearFrom: yg, yearTo: yg, ageFrom: yg + 4, ageTo: yg + 4, annual: '', currency: 'EUR', reEnrolment: '', source: 'manual' });
 queueSave(); rerender();
 // Reopen the rows fold after the re-render.

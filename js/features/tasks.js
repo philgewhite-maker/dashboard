@@ -555,6 +555,9 @@ if (order) return originChips.apOrderChipHtml(order);
 }
 const offer = (data.switchOffers || []).find((o) => o.taskId === t.id);
 if (offer) return `<span class="inline-goto-link" data-goto-tab="finances" data-goto-target="[data-switch-offer='${escapeHtml(offer.id)}']" title="Open this offer on Finances">${escapeHtml(offer.bank)}</span>`;
+if (t.source.kind === 'child arrangement' && t.source.windowId) {
+return `<span class="inline-goto-link" data-goto-tab="family" data-goto-target="[data-ca-window='${escapeHtml(t.source.windowId)}']" title="Open this visit window on Family">${escapeHtml(t.source.label || 'Visit window')}</span>`;
+}
 if (t.source.kind === 'dead void') {
 const voids = document.getElementById('occ-dead-voids');
 const target = voids && !voids.hidden ? '#occ-dead-voids' : '#letting-occupancy-section';

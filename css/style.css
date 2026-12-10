@@ -5229,6 +5229,10 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .ca-ref{font-size:10px;font-weight:600;color:var(--plum);border:1px solid var(--plum);border-radius:4px;padding:0 4px;}
 .ca-clauses{margin-top:6px;font-size:12px;}
 .ca-clauses>summary{cursor:pointer;color:var(--muted);}
+.ca-ideas{margin-top:6px;font-size:12px;}
+.ca-ideas>summary{cursor:pointer;color:var(--muted);}
+.ca-ideas ul{margin:6px 0 4px 18px;padding:0;}
+.ca-ideas li{margin:4px 0;}
 .ca-clause{margin:6px 0 0;padding:6px 10px;border-left:3px solid var(--plum);background:var(--paper);font-size:12px;line-height:1.45;}
 .ca-ongoing{margin:6px 0 8px;font-size:13px;}
 .ca-ongoing>summary{cursor:pointer;font-weight:600;}
@@ -5322,3 +5326,19 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 /* Money plan 2 (moneyplan.js): chart data labels */
 .mp-total{fill:var(--ink);font-size:10px;font-weight:600;font-variant-numeric:tabular-nums;}
 .mp-inc-label{fill:var(--sage);font-size:10px;font-weight:600;font-variant-numeric:tabular-nums;}
+
+/* Dead-void check */
+.dv-check { margin: 8px 0 12px; }
+.dv-check summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.dv-badge { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--paper-2, rgba(127,127,127,.12)); }
+.dv-badge.over { color: var(--red); }
+.dv-badge.ok { color: var(--sage); }
+.dv-list { margin: 6px 0; padding-left: 18px; }
+.dv-row { margin: 4px 0; }
+.dv-stays { font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+
+/* Order documents */
+.od-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 10px;font-size:12px;}
+.od-label{color:var(--muted);}
+.od-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid var(--line);border-radius:12px;}
+.od-add{cursor:pointer;}
