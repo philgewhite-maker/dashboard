@@ -88,8 +88,8 @@ else if (prop.name === 'SUMMARY') current.summary = prop.value.trim();
 return events;
 }
 
-// The nights on which every one of `listingIds` is blocked. A room can be sold through more than one listing (En-Suite - Phil
-// and - Lewis), each with its own Airbnb calendar, and only the one in use matters (js/roomowner.js): pass just that listing
+// The nights on which every one of `listingIds` is blocked. A room can be sold through more than one listing (e.g. two owners'
+// En-Suite listings), each with its own Airbnb calendar, and only the one in use matters (js/roomowner.js): pass just that listing
 // (none: nothing is known, so nothing is blocked). Returns [{from, to}] ranges, to exclusive, in date order.
 function roomBlocks(blocks, listingIds) {
 if (!listingIds || !listingIds.length) return [];

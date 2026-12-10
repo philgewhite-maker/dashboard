@@ -228,7 +228,7 @@ function extendLongLet(doc, stayId, addIds, todayIso) {
 }
 
 // Leo & Jerry: one direct contract signed up front, 27 Sep 2024 -> 23 May 2025 (238 nights), 17 fortnightly payments of
-// £1,105 (8 on "En-Suite - Phil", then 9 on "En-Suite - Lewis" at £552.50 owner share each). Acts only when it finds
+// £1,105 (8 on the user's own En-Suite listing, then 9 on the other owner's En-Suite listing at £552.50 owner share each). Acts only when it finds
 // exactly that; anything else returns { done: false, reason } and changes nothing (the manual merge is then the route).
 const LJ = { start: '2024-09-27', end: '2025-05-23', nights: 238, payments: 17, gross: 1105, phil: 8, lewis: 9, lewisShare: 552.5 };
 function migrateLeoJerry(doc, blank, todayIso) {
@@ -248,8 +248,8 @@ function migrateLeoJerry(doc, blank, todayIso) {
   const label = (e) => String((listingOf(e) || {}).label || '');
   const phil = rows.filter((e) => /en-?suite\s*[-–]\s*phil/i.test(label(e)));
   const lewis = rows.filter((e) => /en-?suite\s*[-–]\s*lewis/i.test(label(e)));
-  if (phil.length !== LJ.phil || lewis.length !== LJ.lewis) return no(`expected ${LJ.phil} on En-Suite - Phil and ${LJ.lewis} on En-Suite - Lewis, found ${phil.length} and ${lewis.length}`);
-  if (lewis.some((e) => Math.abs(Number(e.amount) - LJ.lewisShare) > 0.005)) return no('a Lewis row is not £552.50');
+  if (phil.length !== LJ.phil || lewis.length !== LJ.lewis) return no(`expected ${LJ.phil} on your own En-Suite listing and ${LJ.lewis} on the other owner's, found ${phil.length} and ${lewis.length}`);
+  if (lewis.some((e) => Math.abs(Number(e.amount) - LJ.lewisShare) > 0.005)) return no('an other-owner row is not £552.50');
   const plan = planLongLet(doc, rows.map((e) => e.id));
   if (!plan.ok) return no(plan.error);
   if (plan.start !== LJ.start || plan.end !== LJ.end || plan.nights !== LJ.nights) return no(`rows cover ${plan.start} to ${plan.end} (${plan.nights} nights)`);

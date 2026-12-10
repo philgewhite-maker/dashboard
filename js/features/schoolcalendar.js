@@ -1,5 +1,5 @@
 // Weekly, no-AI watch for the three school/university term-date pages
-// (Charlotte/Zara/Lewis -- state.js's SCHOOL_CALENDAR_SITES), registered
+// (one per child -- state.js's SCHOOL_CALENDAR_SITES), registered
 // into scheduled.js exactly like mediarecs.js's own monthly check: a
 // function task with its own internal staleness gate, not that file's
 // ordinary hours-scale cadence.
@@ -195,7 +195,7 @@ return mergePeriods(plain);
 
 // The time BETWEEN two consecutive terms is not-at-school whether or
 // not the page itself named it as a break -- confirmed live as a real
-// gap, not just a defensive fallback: Lewis's own page names only its
+// gap, not just a defensive fallback: one university's own page names only its
 // office closures (far narrower than the actual student gap between
 // terms), and UNBC's page states a "Winter Break" window that starts
 // three days after the real last exam. Computed purely from the

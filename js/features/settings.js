@@ -97,6 +97,19 @@ return `${Math.round(hours / 24)}d ago`;
 // only exists inside a live Claude Code session), so this is only ever
 // as fresh as the last external scheduled check; both are null/empty
 // until something has actually written to them at least once.
+// How late the reading is against the task's own schedule. The reading only
+// comes from a scheduled task in the Claude desktop app on your PC, so it
+// stops whenever that PC is off or asleep or the app is closed, and a run
+// also fails while the 5-hour limit is used up. The schedule leaves gaps on
+// purpose (weekday mid-afternoons, weekend daytimes), so up to 4 hours old
+// is normal.
+function usageStaleness(asOf) {
+const h = (Date.now() - new Date(asOf)) / 3600000;
+if (!Number.isFinite(h) || h <= 4) return '';
+const age = h < 48 ? `${Math.round(h)} hours` : `${Math.round(h / 24)} days`;
+return `This reading is ${age} old. New readings only come while your PC is on with the Claude desktop app open (the hourly usage task runs there), and a run fails while the 5-hour limit is used up. Using Claude elsewhere still counts; it just isn't reported until the PC's next run.`;
+}
+
 function renderClaudeUsage() {
 const el = document.getElementById('claude-usage-summary');
 if (!el) return;
@@ -113,7 +126,11 @@ subHtml = `<div class="settings-note" style="margin:0;">No Claude subscription d
 const fh = sub.fiveHour || {};
 const wk = sub.weekly || {};
 const lines = [];
-if (fh.percentUsed != null) lines.push(`5h window: ${fh.percentUsed}%, resets in ${hoursMinsUntil(fh.resetsAt)}`);
+// The 5h window has its own reset, often well before the next reading:
+// once it has passed, the old percent is known to be out of date.
+const fhReset = fh.resetsAt && new Date(fh.resetsAt) <= new Date();
+if (fh.percentUsed != null && !fhReset) lines.push(`5h window: ${fh.percentUsed}%, resets in ${hoursMinsUntil(fh.resetsAt)}`);
+if (fh.percentUsed != null && fhReset) lines.push(`5h window: has reset since this reading (it was ${fh.percentUsed}%); the next check reports the new one`);
 const pace = claudeWeeklyPace(sub);
 if (wk.percentUsed != null && !(pace && pace.expired)) lines.push(`Weekly: ${wk.percentUsed}%, resets in ${hoursMinsUntil(wk.resetsAt)}`);
 // Computed live from the window's reset time, so the reading task only
@@ -125,8 +142,10 @@ lines.push(`Week ${Math.round(pace.expected)}% elapsed, ${Math.round(pace.used)}
 if (pace.exhaustAt) lines.push(`At this rate, 100% around ${new Date(pace.exhaustAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`);
 }
 if (sub.spendEstimateUsd != null) lines.push(`~$${sub.spendEstimateUsd.toFixed(2)} API-equivalent this week`);
+const stale = usageStaleness(sub.asOf);
 subHtml = `<div class="settings-note" style="margin:0;">${lines.map((l) => escapeHtml(l)).join('<br>')}</div>
-<div class="settings-note" style="margin:2px 0 0;color:var(--muted);">as of ${escapeHtml(shortAgo(sub.asOf))}</div>`;
+<div class="settings-note" style="margin:2px 0 0;color:var(--muted);">Reading taken ${escapeHtml(shortAgo(sub.asOf))} (${escapeHtml(new Date(sub.asOf).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}) by the hourly Claude Code task on your PC. It covers your whole account: Claude Code, the desktop and web apps and your phone all count.</div>
+${stale ? `<div class="settings-note" style="margin:4px 0 0;color:var(--red);">${escapeHtml(stale)}</div>` : ''}`;
 }
 el.innerHTML = `<div style="margin-top:4px;">${spendHtml}</div><div style="margin-top:8px;">${subHtml}</div>`;
 }

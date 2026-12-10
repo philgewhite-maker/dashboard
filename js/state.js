@@ -212,7 +212,7 @@ switchOffersCheckedAt: '', // ISO date of the last bank-switch-offers scan -- dr
 // THEIR gross letting income: {ratePct, allowance}. Tax years run 6
 // April to 5 April (taxYearFor, letting.js) -- fixed by HMRC, not
 // something to store a setting for, so only rate/allowance are kept
-// here. {"lewis": {ratePct: 20, allowance: 1000}, ...}.
+// here. {"<ownerKey>": {ratePct: 20, allowance: 1000}, ...}.
 lettingTaxByOwner: {},
 // Airbnb Superhost inputs the feeds don't carry, per letting owner (same key as above): {holds, responseRate, hostCancellations}.
 // Guest ratings themselves live on the stay (airbnbReservations.reviewRating) -- see js/features/superhost.js.
@@ -224,7 +224,7 @@ listingEvents: [],
 airbnbReviewMailSeen: [],
 // The two monthly targets drawn as reference lines on the letting-income
 // chart (js/features/letting.js) -- per owner-group (keyed by letting.js's
-// own group key: '__mine__', or an ownerKey for Lewis/Zara), and additive
+// own group key: '__mine__', or an ownerKey for another owner), and additive
 // across whichever groups the chart's multi-select currently has ticked.
 // {"__mine__": {aggressive: 2700, normal: 1700}, "<ownerKey>": {...}}.
 // User-editable rather than hardcoded, since an aspirational figure like
@@ -302,7 +302,7 @@ topRatedGuestSharePct: 50,
 stagePriors: { newAdrPct: -16, superhostAdrPct: 2.5, newDemand: 1, superhostDemand: 1.025, favouriteAdrPct: 2.5, favouriteDemand: 1.025 },
 // Guest favourite, by listing record id: 'reviews' = from its 6th review on record, or the date it was gained. It stacks
 // on the rating stage (+favouriteAdrPct on the rate, x favouriteDemand on requests). Seeded 27 Nov 2026 from the owner:
-// Lewis's En-Suite and Zara's Double gained it after their 6th review.
+// the two owner-held listings (En-Suite and Double) gained it after their 6th review.
 guestFavouriteListings: { '28jwkbim4b4': 'reviews', ecw6zeyngzc: 'reviews' },
 // Model v7's guest price (js/features/guestprice.js, which holds the same values as its fallback). Per Airbnb listing id:
 // roomTypes 'ensuite' | 'shared'; cleaningFees are the LISTED amounts {perStay, shortStay, shortStayMaxNights}, scaled to
@@ -1206,7 +1206,7 @@ asOf: '',
 // any date range the trip isn't covered for. `sitterName` is plain
 // text, deliberately NOT auto-linked to a Connection -- confirmed live
 // as a real risk: a sitter can share a first name with someone already
-// in Connections (the user's own daughter is also "Zara"), and
+// in Connections (a family member shares a first name with a sitter), and
 // guessing that match would silently misattribute the booking.
 // `connectionId` stays as an OPTIONAL, human-set link for when the
 // sitter genuinely IS someone already in Connections. `sourceMessageId`

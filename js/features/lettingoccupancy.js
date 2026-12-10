@@ -169,8 +169,8 @@ return stays;
 }
 
 // A cancellation payout from before the room was stored on it. Its owner's only
-// room is the answer; failing that, since Aug 2026 Zara's payouts belong to the
-// double room and Lewis's to the ensuite.
+// room is the answer; failing that, since Aug 2026 one other owner's payouts belong to
+// the double room and the other's to the ensuite.
 const ROOM_RULES_FROM = '2026-08-01';
 const ROOM_BY_OWNER = [{ owner: /zara/i, room: /double/i }, { owner: /lewis/i, room: /en-?suite/i }];
 function roomForCancellation(e, ownerListings) {
@@ -618,7 +618,7 @@ ctx.setLineDash([]);
 hits.push({ x1, x2: Math.max(x1 + 3, x2), y: top + 3, y2: top + laneH - 3, block: b, room });
 });
 stays.filter((st) => roomKeyFor(st.listingId) === room.key && nightsInMonth(st, ym) > 0).forEach((st) => {
-// Each stay keeps its own listing's colour, so Phil's blue and Zara's pink share one row.
+// Each stay keeps its own listing's colour, so two owners' colours share one row.
 const own = room.members.find((l) => l.id === st.listingId);
 const color = resolveColor(listingColorVar((own && own.colour) || room.colour));
 // A stay runs from the middle of check-in day to the middle of check-out day, so a same-day turnover shows as a gap.
@@ -1165,7 +1165,7 @@ if (r.fate === 'lump') return `No check-in date or nights, so it can't be drawn.
 if (r.fate === 'noroom') return `The row names no room and its owner has several, so it counts in revenue but isn't drawn. Pick the room on its ${goto} row.`;
 return 'Its dates are not valid, so it is not drawn.';
 };
-// The note often already repeats the listing name ("Double - Zara, Guest"); show it once.
+// The note often already repeats the listing name ("Double - Name, Guest"); show it once.
 const entryName = (it) => {
 const label = it.listing.label || 'Listing';
 const note = String(it.note || '').split(/\s*,\s*/).filter((p) => p && p !== label).join(', ');

@@ -1,5 +1,5 @@
-// Which of a room's listings is the one in use. A room can be sold through several listings (En-Suite - Phil and
-// En-Suite - Lewis), each with its own Airbnb calendar, and only one is normally being rented out: the one with most
+// Which of a room's listings is the one in use. A room can be sold through several listings (e.g. two owners'
+// En-Suite listings), each with its own Airbnb calendar, and only one is normally being rented out: the one with most
 // stays starting within two months either side of today (a one-off booking elsewhere in the year doesn't change who the
 // room is let for); failing that, the one with the latest stay; failing that, the first. Pure: no state import.
 // `stays`: [{listingId, checkin (ISO), status}], only status 'stay' counts.

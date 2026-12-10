@@ -259,7 +259,7 @@ better than from its own occupancy (self-test: RMSE of log level 0.2–0.3 again
    figure nobody acts on. Not modelled: the late/early split of when they cancel. Expected: nights down by the
    cancellation rate net of re-booking (a few percent at 8%; at saturating demand almost nothing).
 
-Left as documented limitations: 5 (Christmas lead), 7 (Superhost prior), 8 (ask's own week), 9 (Zara's Double dates:
+Left as documented limitations: 5 (Christmas lead), 7 (Superhost prior), 8 (ask's own week), 9 (the Double's listing dates:
 check `priceTrace(ctx).stages`), 10 (backtest counting).
 
 With no basket, v9 therefore no longer equals v8 (earlier candidate builds did): the self-test compares v9's no-basket

@@ -239,8 +239,8 @@ return null;
 
 // Real example (plain text, with Hertz's own zero-width non-joiner
 // characters around the number stripped before matching -- confirmed
-// live, the raw text reads "Member Number: ‌53899031‌"):
-// "Philip\n Loyalty Tier: Five Star\n Member Number: 53899031". No
+// live, the raw text reads "Member Number: ‌12345678‌"):
+// "Name\n Loyalty Tier: Five Star\n Member Number: 12345678". No
 // points balance ever appears in this template -- it's a "you earned
 // a free day" trigger, not a statement -- so this records tier/
 // membership only (balance: null), rather than inventing a number.
@@ -266,14 +266,14 @@ metrics: [{ label: earnedFreeDay ? 'Free day earned' : 'Status', balance: null, 
 // Real example -- a one-off WELCOME email (confirmed live: "Thank you
 // for joining SIXT ONE!"), so this will likely only ever match this
 // single message, not something a fresh one shows up for every month
-// -- "Member ID:SXT65175029" (no space after the colon) with the tier
-// split across lines as "you're\nSilver,\n Philip!". No points figure
+// -- "Member ID:SXT12345678" (no space after the colon) with the tier
+// split across lines as "you're\nSilver,\n Name!". No points figure
 // anywhere in it -- confirmed live, this account genuinely has none
 // accrued yet, not a missed match.
 function extractSixt(bodyText) {
 const text = String(bodyText || '');
 const idMatch = text.match(/Member ID:\s*([\w-]+)/i);
-// Two real wordings: the welcome ("you're\nSilver, Philip!") and the tier-up
+// Two real wordings: the welcome ("you're\nSilver, Name!") and the tier-up
 // email ("You've reached\nPlatinum!", 2 Nov 2026), which also carries a
 // "0\n\nStatus points" figure (the count before the next tier, reset on
 // reaching it). The welcome has no figure at all, so a missing one stays

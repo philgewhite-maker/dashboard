@@ -159,7 +159,7 @@ await runAutomaticSwitchCheck();
 // year over year); AI only ever runs in the rare case a real change
 // is found, not on every one of these no-op calls.
 id: 'school-calendar', label: 'School/uni calendar watch', needsGoogle: false,
-note: 'Checks Charlotte/Zara/Lewis\'s term-date pages weekly (1 May – found each year) for a real change. See the Family tab for anything found.',
+note: 'Checks each family school/university term-date page weekly (1 May – found each year) for a real change. See the Family tab for anything found.',
 run: async () => {
 const { runSchoolCalendarCheck } = await import('./schoolcalendar.js');
 await runSchoolCalendarCheck();

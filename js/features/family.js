@@ -1,4 +1,4 @@
-// The Family tab: the three kids (Lewis, Zara, Charlotte) as the point
+// The Family tab: the kids as the point
 // of the view, not an exclusion filter -- they already exist as
 // `isFamily: true` connections purely so Dating's own pipeline and
 // Overview filter them OUT (state.js's own comment on isFamily). This

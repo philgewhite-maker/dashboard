@@ -78,9 +78,20 @@ let aiBusy = false;
 const ls = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
 
+// Read-only: your edited list if you have one, else the defaults -- nothing
+// is written to synced data just by showing the panel (so later changes to
+// the defaults still reach you until you edit them).
+const copyDefaults = () => DEFAULT_SITUATIONS.map((s) => ({ ...s, contexts: [...(s.contexts || [])], kinds: [...(s.kinds || [])], excludeNoise: [...(s.excludeNoise || [])] }));
+let defaultsView = null;
 function situations() {
+  const own = data.prefs && data.prefs.taskSituations;
+  if (Array.isArray(own) && own.length) return own;
+  return defaultsView || (defaultsView = copyDefaults());
+}
+// For an edit: makes the list your own first.
+function editableSituations() {
   if (!data.prefs) data.prefs = {};
-  if (!Array.isArray(data.prefs.taskSituations) || !data.prefs.taskSituations.length) data.prefs.taskSituations = DEFAULT_SITUATIONS.map((s) => ({ ...s }));
+  if (!Array.isArray(data.prefs.taskSituations) || !data.prefs.taskSituations.length) data.prefs.taskSituations = copyDefaults();
   return data.prefs.taskSituations;
 }
 const situationById = (id) => situations().find((s) => s.id === id) || situations()[0];
@@ -303,7 +314,7 @@ function bindTaskBatches() {
       if (el.dataset.tbOpen) return revealTask(el.dataset.tbOpen);
       if (el.dataset.tbMore) { if (expanded.has(el.dataset.tbMore)) expanded.delete(el.dataset.tbMore); else expanded.add(el.dataset.tbMore); return renderTaskBatches(); }
       if (el.id === 'tb-ai-btn') return suggestAttributes();
-      if (el.id === 'tb-sit-reset') { data.prefs.taskSituations = DEFAULT_SITUATIONS.map((s) => ({ ...s })); queueSave(); return renderTaskBatches(); }
+      if (el.id === 'tb-sit-reset') { if (data.prefs) data.prefs.taskSituations = []; defaultsView = null; queueSave(); return renderTaskBatches(); }
       if (el.id === 'tb-build-add') {
         const ta = document.getElementById('tb-build-text');
         const status = document.getElementById('tb-build-status');
@@ -331,7 +342,7 @@ function bindTaskBatches() {
         return;
       }
       const toggleIn = (sitId, key, value, on) => {
-        const s = situations().find((x) => x.id === sitId);
+        const s = editableSituations().find((x) => x.id === sitId);
         if (!s) return;
         const list = new Set(s[key] || []);
         if (on) list.add(value); else list.delete(value);

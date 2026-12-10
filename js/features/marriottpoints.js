@@ -252,7 +252,7 @@ function settingsHtml() {
 <label class="settings-note mvcp-field">Use Year starts<select data-mvcp-setting="useYearStartMonth">${months.map((m, i) => `<option value="${i + 1}"${i + 1 === num(s.useYearStartMonth) ? ' selected' : ''}>${m}</option>`).join('')}</select></label>
 <label class="settings-note mvcp-field">Bank by (months before end)<input type="number" min="0" max="12" class="settings-input" data-mvcp-setting="bankMonths" value="${escapeHtml(String(s.bankMonths ?? ''))}" placeholder="${s.tierRules.bankMonths}" style="width:70px;" title="Blank uses the benefit level's rule"></label>
 <label class="settings-note mvcp-field mvcp-check"><input type="checkbox" data-mvcp-setting="electionRequired"${s.electionRequired ? ' checked' : ''}> I own Weeks and elect Points each year</label>
-${s.electionRequired ? `<label class="settings-note mvcp-field">Election deadline (MM-DD, year before)<input type="text" class="settings-input" data-mvcp-setting="electionDeadline" value="${escapeHtml(s.electionDeadline || '')}" placeholder="${s.tierRules.electionDeadline}" style="width:80px;" pattern="\\d{2}-\\d{2}"></label>` : ''}
+${s.electionRequired ? electionPickerHtml(s) : ''}
 </div>
 <div class="settings-note">Rules from Marriott's owner pages (banking deadline by benefit level; election by 30 Sep, or 31 Oct for Presidential and Chairman's Club). Check your owner account if Marriott has changed them.</div>
 </details>`;
@@ -282,6 +282,16 @@ ${settingsHtml()}`;
       if (t.dataset.mvcpLedger) {
         const [y, key] = t.dataset.mvcpLedger.split(':');
         s.years[y] = { ...(s.years[y] || {}), [key]: t.value === '' ? '' : Number(t.value) };
+      } else if (t.dataset.mvcpElect) {
+        const box = t.closest('label');
+        const m = box.querySelector('[data-mvcp-elect="m"]').value;
+        const d = box.querySelector('[data-mvcp-elect="d"]').value;
+        if (!m) s.settings.electionDeadline = '';
+        else {
+          // Clamp the day to the month's length (no 31 Sep).
+          const max = new Date(Date.UTC(2001, Number(m), 0)).getUTCDate();
+          s.settings.electionDeadline = `${m}-${String(Math.min(Number(d) || 1, max)).padStart(2, '0')}`;
+        }
       } else if (t.dataset.mvcpSetting) {
         const k = t.dataset.mvcpSetting;
         s.settings[k] = t.type === 'checkbox' ? t.checked : t.value;
@@ -290,6 +300,19 @@ ${settingsHtml()}`;
       renderMarriottPoints();
     });
   }
+}
+
+// Election deadline as month + day selects (no free text). Blank month =
+// the benefit level's own default.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function electionPickerHtml(s) {
+  const [cm, cd] = (s.electionDeadline || '').split('-');
+  const def = s.tierRules.electionDeadline.split('-');
+  const defText = `${Number(def[1])} ${MONTHS[Number(def[0]) - 1]}`;
+  const mOpts = [`<option value=""${cm ? '' : ' selected'}>Default (${defText})</option>`]
+    .concat(MONTHS.map((m, i) => { const v = String(i + 1).padStart(2, '0'); return `<option value="${v}"${v === cm ? ' selected' : ''}>${m}</option>`; })).join('');
+  const dOpts = Array.from({ length: 31 }, (_, i) => { const v = String(i + 1).padStart(2, '0'); return `<option value="${v}"${v === (cd || def[1]) ? ' selected' : ''}>${i + 1}</option>`; }).join('');
+  return `<label class="settings-note mvcp-field">Election deadline (year before)<span style="display:inline-flex;gap:4px;"><select class="settings-input" data-mvcp-elect="d"${cm ? '' : ' disabled'}>${dOpts}</select><select class="settings-input" data-mvcp-elect="m">${mOpts}</select></span></label>`;
 }
 
 function initMarriottPoints() {

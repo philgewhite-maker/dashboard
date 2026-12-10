@@ -31,6 +31,8 @@
 import { data, queueSave, SCHOOL_CALENDAR_SITES } from '../state.js';
 import { uid, escapeHtml, todayStr, dateStrAdd, daysUntil, scrollAndFlash, MISSING_KEY_LINK_HTML } from '../utils.js';
 // --- visit ideas hook (js/data/visitideas.js) ---
+import { tripRangeFor } from './planner.js';
+import { effectiveLeaveDays } from './leave.js';
 import { ideasFor, hubFor, fmtMins, CHECKED as IDEAS_CHECKED } from '../data/visitideas.js';
 // --- end visit ideas hook ---
 
@@ -216,9 +218,25 @@ const RULE_TYPES = {
     const p = rule.params || {};
     const count = Number(p.count) || 1;
     const days = Number(p.days) || 3;
-    const future = halfTerms(sy, periods).filter((t) => t.end >= today);
+    // Ids are fixed per school year and slot (rule-sy-1, rule-sy-2...). A slot
+    // that already has dates (typed into its plan, or a linked trip) keeps
+    // them and uses up the half-term they fall in; the slots without dates
+    // take the remaining future half-terms in order. Before this, slot i
+    // was simply the i-th future half-term, so once slot 1 was used in
+    // October slot 2 skipped February and was offered in May.
+    const all = halfTerms(sy, periods);
+    const fixed = Array.from({ length: count }, (_, i) => slotDates(`${rule.id}-${sy}-${i + 1}`));
+    const usedHt = new Set();
+    fixed.forEach((d) => {
+      if (!d) return;
+      const k = all.findIndex((t, j) => !usedHt.has(j) && d.start <= t.end && d.end >= t.start);
+      if (k >= 0) usedHt.add(k);
+    });
+    const free = all.filter((t, j) => !usedHt.has(j) && t.end >= today);
+    let next = 0;
     return Array.from({ length: count }, (_, i) => {
-      const t = future[i] || null;
+      const d = fixed[i];
+      const t = d ? (all.find((h) => d.start <= h.end && d.end >= h.start) || null) : (free[next++] || null);
       const proposed = t ? { start: t.start, end: dateStrAdd(t.start, days - 1) } : null;
       return baseWindow(rule, `${rule.id}-${sy}-${i + 1}`, {
         title: `${rule.label} ${i + 1} of ${count}, ${syLabel(sy)}`,
@@ -227,7 +245,7 @@ const RULE_TYPES = {
         proposed,
         deadline: noticeDeadline(proposed && proposed.start, p),
         firm: !!(t && t.firm),
-        note: t ? `${t.label}.` : 'No half-term left in this school year — check whether this one was already used.',
+        note: t ? `${t.label}.` : (d ? 'Planned outside a half-term.' : 'No half-term left in this school year — check whether this one was already used.'),
       });
     });
   },
@@ -286,6 +304,15 @@ const RULE_TYPES = {
     })];
   },
 };
+// Dates already settled for a window id: a linked trip's, else the plan's.
+function slotDates(id) {
+  const p = store().plans[id];
+  if (!p) return null;
+  const trip = p.tripId && (data.trips || []).find((t) => t.id === p.tripId);
+  if (trip && trip.startDate) return { start: trip.startDate, end: trip.endDate || trip.startDate };
+  if (p.start) return { start: p.start, end: p.end || p.start };
+  return null;
+}
 const SCHOOL_YEAR_TYPES = new Set(['per-school-year-in-half-term', 'per-school-year-weekend']);
 const isReminderOnly = (w) => w.kind === 'birthday-reminder';
 
@@ -373,10 +400,15 @@ function leaveBalance(forDate, excludeTripId) {
   const ent = year ? Number(year.entitlementDays) || 0 : 0;
   const ye = dateStrAdd(addMonths(ys, 12), -1);
   let used = 0;
+  // Counted exactly as the Leave panel counts it (leave.js): a trip's dates
+  // from tripRangeFor (so a trip dated only by its legs counts too), the
+  // whole trip in the leave year it starts in, effectiveLeaveDays for the
+  // days -- so the two panels never disagree.
   (data.trips || []).forEach((t) => {
-    if (!t.leaveStatus || t.id === excludeTripId || !t.startDate) return;
-    if (t.startDate < ys || t.startDate > ye) return;
-    used += t.leaveDaysOverride != null ? Number(t.leaveDaysOverride) || 0 : leaveDaysFor(t.startDate, t.endDate || t.startDate);
+    if (!t.leaveStatus || t.id === excludeTripId) return;
+    const { start } = tripRangeFor(t);
+    if (!start || start < ys || start > ye) return;
+    used += Number(effectiveLeaveDays(t, bankHolidays || [])) || 0;
   });
   return { yearLabel: syLabel(Number(ys.slice(0, 4))), entitlement: ent, used, left: ent - used, known: !!year && ent > 0 };
 }

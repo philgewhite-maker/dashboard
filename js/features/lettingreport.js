@@ -1,5 +1,5 @@
-// A periodic PDF report per Airbnb listing-owner (Lewis/Zara) -- written
-// FOR THEM to read, not for Phil: what Airbnb paid in, what's theirs to
+// A periodic PDF report per Airbnb listing-owner (other than you) -- written
+// FOR THEM to read, not for you: what Airbnb paid in, what's theirs to
 // keep, what's being held for Dad, every transaction between two dates,
 // and the same two charts the live dashboard shows, scoped to just their
 // own listings and matching its own colours/groupings as closely as a

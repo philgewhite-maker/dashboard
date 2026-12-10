@@ -15,8 +15,8 @@
 // to capture real bookings automatically -- see runCatSittingEmailImport
 // below. The sitter name is plain text, deliberately never auto-linked to
 // a Connection (confirmed live as a real risk: a sitter can share a first
-// name with someone already in Connections -- the user's own daughter is
-// also "Zara" -- so guessing that match would silently misattribute a
+// name with someone already in Connections -- a family member shares
+// that first name -- so guessing that match would silently misattribute a
 // real booking to the wrong person).
 import { data, queueSave, blankCatSittingVisit } from '../state.js';
 import { escapeHtml, dateStrAdd, todayStr } from '../utils.js';
@@ -183,8 +183,8 @@ bindCatSitting(mount);
 //
 // Real example confirmed live (Gmail connector, "catinaflat@e.catinaflat.com",
 // 22 Oct 2026 message, real text/plain MIME part): subject "Your booking
-// has been made.", body "Katsu's Itinerary / Date(s): 25th Oct 2026 - 27th
-// Oct 2026 / Owner: Phil / Sitter: Zara / You paid: £34.50" -- each field
+// has been made.", body "Cat's Itinerary / Date(s): 25th Oct 2026 - 27th
+// Oct 2026 / Owner: Name / Sitter: Name / You paid: £34.50" -- each field
 // on its own line, no whitespace traps, BOTH dates carry their own year
 // (no year-inference needed, unlike the Airbnb cancellation template).
 // Four more real examples (Alfryd, Hayley, different dates/amounts)

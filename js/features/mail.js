@@ -14,7 +14,7 @@ import { recordOutcome } from '../airuns.js';
 // Where the Google sign-in lives -- a real link, not prose naming it.
 const SIGN_IN_LINK_HTML = 'Sign in to Google at the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#google-bar">top of Overview</span> first.';
 
-// "Tamara White" <tamara.anna.white@gmail.com> -> "Tamara White"; falls
+// "Jane Smith" <jane.smith@example.com> -> "Jane Smith"; falls
 // back to the raw email if there's no display name on the header.
 function displayName(fromHeader) {
 const match = fromHeader.match(/^"?([^"<]+?)"?\s*<[^>]+>$/);

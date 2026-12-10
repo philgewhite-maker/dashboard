@@ -1,6 +1,6 @@
 // Phase 7 groundwork (PRICING-PLAN.md): read the owner's real Airbnb host-calendar prices into the price ledger.
 //
-// What the Airbnb month grid exposes (read live 16 Nov 2026, ES-Phil listing; Double and ES-Lewis not read, see below):
+// What the Airbnb month grid exposes (read live 16 Nov 2026, own En-Suite listing; Double and the other En-Suite not read, see below):
 //   * The page loads its days with a persisted GET to /api/v3/getDLSHostCalendar/<hash> (variables: listingId as base64
 //     "StayListing:<id>", startDate, endDate, hostCalendarViewType MONTH_VIEW, lensTypes NOTE/PRICE/PROMOTION). It loads
 //     a ~3 month window first (30 Sep to 31 Dec 2026) and fetches more as the grid is scrolled.

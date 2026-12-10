@@ -893,7 +893,7 @@ statusEl.textContent = `Couldn't add: ${err.message || err}`;
 const openStayMore = new Set();
 // stay id -> {item, live}: stays with devices seen on the guest Wi-Fi (js/features/wifipresence.js), rebuilt each render.
 let wifiStays = new Map();
-// "Double - Zara" -> "Double · Z": the dot's colour already says whose it is; the full name is in the tooltip and the more row.
+// "Double - Name" -> "Double · N": the dot's colour already says whose it is; the full name is in the tooltip and the more row.
 function shortListingLabel(label) {
 const [room, ...rest] = String(label).split(/\s+[-–]\s+/);
 const who = rest.join(' ').trim();

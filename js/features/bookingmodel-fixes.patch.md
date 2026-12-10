@@ -4,7 +4,7 @@ Audit of `js/features/bookingmodel.js` (MODEL_VERSION 8, selfTest 42/42 passing 
 `guestprice.js`, `modelbacktest.js`, `channels.js` and `docs/booking-model.md`. Nothing in this file has been applied:
 every hunk below is a proposal against the file as it stood (line numbers from that read), each with the selfTest
 case that proves it. The owner's confirmed facts (received money only, gap discount 20% on 1-3 night gaps, top-rated
-share 50%+, extra-guest fee folded in, s.unavailable blocks projections, Martin Golder's request, Zara's Double new
+share 50%+, extra-guest fee folded in, s.unavailable blocks projections, a guest's request on the Double, the Double's listing new
 until 15 Jul 2026, month / short-notice elasticity multipliers accepted) were taken as given and are not re-argued.
 
 The local preview at :5173 holds seeded synthetic data (six "Room N" listings), not the owner's records, so every
@@ -185,10 +185,10 @@ live: every room has `L` = 0.105 from 45 asks over 100 weeks while the occupancy
 (12 skipped as unlisted) and puts `L0` at 0.55-0.61, six times `L`; the shrinkage (`LEVEL_PRIOR_K` = 3 against 45
 requests) cannot bridge that.
 
-**Check live.** `demandFor(ctx, params, ri).from` for the Double against the Zara listing's `liveOn` in
+**Check live.** `demandFor(ctx, params, ri).from` for the Double against the Double listing's `liveOn` in
 `priceTrace(ctx).stages`. If the room's listing group includes an earlier listing (the unlisted
 779771773933922489 "Double room in modern flat" would be the candidate) the Double's exposure starts at THAT
-listing's first ask and every week between its going quiet and Zara's listing going live is counted as nobody
+listing's first ask and every week between its going quiet and the new Double listing going live is counted as nobody
 wanting the room, unless the owner has added a "not offered" spell for it (`s.unavailable` is empty on the seeded
 data; the doc tells the owner to add them, so this may already be covered). With 21 requests the Double is the room
 that can least afford it.
@@ -370,13 +370,13 @@ counted on the day it landed. A request accepted on Monday or Tuesday of week w 
 few percent (the booked share of asks x the lead-curve mass in one week). The closed-loop selfTest (case 13) recovers
 0.91 of the true level, so other effects outweigh it; noted, not patched.
 
-### 9. LOW / check live: Zara's Double, stage dates and ownership
+### 9. LOW / check live: the Double, stage dates and ownership
 
 `listingStages` derives `ratedOn` as the earlier of the third reviewed and the third completed stay + 4 days. The
-owner says the listing was new until 15 Jul 2026. If `priceTrace(ctx).stages[<Zara id>].ratedOn` is earlier (stays
+owner says the listing was new until 15 Jul 2026. If `priceTrace(ctx).stages[<Double id>].ratedOn` is earlier (stays
 completed before the reviews were left), the stays booked between the two dates are not divided by 0.85 and read 15%
 low in the price calibration, and the reverse if later. `superhostOn` must be null for it (not the owner's own:
-`ctx.ownListings[<Zara id>]` false, or `ownListingIds` set). The Martin Golder case (request on the Double, stay in
+`ctx.ownListings[<Double id>]` false, or `ownListingIds` set). The cross-room case (request on the Double, stay in
 the En-Suite) is handled: `asksFor` drops the stay by `reservationId` and counts the request against the Double;
 the stay's price sample goes to the En-Suite. No change needed.
 

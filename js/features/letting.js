@@ -1467,16 +1467,16 @@ return months;
 }
 
 // A listing's Owner is either me (an unowned listing counts as mine too)
-// or someone else (Lewis, Zara) with their own sharePct cut -- confirmed
+// or someone else (another family owner) with their own sharePct cut -- confirmed
 // against the real listings (Settings -> Travel -> Airbnb listings):
-// "En-suite - Phil" / "Flat" both have Owner "Phil", sharePct 100
-// (the owner -- me -- keeps it all); "En-suite - Lewis" / "Double -
-// Zara" have sharePct 50 (THEIR cut). So every pound a listing earns
-// splits into at most two buckets: the owner's own cut (Lewis'/Zara's,
+// the user's own En-suite and Flat listings have sharePct 100
+// (the owner -- me -- keeps it all); the other owners' En-suite and
+// Double listings have sharePct 50 (THEIR cut). So every pound a listing earns
+// splits into at most two buckets: the owner's own cut (theirs,
 // nothing for a listing that's mine already) and MY balance -- what's
 // left once their cut is taken, which is the whole amount for a listing
 // I own outright. This is what the chart's multi-select picks between
-// (Mine / Lewis' / Zara's / ...), not a single blanket percentage.
+// (Mine / each other owner's / ...), not a single blanket percentage.
 // A blank key (no owner set) or one that resolves to your own name --
 // either way, nobody else is actually owed anything. Key-level so both
 // a listing (via ownerKeyFor) and a raw ownerKey from the ledger/owner
@@ -1634,13 +1634,13 @@ platform: e.platform === 'other' ? 'other' : 'airbnb', note: e.note || '', check
 return items;
 }
 
-// One Map per group (Mine / Lewis' / Zara's / ...), ym -> allocated
+// One Map per group (Mine / each other owner's / ...), ym -> allocated
 // income, built fresh from data.airbnbReservations every render -- same
 // "derive it, don't store it" rule the owed/gross totals above already
 // follow, so a stay edited after the fact (income corrected, dates
 // fixed) is reflected immediately with nothing to go stale. Each
 // reservation/ledger amount is split via splitContribution() BEFORE being
-// added, so e.g. Lewis' listing's income always lands partly in his own
+// added, so e.g. another owner's listing's income always lands partly in their own
 // group and partly in Mine, regardless of which groups the multi-select
 // currently has ticked -- the split itself isn't a display filter, it's
 // just where the money actually goes.
@@ -1744,7 +1744,7 @@ if (byMonth) byMonth.set(ym, (byMonth.get(ym) || 0) + c.amount);
 const months = monthRange(baseStart, endYm);
 const nowIndex = months.indexOf(current);
 // Only a group that actually has something in this window plots a
-// picker row and a stack segment -- "Mine, Lewis', Zara's" in practice,
+// picker row and a stack segment -- Mine plus each other owner in practice,
 // but not hardcoded to those names, so a 4th owner (or one retired with
 // no recent income) is handled correctly either way.
 const activeGroups = [...groupMeta.values()].filter((g) => [...(perGroupByMonth.get(g.key) || new Map()).values()].some((v) => v > 0.004) || [...(perGroupProjected.get(g.key) || new Map()).values()].some((v) => v > 0.004));
@@ -1921,8 +1921,8 @@ const projOf = (g, ym) => (perGroupProjected && perGroupProjected.get(g.key) ? p
 const monthProjected = months.map((ym) => groups.reduce((n, g) => n + projOf(g, ym), 0));
 // Each visible group's own target, summed -- additive across whichever
 // rows are ticked, same `groups` (already filtered by selection) the
-// stack itself sums over, so the two stay comparable: tick just Lewis'
-// and the lines show only his target, tick everyone and they show the
+// stack itself sums over, so the two stay comparable: tick just one owner
+// and the lines show only their target, tick everyone and they show the
 // combined one.
 const targets = LETTING_TARGETS.map((t) => ({ ...t, amount: groups.reduce((n, g) => n + (Number(lettingChartTargetsFor(g.key)[t.key]) || 0), 0) }));
 const rawMax = Math.max(...monthTotals.map((v, i) => v + monthProjected[i]), ...targets.map((t) => t.amount), 1);
@@ -2340,7 +2340,7 @@ const listings = data.airbnbListings || [];
 const byColour = new Map();
 listings.forEach((l) => {
 const colour = l.colour || 'slate';
-// A label like "Double - Zara" names its room before the dash, so Double - Phil
+// A label like "Double - Name" names its room before the dash, so Double - Other
 // joins it whatever colour the listing was given. No dash: fall back to colour.
 const label = String(l.label || '');
 const prefix = label.includes(' - ') ? label.split(/\s+-\s+/)[0].toLowerCase().replace(/[^a-z0-9]/g, '') : '';
@@ -2353,7 +2353,7 @@ g.labels.push(l.label || l.prefix || 'Listing');
 return [...byColour.values()].map((g) => ({ key: g.key, colour: g.colour, listingIds: g.listingIds, label: roomLabelFromListingLabels(g.labels) }));
 }
 
-// "En-Suite - Phil" + "En-Suite - Lewis" -> "En-Suite" -- the shared
+// "En-Suite - A" + "En-Suite - B" -> "En-Suite" -- the shared
 // prefix before the " - Name" the two listings' own labels already
 // follow. Falls back to joining every label when they don't share one
 // (nothing real to shorten to) rather than guessing which one "wins".

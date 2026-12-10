@@ -1,5 +1,5 @@
-// Physical books on the Family tab's shelf. Mostly bought for Charlotte
-// (7, lives away) but shared across the three kids -- the real question
+// Physical books on the Family tab's shelf. Mostly bought for the youngest
+// (lives away) but shared across the three kids -- the real question
 // this exists to answer is "what's read, what fits her age right now,
 // what should I pack for the next visit" without walking over to the
 // shelf and looking.
