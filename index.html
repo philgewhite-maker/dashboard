@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1017</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1018</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -419,7 +419,7 @@
 <span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-family-school" title="Guide: how to use this panel">&#128214;</span>
 </div>
 <details class="settings-subgroup panel-about"><summary>About this</summary>
-<div class="settings-note" style="margin:0 0 8px;">Checks Charlotte/Zara/Lewis's term-date pages weekly from 1 May each year, no AI, until that year's update is found. When one is, it shows here with a link to the page and the days they're not at school/uni (weekends and public holidays included) — ready to push to Google Calendar.</div>
+<div class="settings-note" style="margin:0 0 8px;">Checks each school's and university's term-date page weekly from 1 May each year, no AI, until that year's update is found. When one is, it shows here with a link to the page and the days they're not at school/uni (weekends and public holidays included) — ready to push to Google Calendar.</div>
 </details>
 <div class="sync-row">
 <select id="school-calendar-picker" title="Which Google Calendar &quot;Push&quot; sends to"><option value="">Push to&hellip;</option></select>
@@ -578,7 +578,7 @@
 <h2 style="font-size:13px;">Income by month</h2>
 </div>
 <details class="settings-subgroup panel-about"><summary>About this</summary>
-<div class="settings-note" style="margin:0 0 6px;">Opens on 15 months back and 6 forward. Drag the chart sideways (or swipe, or use &lsaquo; &rsaquo;) to move through the months, back years or up to 12 months ahead, where the hatched caps are the booking projection; 6m / 12m / 24m / 36m (or a pinch) zoom, and Now goes back. A stay spanning a month end has its income split across both by nights, so no month looks lumpy just because a booking happened to straddle it. Tick/untick below to choose which of Mine, Lewis', Zara's (or any combination) show in the stack -- each listing's own Owner/Share % decides which bucket its income lands in, not a blanket percentage. Each one's own Aggressive/Normal target adds up across whichever are ticked.</div>
+<div class="settings-note" style="margin:0 0 6px;">Opens on 15 months back and 6 forward. Drag the chart sideways (or swipe, or use &lsaquo; &rsaquo;) to move through the months, back years or up to 12 months ahead, where the hatched caps are the booking projection; 6m / 12m / 24m / 36m (or a pinch) zoom, and Now goes back. A stay spanning a month end has its income split across both by nights, so no month looks lumpy just because a booking happened to straddle it. Tick/untick below to choose which owners' groups, Mine included (or any combination), show in the stack -- each listing's own Owner/Share % decides which bucket its income lands in, not a blanket percentage. Each one's own Aggressive/Normal target adds up across whichever are ticked.</div>
 </details>
 <div class="letting-chart-legend" id="letting-chart-legend"></div>
 <div id="letting-chart-window"></div>
@@ -2804,8 +2804,8 @@ Album links are permanent, unlike the face-group links tried previously.
     // when the preceding name's byte length happened to leave the token
     // 3-byte-aligned. A shorter or longer name shifts that alignment and
     // produces a DIFFERENT base64 rendering of the exact same underlying
-    // token (confirmed against two real tiles: "Phil White" matched,
-    // "Tamara White" -- one character shorter -- didn't, same page, same
+    // token (confirmed against two real tiles: one name matched,
+    // another one character shorter didn't, same page, same
     // kind of tile). Requiring an aria-label instead is both more reliable
     // and simpler: every real person tile carries one (verified against
     // several real tiles), and it's what a person's name actually lives in
@@ -4460,6 +4460,44 @@ Finds connections whose cover photo is missing or is really just the small place
 </div>
 </details>
 
+<details class="settings-subgroup" id="guide-tasks-batches">
+<summary>Batches: what to do now, build lists and repeat rules</summary>
+<div class="guide-task">
+<div class="guide-q">How do I find a batch of things I can do right now?</div>
+<ol class="guide-steps">
+<li>On Overview, open <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#task-now-panel">What to do now</span> and pick where you are: Out, on my phone; Commuting; At home, quiet; At home, guests in; At my desk; or At the office.</li>
+<li>The panel lists only tasks that suit that place, grouped into batches: Quick ones (5 minutes or less), Deploy steps, Build (with Claude), Research, Calls and messages, Errands, then the rest. Each batch shows 6; press <strong>Show all</strong> for the others.</li>
+<li>Tick a task to mark it done on the spot. A task with no time or kind yet has a one-tap picker beside it.</li>
+<li><span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#task-next-panel">When I get there</span> does the same for where you are going next, such as arriving home, so you can see what is waiting.</li>
+</ol>
+<div class="guide-tip">Each task's details have <strong>Takes</strong>, <strong>Kind</strong> and <strong>Noise</strong> drop-downs. "Guests in" leaves out tasks that need quiet or make noise. <strong>Suggest with AI</strong> fills those three for untagged tasks in one go and never overwrites what you set. <strong>What each place allows</strong> lets you change which contexts and kinds each place shows. Deploy steps list any earlier step they wait on first.</div>
+</div>
+<div class="guide-task">
+<div class="guide-q">How do I send in a list of things to build, by email or from notes?</div>
+<ol class="guide-steps">
+<li>Email yourself with <strong>zxc B</strong> in the subject and one item per line in the body. Indent a line to make it a step of the line above.</li>
+<li>Each line becomes a task in the Dashboard project's Build group, with kind Build and the With Claude context. A line matching a task already there is skipped.</li>
+<li>To paste a list instead (for example notes typed up from a notebook), use <strong>Paste a list of things to build</strong> in <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#task-now-panel">What to do now</span>.</li>
+</ol>
+</div>
+<div class="guide-task">
+<div class="guide-q">How do I make a task repeat on a rule like the 3rd Saturday of the month?</div>
+<ol class="guide-steps">
+<li>Open the task's details and set <strong>Repeats</strong> to <strong>Custom rule&hellip;</strong>.</li>
+<li>Choose the rule: every N days, weeks, months or years; a day of the month (or the last day); the 1st to 4th or last weekday of the month; a date each year; the Nth weekday of a month each year; or every weekday.</li>
+<li>When you tick it done, its due date moves to the next date the rule gives.</li>
+</ol>
+</div>
+<div class="guide-task">
+<div class="guide-q">How do I keep the things to do before and during a visit?</div>
+<ol class="guide-steps">
+<li>On a trip's card, add a task with a category chip: Food request, Present, Activity, Packing or Admin. Each is marked <strong>before</strong> the trip or <strong>during</strong> it.</li>
+<li>Before tasks appear as their own batch at the top of <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#task-now-panel">What to do now</span> in the 4 weeks before the trip.</li>
+<li>During tasks appear in a panel on Overview while the trip is on (<span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#trip-now-panel">With them now</span>), and under "On the next visit" in <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#task-next-panel">When I get there</span>.</li>
+</ol>
+<div class="guide-tip">An idea for any visit with the same person (not one trip) is kept against that person and shows on every trip they are on.</div>
+</div>
+</details>
 <details class="settings-subgroup" id="guide-tasks-claude">
 <summary>Tasks proposed by Claude</summary>
 
@@ -4743,6 +4781,18 @@ Finds connections whose cover photo is missing or is really just the small place
 </div>
 </details>
 
+<details class="settings-subgroup" id="guide-overview-alerts">
+<summary>Alerts: settings missing and large deletions</summary>
+<div class="guide-task">
+<div class="guide-q">What does the red Alert tile in the ticker mean?</div>
+<ol class="guide-steps">
+<li>It leads the ticker when something needs fixing on this device. Press it to open <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#health-alerts-panel">Needs attention</span> at the top of Settings.</li>
+<li>Each item says what is wrong, why it matters, and links to the exact field. Examples: the agent-write address or secret missing here, live sync not set up, the encryption key missing, the Anthropic key missing, Google not signed in, or a pipeline gone quiet (the agent mailbox not collected for a day, the Claude usage reading over two days old).</li>
+<li>A setting that is stored on another device but missing here is shown as a problem to fix. One you never use on this device can be hidden with <strong>Not used here</strong>.</li>
+</ol>
+<div class="guide-tip">A large deletion (another device removing many records of one list, or this device holding back a bulk delete) also shows here. Copies are kept in Recently deleted in the <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#record-store-settings">Record store</span> report. A held-back delete clears by itself once the rows are back.</div>
+</div>
+</details>
 <details class="settings-subgroup" id="guide-overview-nudges">
 <summary>Nudges</summary>
 
@@ -5106,6 +5156,28 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="settings-block">
 <p class="settings-note" style="margin:0 0 10px;">The Finances tab holds nine panels: <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#accounts-panel">Accounts</span>, <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Letting income</span> (the ledger by owner), <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-analytics-panel">Letting analytics</span> (income, rates, occupancy and pace charts), <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-forecast-panel">Letting forecast and pricing</span> (the projection, void plans and booking evaluator), <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#loans-panel">Loans from owners</span>, <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#switch-offers-panel">Switch opportunities</span>, <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#vouchers-panel">Vouchers &amp; Credits</span>, <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#loyalty-balances-panel">Loyalty balances</span> and <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#subscriptions-panel">Subscriptions</span>. Each job below says which panel to use.</p>
 
+<details class="settings-subgroup" id="guide-finances-moneyplan">
+<summary>Money plan: income and outgoings by month</summary>
+<div class="guide-task">
+<div class="guide-q">How do I see what comes in and goes out each month from now on?</div>
+<ol class="guide-steps">
+<li>Open <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#money-plan-panel">Money plan</span>. The chart shows each year's average month: outgoings stacked by kind, income as a line.</li>
+<li>In the table below it, each year is an average per month. Click a year to open its quarters, and a quarter to open its months. ▲ and ▼ mark a step of 5% or more on the row above, such as a fee or maintenance change.</li>
+<li>Choose how far ahead with <strong>2 years</strong>, <strong>5 years</strong> or <strong>To the last payment</strong>, and whether school fees show <strong>When paid</strong> or <strong>Spread monthly</strong>.</li>
+<li>Hover a monthly figure to see how it was worked out.</li>
+</ol>
+</div>
+<div class="guide-task">
+<div class="guide-q">What do I need to fill in?</div>
+<ol class="guide-steps">
+<li><strong>Maintenance</strong>: its terms are not stored in the app's code. Press <strong>Load private details file</strong> and choose your private details file once; it syncs (encrypted) to your other devices. Each September's CPI uplift is worked out from the ONS index, and future ones use the CPI forecast you set.</li>
+<li><strong>School fees</strong> come from the fee table in <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-panel">School &amp; uni calendars</span>.</li>
+<li><strong>Mortgage</strong>: open your Mortgage account in <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#accounts-panel">Accounts</span> and fill in each sub-account (balance, rate, repayment or interest only, fix end, term end), the lender's SVR and any replacement deal. A Bank Rate tracker follows the Bank Rate history and the projection you set there.</li>
+<li><strong>Balance transfers</strong>: for each transfer, type what is left now and the statement date. Each month pays the minimum % (or the pound minimum), and whatever is left is paid in one go in the month the 0% ends.</li>
+<li><strong>Income and other outgoings</strong>: salary (paid on the day you choose), a yearly bonus in its month, and any other regular line.</li>
+</ol>
+</div>
+</details>
 <details class="settings-subgroup" id="guide-finances-accounts">
 <summary>Accounts &amp; the money-flow diagram</summary>
 
@@ -5719,6 +5791,29 @@ Finds connections whose cover photo is missing or is really just the small place
 </div>
 </details>
 
+<details class="settings-subgroup" id="guide-travel-visits">
+<summary>Visit slots</summary>
+<div class="guide-task">
+<div class="guide-q">How do I plan trips for the contact visits?</div>
+<ol class="guide-steps">
+<li><span class="inline-goto-link" data-goto-tab="travel" data-goto-target="#child-visits-panel">Visit slots</span> lists the visit windows for the next 18 months, with their agree-by dates. The full detail is in <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#child-arrangements-panel">Contact visits</span> on the Family tab.</li>
+<li>Press <strong>Create draft trip</strong> on a window. The trip is added as a draft with the window's dates and draft annual leave, so it counts in <span class="inline-goto-link" data-goto-tab="travel" data-goto-target="#leave-panel">Annual leave</span>.</li>
+<li>Marking the window Agreed or Done turns the trip and its leave from draft to firm.</li>
+</ol>
+</div>
+</details>
+<details class="settings-subgroup" id="guide-travel-mvcpoints">
+<summary>Marriott points by Use Year</summary>
+<div class="guide-task">
+<div class="guide-q">How do I allocate timeshare points to trips and see what is left?</div>
+<ol class="guide-steps">
+<li>In <span class="inline-goto-link" data-goto-tab="travel" data-goto-target="#marriott-points-panel">Marriott points</span>, set your tier and Use Year start, then fill in each Use Year's allotment and any banked or borrowed points.</li>
+<li>On a trip's card, type the points it will use, choose the Use Year, and set it to draft or booked (the dot cycles like the leave status).</li>
+<li>The panel shows, per Use Year, what is not yet allocated, and how much could still be banked before the banking deadline for your tier.</li>
+</ol>
+<div class="guide-tip">The banking deadline, the end of the Use Year and (if you elect Points instead of your Week) the election deadline appear as reminders in the 60 days before them. The offsets can be changed in the panel's settings.</div>
+</div>
+</details>
 <details class="settings-subgroup" id="guide-travel-leave">
 <summary>Annual leave</summary>
 
@@ -7250,6 +7345,20 @@ Finds connections whose cover photo is missing or is really just the small place
 </div>
 </details>
 
+<details class="settings-subgroup" id="guide-family-visits">
+<summary>Contact visits</summary>
+<div class="guide-task">
+<div class="guide-q">How do I see every visit I am entitled to, and not miss a deadline?</div>
+<ol class="guide-steps">
+<li>The first time, press <strong>Load private details</strong> in <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#child-arrangements-panel">Contact visits</span> and choose your private details file. The arrangement's terms are kept out of the app's code; once loaded they sync (encrypted) to your other devices.</li>
+<li>The panel lists each visit window for the next 18 months by month. <strong>Needs action</strong> at the top shows agree-by dates that are overdue or due soon.</li>
+<li>A window shows <strong>Provisional</strong> until the school's term dates are known, then <strong>School dates known</strong>, and its suggested dates move to the real holiday. Run the check in <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-panel">School &amp; uni calendars</span> to firm them up.</li>
+<li>Open <strong>What the order says</strong> on a window to read the clauses behind it.</li>
+<li>Set dates and a status (Requested, Agreed, Done, Not taking). <strong>Create draft trip</strong> adds a draft trip with draft annual leave.</li>
+<li><strong>Plan with Claude</strong> asks for options (places within reach, travel, weather in that season, fewest days off work) and saves the answer on the window. <strong>Copy prompt</strong> copies the same question for a Claude chat.</li>
+</ol>
+</div>
+</details>
 <details class="settings-subgroup" id="guide-family-school">
 <summary>School and university calendars</summary>
 <div class="guide-task">
@@ -7258,14 +7367,14 @@ Finds connections whose cover photo is missing or is really just the small place
 <li>Sign in to Google in the bar at the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#google-bar">top of Overview</span>.</li>
 <li>Once, tick <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#calendar-write-toggle">Allow creating events in Google Calendar</span> in Settings, then sign out and back in.</li>
 <li>In the <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-picker">Push to&hellip;</span> box on <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-panel">School &amp; uni calendars</span>, choose the calendar the dates should go on.</li>
-<li>When a school's dates have been found, each period of days off is listed with its start and end. Press <strong>Push</strong> on a period. It becomes <strong>Pushed &#10003;</strong> and appears in that calendar as an all-day event titled with the school's short name and the period, such as "BHZ: Easter break" (Charlotte), "UNBC: &hellip;" (Zara) or "Leeds: &hellip;" (Lewis).</li>
+<li>When a school's dates have been found, each period of days off is listed with its start and end. Press <strong>Push</strong> on a period. It becomes <strong>Pushed &#10003;</strong> and appears in that calendar as an all-day event titled with the school's short name and the period, such as "BHZ: Easter break", "UNBC: &hellip;" or "Leeds: &hellip;".</li>
 </ol>
 <div class="guide-tip">Each period can be pushed once; after that it shows Pushed. To take it off the calendar again, press <strong>Remove from calendar</strong> beside it. The last period of the year has no end date yet: type the real last day in the date box beside <strong>Push</strong> once the school publishes it, or push it as a one-day marker. <strong>Dismiss</strong> on a school's block clears its result from the list without touching events already pushed.</div>
 </div>
 <div class="guide-task">
 <div class="guide-q">When does it look for new dates, and how do I look now?</div>
 <ol class="guide-steps">
-<li>Each year from 1 May, the app reads Charlotte's, Zara's and Lewis's term-date pages about once a week while the app is open, until that year's dates are found. Nothing runs before 1 May, and a school stops being checked once its dates for the year are found.</li>
+<li>Each year from 1 May, the app reads each school's term-date page about once a week while the app is open, until that year's dates are found. Nothing runs before 1 May, and a school stops being checked once its dates for the year are found.</li>
 <li>To look straight away, press <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-check-btn">Check now</span>. This reads all three pages whether or not they changed, and each page it reads uses the AI once.</li>
 <li>For each school the panel shows a link to its page (<strong>View page</strong>), the term dates it read, and the days not at school or university: breaks, the gaps between terms, and public holidays during term, each stretched to include the weekend next to it.</li>
 </ol>
@@ -7275,7 +7384,7 @@ Finds connections whose cover photo is missing or is really just the small place
 
 <details class="settings-subgroup panel-about">
 <summary>About the Family tab</summary>
-<p class="settings-note" style="margin:0 0 6px;">The three schools and universities are fixed: British School Zagreb (Charlotte), UNBC (Zara) and the University of Leeds (Lewis). Public holidays come from the Croatian public calendar for Charlotte, from the UNBC page itself for Zara, and from the England and Wales bank holidays for Lewis.</p>
+<p class="settings-note" style="margin:0 0 6px;">The three schools and universities are fixed: British School Zagreb, UNBC and the University of Leeds. Public holidays come from the Croatian public calendar for the first, from the UNBC page itself for the second, and from the England and Wales bank holidays for the third.</p>
 <p class="settings-note" style="margin:0;">Only books are kept per child so far. Tasks, travel, media and Airbnb by person are not on this tab yet.</p>
 </details>
 </div>
@@ -7711,6 +7820,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <p class="settings-note" style="margin:0 0 10px;">Settings is organised in three tiers, all collapsible: a coloured <strong>group</strong> (Account &amp; sync, Mail, AI features...) holds several <strong>items</strong>, and the odd item holds its own sub-groups below that &mdash; so only what you're actually looking at needs to be open. The pill row at the top of the Settings tab jumps straight to a group.</p>
 <p class="settings-note" style="margin:0 0 10px;"><strong>Sync:</strong> Account &amp; sync is where your data gets between devices &mdash; a self-hosted server (your own URL + secret, the main path this app is built around) or a Google Drive backup. Connections additionally gets its own lighter per-record sync once that's set up, running alongside the whole-document sync rather than instead of it.</p>
 <p class="settings-note" style="margin:0 0 10px;"><strong>API keys:</strong> a TMDb key (free) powers film/TV/catalogue lookups across Media and the recommendations check; an Anthropic key powers every AI feature &mdash; Smart capture, photo/screenshot import, title resolution, and the rest. Both live under AI features, stored only on this device.</p>
+<p class="settings-note" style="margin:0 0 10px;"><strong>Recently deleted:</strong> when another device deletes records from a list, this device keeps its own copy first (60 days, up to 3,000 rows). Open Settings &rarr; Account &amp; sync &rarr; Self-hosted sync &rarr; <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#record-store-settings">Record store (preview)</span>, press Check, and use <strong>Restore</strong> on a row or <strong>Restore all</strong> in the Recently deleted fold. Large deletions seen on this device are listed there too.</p>
 <p class="settings-note" style="margin:0;"><strong>Backups:</strong> Advanced &rarr; export/import a complete copy of your data as a file, independent of whichever sync method you're using.</p>
 </div>
 </details>

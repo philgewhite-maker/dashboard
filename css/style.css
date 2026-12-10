@@ -5318,3 +5318,7 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .pick-chip.tb-cat input{position:absolute;opacity:0;pointer-events:none;}
 .pick-chip.tb-cat:has(input:checked){background:var(--rose);border-color:var(--rose);color:#fff;}
 .pick-chip.tb-cat:focus-within{outline:2px solid var(--blue);outline-offset:1px;}
+
+/* Money plan 2 (moneyplan.js): chart data labels */
+.mp-total{fill:var(--ink);font-size:10px;font-weight:600;font-variant-numeric:tabular-nums;}
+.mp-inc-label{fill:var(--sage);font-size:10px;font-weight:600;font-variant-numeric:tabular-nums;}

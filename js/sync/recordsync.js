@@ -430,6 +430,12 @@ const res = await request('POST', '', { writes: chunk.map((x) => x.w) });
 for (let j = 0; j < res.results.length; j++) {
 const r = res.results[j], x = chunk[j];
 if (r.ok) { state.rows[x.key] = [r.rev, x.hash, !!x.w.deleted]; sent++; }
+else if (r.refused) {
+// The server (records.php v2) refused a bulk delete: same as holding it
+// back here -- say so and fetch the rows back.
+if (!heldDeletes.includes(x.w.coll)) { heldDeletes.push(x.w.coll); logDeletion({ dir: 'held', coll: x.w.coll, count: delBy.get(x.w.coll) || 1, of: liveKnown.get(x.w.coll) || 0 }); }
+if (!held) held = `Held back by the server, which refused deletions this device tried to send: ${r.error || x.w.coll}. Nothing was deleted from the store.`;
+}
 else if (r.conflict) {
 // Another device wrote this row first. A collection in shadow mode
 // just learns the store's revision (the whole document is still its

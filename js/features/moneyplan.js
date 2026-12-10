@@ -47,6 +47,7 @@ const MAINT_DEFAULTS = {
 
 const CATS = [
   { key: 'income', label: 'Income', colour: 'var(--sage)', sign: 1 },
+  { key: 'airbnb', label: 'Airbnb', colour: 'var(--teal)', sign: 1 },
   { key: 'maintenance', label: 'Maintenance', colour: 'var(--plum)', sign: -1 },
   { key: 'fees', label: 'School fees', colour: 'var(--amber)', sign: -1 },
   { key: 'mortgage', label: 'Mortgage', colour: 'var(--blue)', sign: -1 },
@@ -54,6 +55,12 @@ const CATS = [
   { key: 'other', label: 'Other out', colour: 'var(--slate)', sign: -1 },
 ];
 const OUT_CATS = CATS.filter((c) => c.sign < 0);
+// The Airbnb column can be switched off; every total uses the shown columns.
+const activeCats = () => CATS.filter((c) => c.key !== 'airbnb' || plan().view.airbnb !== false);
+// Lumpy amounts: 'paid' (in the month they land), 'spread' (yearly lines and
+// school fees averaged over 12 months), 'nobonus' (yearly income lines left out).
+const lumpy = () => { const v = plan().view; return v.lumpy || (v.feesMode === 'smoothed' ? 'spread' : 'paid'); };
+const AIRBNB_STEPS_DEFAULT = [{ from: '2028-01-01', factor: 0.5 }, { from: '2030-01-01', factor: 0.25 }];
 
 const HORIZONS = [
   { value: '24', label: '2 years' },
@@ -63,6 +70,9 @@ const HORIZONS = [
 
 let feesMod = null;
 let mortgageMod = null;
+let lettingMod = null;
+let projMod = null;
+let airbnbError = '';
 let modsLoading = false;
 
 // ---------- small date helpers (all 'YYYY-MM') ----------
@@ -81,6 +91,7 @@ function plan() {
   const p = data.moneyPlan;
   ['maintenance', 'cpi', 'schoolFees', 'baseRate', 'view', 'cards'].forEach((k) => { if (!p[k] || typeof p[k] !== 'object') p[k] = {}; });
   if (!Array.isArray(p.lines)) p.lines = [];
+  if (!Array.isArray(p.airbnbSteps)) p.airbnbSteps = AIRBNB_STEPS_DEFAULT.map((x) => ({ id: uid(), ...x }));
   // Salary on the 15th and a yearly March bonus, seeded once with blank amounts.
   if (!p.view.seededPay) {
     p.view.seededPay = true;
@@ -243,8 +254,14 @@ function linesForMonth(ym, kind) {
     let a = num(l.amount);
     if (l.freq === 'annual') a /= 12;
     if (l.freq === 'once') a = ym === (l.fromYm || '') ? num(l.amount) : 0;
-    // Once a year in a chosen month (a bonus), the whole amount that month.
-    if (l.freq === 'yearly') a = Number(ym.slice(5, 7)) === (Number(l.month) || 3) ? num(l.amount) : 0;
+    // Once a year in a chosen month (a bonus): the whole amount that month,
+    // or a twelfth every month when lumpy amounts are spread, or nothing
+    // when the bonus is left out.
+    if (l.freq === 'yearly') {
+      const mode = lumpy();
+      if (mode === 'nobonus' && kind === 'income') return;
+      a = mode === 'spread' ? num(l.amount) / 12 : (Number(ym.slice(5, 7)) === (Number(l.month) || 3) ? num(l.amount) : 0);
+    }
     const g = num(l.growthPct);
     if (g && l.freq !== 'once') a *= Math.pow(1 + g / 100, Math.max(0, ymDiff(l.fromYm || ymOf(todayStr()), ym)) / 12);
     if (!a) return;
@@ -252,6 +269,87 @@ function linesForMonth(ym, kind) {
     parts.push(`${l.label || 'Untitled'}: ${gbp(a)}${l.payDay ? ` (paid on the ${ordinal(Number(l.payDay))})` : ''}`);
   });
   return { amount, detail: parts.join('\n') };
+}
+
+// ---------- Airbnb (your share) ----------
+const monthEnd = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
+function stepFactorAt(ym) {
+  const steps = (plan().airbnbSteps || []).filter((x) => x.from && num(x.factor, NaN) >= 0).sort((a, b) => a.from.localeCompare(b.from));
+  let f = 1; let from = '';
+  steps.forEach((x) => { if (x.from.slice(0, 7) <= ym) { f = num(x.factor, 1); from = x.from; } });
+  return { factor: f, from };
+}
+// Your share of what each listing earns in a month: everything on your own
+// listings; on an owner's listing the gross minus what the owner keeps (their
+// share, capped at their monthly cap where one applies).
+function myShareOf(byListing, ym) {
+  let mine = 0;
+  byListing.forEach((gross, listingId) => {
+    const listing = (data.airbnbListings || []).find((l) => l.id === listingId);
+    if (!listing || lettingMod.isMyOwnListing(listing)) { mine += gross; return; }
+    const rule = lettingMod.shareRuleAt(listing, monthEnd(ym));
+    let ownerKeeps = lettingMod.splitAmountFor(listing, gross, monthEnd(ym));
+    if (rule.capAmount != null) ownerKeeps = Math.min(ownerKeeps, rule.capAmount);
+    mine += Math.max(0, gross - ownerKeeps);
+  });
+  return mine;
+}
+// First 12 months: stays already booked (by payout month) plus the booking
+// model's projection for the free nights. After that: the same calendar
+// month of the first year times the step-down factor in force.
+function airbnbSeries(startYm, endYm) {
+  const out = new Map();
+  airbnbError = '';
+  if (!lettingMod) { airbnbError = 'Airbnb figures are not loaded yet.'; return out; }
+  try {
+    const firstEnd = ymAdd(startYm, 11);
+    const booked = new Map(); const projected = new Map();
+    const add = (map, ym, listingId, amt) => { if (!map.has(ym)) map.set(ym, new Map()); const m = map.get(ym); m.set(listingId, (m.get(listingId) || 0) + amt); };
+    (data.airbnbReservations || []).forEach((r) => {
+      if (r.status === 'cancelled' || !(Number(r.income) > 0)) return;
+      const ym = ymOf(lettingMod.payoutDateFor(r) || r.checkin);
+      if (ym < startYm || ym > firstEnd) return;
+      add(booked, ym, r.listingId, Number(r.income));
+    });
+    if (projMod) {
+      const p = projMod.latestProjection();
+      if (p) {
+        const roomListing = new Map();
+        (lettingMod.nightRateRooms() || []).forEach((room) => {
+          const ids = room.listingIds || [];
+          const owner = ids.find((id) => { const l = (data.airbnbListings || []).find((x) => x.id === id); return l && !lettingMod.isMyOwnListing(l); });
+          roomListing.set(room.key, owner || ids[0]);
+        });
+        for (let ym = startYm; ym <= firstEnd; ym = ymAdd(ym, 1)) {
+          const pm = projMod.projectedMonthNow(p, ym);
+          Object.entries(pm.rooms || {}).forEach(([key, r]) => { if (r.income > 0) add(projected, ym, roomListing.get(key) || key, r.income); });
+        }
+      }
+    }
+    const base = new Map();
+    for (let ym = startYm; ym <= firstEnd && ym <= endYm; ym = ymAdd(ym, 1)) {
+      const b = booked.has(ym) ? myShareOf(booked.get(ym), ym) : 0;
+      const pr = projected.has(ym) ? myShareOf(projected.get(ym), ym) : 0;
+      base.set(ym.slice(5, 7), b + pr);
+      out.set(ym, { amount: b + pr, detail: `Your share — booked ${gbp(b)}, projected ${gbp(pr)}` });
+    }
+    // Fill the first year's months up to firstEnd even beyond the horizon, for the extrapolation base.
+    for (let ym = startYm; ym <= firstEnd; ym = ymAdd(ym, 1)) {
+      if (base.has(ym.slice(5, 7))) continue;
+      const b = booked.has(ym) ? myShareOf(booked.get(ym), ym) : 0;
+      const pr = projected.has(ym) ? myShareOf(projected.get(ym), ym) : 0;
+      base.set(ym.slice(5, 7), b + pr);
+    }
+    for (let ym = ymAdd(firstEnd, 1); ym <= endYm; ym = ymAdd(ym, 1)) {
+      const b = base.get(ym.slice(5, 7)) || 0;
+      const st = stepFactorAt(ym);
+      out.set(ym, { amount: b * st.factor, detail: `Same month in the first year ${gbp(b)} × ${st.factor}${st.from ? ` (from ${st.from})` : ''}` });
+    }
+  } catch (err) {
+    airbnbError = `Airbnb figures could not be worked out: ${err.message || err}`;
+    console.warn('[moneyplan] airbnb', err);
+  }
+  return out;
 }
 
 // ---------- The month grid ----------
@@ -269,16 +367,19 @@ function buildMonths() {
   const schedules = balanceTransfers().map(({ account, bt }) => ({ account, bt, ...btSchedule(account, bt) }));
   const mortgages = (data.financeAccounts || []).filter((a) => a.accountType === 'Mortgage' && !a.closeDate && a.mortgage);
   const mortSched = mortgageMod ? mortgages.map((a) => { try { return { a, rows: mortgageMod.mortgageSchedule(a, startYm, endYm) || [] }; } catch (e) { return { a, rows: [] }; } }) : [];
+  const airbnb = v.airbnb !== false ? airbnbSeries(startYm, endYm) : new Map();
   const months = [];
   for (let ym = startYm; ym <= endYm; ym = ymAdd(ym, 1)) {
     const cells = {};
     const det = {};
     const inc = linesForMonth(ym, 'income');
     cells.income = inc.amount; det.income = inc.detail;
+    const ab = airbnb.get(ym) || { amount: 0, detail: airbnbError };
+    cells.airbnb = ab.amount; det.airbnb = ab.detail;
     const mt = maintenanceForMonth(ym, variations);
     cells.maintenance = mt.amount; det.maintenance = mt.detail;
     let fee = { amount: 0, label: '', detail: '' };
-    if (feesMod) { try { fee = feesMod.schoolFeesForMonth(ym, { mode: v.feesMode || 'cash' }) || fee; } catch (e) { /* keep zero */ } }
+    if (feesMod) { try { fee = feesMod.schoolFeesForMonth(ym, { mode: lumpy() === 'spread' ? 'smoothed' : 'cash' }) || fee; } catch (e) { /* keep zero */ } }
     cells.fees = num(fee.amount); det.fees = [fee.label, fee.detail].filter(Boolean).join(' — ');
     let mort = 0; const mp = [];
     mortSched.forEach(({ a, rows }) => { const r = rows.find((x) => x.ym === ym); if (r) { mort += num(r.payment); mp.push(`${accountLabel(a)}: ${gbp(r.payment)}${r.ratePct != null ? ` at ${Number(r.ratePct).toFixed(2)}%` : ''}`); } });
@@ -293,17 +394,17 @@ function buildMonths() {
 }
 
 function netOf(cells) {
-  return CATS.reduce((n, c) => n + c.sign * (cells[c.key] || 0), 0);
+  return activeCats().reduce((n, c) => n + c.sign * (cells[c.key] || 0), 0);
 }
 function average(rows) {
   const cells = {};
-  CATS.forEach((c) => { cells[c.key] = rows.reduce((n, r) => n + (r.cells[c.key] || 0), 0) / (rows.length || 1); });
+  activeCats().forEach((c) => { cells[c.key] = rows.reduce((n, r) => n + (r.cells[c.key] || 0), 0) / (rows.length || 1); });
   return cells;
 }
 
 // ---------- Rendering ----------
 function cellsHtml(cells, prev, det) {
-  const tds = CATS.map((c) => {
+  const tds = activeCats().map((c) => {
     const v = cells[c.key] || 0;
     const p = prev ? prev[c.key] || 0 : null;
     let step = '';
@@ -342,21 +443,38 @@ function tableHtml(months) {
     });
   });
   return `<div class="mp-table-wrap"><table class="rs-table mp-table">
-<thead><tr><th>Period <span class="mp-sub">(per month)</span></th>${CATS.map((c) => `<th class="rs-num"><span class="mp-key" style="background:${c.colour}"></span>${c.label}</th>`).join('')}<th class="rs-num">Net</th></tr></thead>
+<thead><tr><th>Period <span class="mp-sub">(per month)</span></th>${activeCats().map((c) => `<th class="rs-num"><span class="mp-key" style="background:${c.colour}"></span>${c.label}</th>`).join('')}<th class="rs-num">Net</th></tr></thead>
 <tbody>${rows.join('')}</tbody></table></div>`;
 }
 
-// Stacked outgoings per year (average per month) with income as a tick.
+// A round axis step: 1, 2, 2.5 or 5 times a power of ten.
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1))));
+  for (const m of [1, 2, 2.5, 5, 10]) if (raw <= m * p) return m * p;
+  return 10 * p;
+}
+const gbpShort = (n) => (n >= 1000 ? `£${(n / 1000).toLocaleString('en-GB', { maximumFractionDigits: 1 })}k` : gbp(n));
+
+// Stacked outgoings per year (average per month) with income as a tick;
+// each bar's total and each year's income are printed on the chart.
 function chartHtml(months) {
   const years = [...new Set(months.map((m) => m.ym.slice(0, 4)))];
-  const data2 = years.map((y) => ({ y, cells: average(months.filter((m) => m.ym.startsWith(y))) }));
-  const maxOut = Math.max(1, ...data2.map((d) => OUT_CATS.reduce((n, c) => n + (d.cells[c.key] || 0), 0)), ...data2.map((d) => d.cells.income || 0));
-  const W = 720; const H = 200; const padL = 54; const padB = 22; const padT = 8;
+  const showAirbnb = plan().view.airbnb !== false;
+  const data2 = years.map((y) => {
+    const cells = average(months.filter((m) => m.ym.startsWith(y)));
+    return { y, cells, out: OUT_CATS.reduce((n, c) => n + (cells[c.key] || 0), 0), inc: (cells.income || 0) + (showAirbnb ? cells.airbnb || 0 : 0) };
+  });
+  const top = Math.max(1, ...data2.map((d) => Math.max(d.out, d.inc)));
+  const stepV = niceStep(top / 4);
+  // Headroom so the top label never sits on the frame.
+  const maxV = Math.ceil((top * 1.08) / stepV) * stepV;
+  const W = 720; const H = 210; const padL = 58; const padB = 22; const padT = 18;
   const plotH = H - padB - padT;
   const bw = Math.min(46, ((W - padL - 8) / data2.length) - 6);
   const step = (W - padL - 8) / data2.length;
-  const yScale = (v) => padT + plotH - (v / maxOut) * plotH;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => maxOut * t);
+  const yScale = (v) => padT + plotH - (v / maxV) * plotH;
+  const ticks = [];
+  for (let t = 0; t <= maxV + 0.5; t += stepV) ticks.push(t);
   const grid = ticks.map((t) => `<line x1="${padL}" x2="${W - 4}" y1="${yScale(t)}" y2="${yScale(t)}" class="mp-grid"/><text x="${padL - 6}" y="${yScale(t) + 4}" text-anchor="end" class="mp-axis">${gbp(t)}</text>`).join('');
   const bars = data2.map((d, i) => {
     const x = padL + i * step + (step - bw) / 2;
@@ -367,11 +485,30 @@ function chartHtml(months) {
       const y1 = yScale(acc + v); const y0 = yScale(acc); acc += v;
       return `<rect x="${x}" y="${y1}" width="${bw}" height="${Math.max(0, y0 - y1 - 1)}" fill="${c.colour}"><title>${d.y} ${c.label}: ${gbp(v)}/mo</title></rect>`;
     }).join('');
-    const inc = d.cells.income ? `<line x1="${x - 4}" x2="${x + bw + 4}" y1="${yScale(d.cells.income)}" y2="${yScale(d.cells.income)}" class="mp-income"><title>${d.y} income: ${gbp(d.cells.income)}/mo</title></line>` : '';
-    return `${segs}${inc}<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" class="mp-axis">${d.y}</text>`;
+    const yTop = yScale(d.out);
+    const total = d.out ? `<text x="${x + bw / 2}" y="${yTop - 4}" text-anchor="middle" class="mp-total">${gbpShort(d.out)}</text>` : '';
+    let inc = '';
+    if (d.inc) {
+      const yi = yScale(d.inc);
+      // Above the tick, unless that would sit on the bar's own total.
+      const ly = Math.abs(yi - 4 - (yTop - 4)) < 12 ? yi + 12 : yi - 4;
+      inc = `<line x1="${x - 4}" x2="${x + bw + 4}" y1="${yi}" y2="${yi}" class="mp-income"><title>${d.y} income: ${gbp(d.inc)}/mo</title></line><text x="${x + bw / 2}" y="${ly}" text-anchor="middle" class="mp-inc-label">${gbpShort(d.inc)}</text>`;
+    }
+    return `${segs}${total}${inc}<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" class="mp-axis">${d.y}</text>`;
   }).join('');
-  const legend = CATS.map((c) => `<span class="mp-legend-item"><span class="mp-key${c.key === 'income' ? ' line' : ''}" style="background:${c.colour}"></span>${c.label}</span>`).join('');
-  return `<figure class="mp-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Average monthly outgoings by year, stacked by kind, with income marked">${grid}${bars}</svg><figcaption class="mp-legend">${legend}<span class="mp-sub">Average per month in each year. Hover a bar for the figure.</span></figcaption></figure>`;
+  const legend = activeCats().map((c) => `<span class="mp-legend-item"><span class="mp-key${c.sign > 0 ? ' line' : ''}" style="background:${c.colour}"></span>${c.label}</span>`).join('');
+  return `<figure class="mp-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Average monthly outgoings by year, stacked by kind, with income${showAirbnb ? ' including Airbnb' : ''} marked">${grid}${bars}</svg><figcaption class="mp-legend">${legend}<span class="mp-sub">Average per month in each year: bar = outgoings, line = income${showAirbnb ? ' incl. Airbnb' : ''}.</span></figcaption></figure>`;
+}
+
+function airbnbStepsHtml() {
+  const steps = plan().airbnbSteps || [];
+  const rows = steps.map((x) => `<tr><td><input type="date" class="settings-input mp-in" data-mp-step="${x.id}:from" value="${escapeHtml(x.from || '')}"></td><td><input type="number" step="0.05" min="0" class="settings-input mp-in sm" data-mp-step="${x.id}:factor" value="${escapeHtml(String(x.factor ?? ''))}"></td><td><button type="button" class="sync-btn sm inline" data-mp-step-remove="${x.id}" title="Remove this step">✕</button></td></tr>`).join('');
+  return `<details class="mp-fold" id="money-plan-airbnb"><summary>Airbnb beyond the first year — ${steps.length ? steps.map((x) => `${x.factor}× from ${x.from}`).join(', ') : 'kept at the first year'}</summary>
+<div class="settings-note">The first 12 months are your share of stays already booked plus the booking model's projection for the free nights. After that, each month is the same calendar month of that first year times the factor in force below.</div>
+${airbnbError ? `<div class="settings-note">${escapeHtml(airbnbError)}</div>` : ''}
+${steps.length ? `<table class="rs-table mp-small"><thead><tr><th>From</th><th>Factor</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ''}
+<div class="sync-row" style="margin-top:8px;"><button type="button" class="sync-btn sm inline" data-mp-step-add="1">Add step</button></div>
+</details>`;
 }
 
 function maintenanceEditorHtml(variations) {
@@ -479,7 +616,8 @@ function renderMoneyPlan() {
   root.innerHTML = `
 <div class="sync-row mp-controls" style="align-items:center;flex-wrap:wrap;gap:6px;">
 <span class="settings-note" style="margin:0;">Show</span>${HORIZONS.map((h) => chip('mp-horizon', h.value, h.label, v.horizon || '60')).join('')}
-<span class="settings-note" style="margin:0 0 0 10px;">School fees</span>${chip('mp-fees', 'cash', 'When paid', v.feesMode || 'cash')}${chip('mp-fees', 'smoothed', 'Spread monthly', v.feesMode || 'cash')}
+<span class="settings-note" style="margin:0 0 0 10px;" title="Bonus and school fees">Lumpy amounts</span>${chip('mp-lumpy', 'paid', 'When paid', lumpy())}${chip('mp-lumpy', 'spread', 'Spread monthly', lumpy())}${chip('mp-lumpy', 'nobonus', 'Leave out bonus', lumpy())}
+<label class="settings-note mp-check" style="margin:0 0 0 10px;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" id="money-plan-airbnb-toggle" ${v.airbnb !== false ? 'checked' : ''}> Include Airbnb</label>
 <span class="mp-spacer"></span>
 <button type="button" class="sync-btn sm inline" id="money-plan-expand">All months</button>
 <button type="button" class="sync-btn sm inline" id="money-plan-collapse">Years only</button>
@@ -488,6 +626,7 @@ ${chartHtml(months)}
 ${tableHtml(months)}
 <div class="mp-sub" style="margin:4px 0 10px;">Click a year or quarter to open it. ▲▼ mark a step of 5% or more on the row above. Hover a monthly figure for how it was worked out.</div>
 ${sourcesHtml(mortgages)}
+${v.airbnb !== false ? airbnbStepsHtml() : ''}
 ${maintenanceEditorHtml(variations)}
 ${cardsEditorHtml(schedules)}
 ${linesEditorHtml()}`;
@@ -507,12 +646,15 @@ function bindMoneyPlan() {
     rerender();
   };
   root.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-mp-toggle],[data-mp-horizon],[data-mp-fees],[data-mp-account],[data-mp-line-add],[data-mp-line-remove],#money-plan-expand,#money-plan-collapse,#money-plan-cpi-refresh');
+    const t = e.target.closest('[data-mp-toggle],[data-mp-horizon],[data-mp-fees],[data-mp-lumpy],[data-mp-step-add],[data-mp-step-remove],[data-mp-account],[data-mp-line-add],[data-mp-line-remove],#money-plan-expand,#money-plan-collapse,#money-plan-cpi-refresh');
     if (!t) return;
     const v = plan().view;
     if (t.dataset.mpToggle) return toggle(t.dataset.mpToggle);
     if (t.dataset.mpHorizon) { v.horizon = t.dataset.mpHorizon; return rerender(); }
     if (t.dataset.mpFees) { v.feesMode = t.dataset.mpFees; return rerender(); }
+    if (t.dataset.mpLumpy) { v.lumpy = t.dataset.mpLumpy; return rerender(); }
+    if (t.dataset.mpStepAdd) { plan().airbnbSteps.push({ id: uid(), from: '', factor: 0.5 }); return rerender(); }
+    if (t.dataset.mpStepRemove) { plan().airbnbSteps = plan().airbnbSteps.filter((x) => x.id !== t.dataset.mpStepRemove); return rerender(); }
     if (t.dataset.mpAccount) return expandAccountRow(t.dataset.mpAccount);
     if (t.dataset.mpLineAdd) {
       plan().lines.push({ id: uid(), kind: t.dataset.mpLineAdd, label: '', amount: '', freq: 'monthly', fromYm: '', toYm: '', growthPct: '' });
@@ -534,22 +676,42 @@ function bindMoneyPlan() {
     const t = e.target.closest('[data-mp-toggle]');
     if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(t.dataset.mpToggle); }
   });
+  // A date or month box fires 'change' as soon as a partly typed year makes
+  // a valid date (0002...), and re-drawing then throws the cursor out. So
+  // those boxes save quietly while focused and re-draw when you leave them.
+  let pendingRender = false;
+  root.addEventListener('focusout', (e) => {
+    if (pendingRender && /^(date|month)$/.test(e.target.type || '')) { pendingRender = false; rerender(); }
+  });
+  const later = (t) => {
+    if (/^(date|month)$/.test(t.type || '') && document.activeElement === t) { pendingRender = true; queueSave(); return true; }
+    return false;
+  };
   root.addEventListener('change', (e) => {
     const t = e.target;
     const p = plan();
+    if (t.id === 'money-plan-airbnb-toggle') { p.view.airbnb = t.checked; return rerender(); }
+    if (t.dataset.mpStep) {
+      const [id, field] = t.dataset.mpStep.split(':');
+      const x = p.airbnbSteps.find((y) => y.id === id);
+      if (x) { x[field] = field === 'factor' ? t.value : t.value; if (!later(t)) rerender(); }
+      return;
+    }
     if (t.dataset.mpMaint) {
       p.maintenance[t.dataset.mpMaint] = t.type === 'checkbox' ? t.checked : t.value;
-      return rerender();
+      if (!later(t)) rerender();
+      return;
     }
     if (t.dataset.mpCard) {
       const [id, field] = t.dataset.mpCard.split(':');
       p.cards[id] = { ...(p.cards[id] || {}), [field]: t.value };
-      return rerender();
+      if (!later(t)) rerender();
+      return;
     }
     if (t.dataset.mpLine) {
       const [id, field] = t.dataset.mpLine.split(':');
       const l = p.lines.find((x) => x.id === id);
-      if (l) { l[field] = t.value; rerender(); }
+      if (l) { l[field] = t.value; if (!later(t)) rerender(); }
     }
   });
 }
@@ -557,11 +719,13 @@ function bindMoneyPlan() {
 async function loadModules() {
   if (modsLoading) return;
   modsLoading = true;
-  const [f, m] = await Promise.all([
+  const [f, m, lm, pm] = await Promise.all([
     import('./schoolfees.js').catch((e) => { console.warn('[moneyplan] school fees module unavailable', e); return null; }),
     import('./mortgage.js').catch((e) => { console.warn('[moneyplan] mortgage module unavailable', e); return null; }),
+    import('./letting.js').catch((e) => { console.warn('[moneyplan] letting module unavailable', e); return null; }),
+    import('./bookingprojection.js').catch((e) => { console.warn('[moneyplan] booking projection unavailable', e); return null; }),
   ]);
-  feesMod = f; mortgageMod = m;
+  feesMod = f; mortgageMod = m; lettingMod = lm; projMod = pm;
   renderMoneyPlan();
 }
 

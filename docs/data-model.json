@@ -1,6 +1,6 @@
 {
   "_about": "Machine-readable twin of docs/data-model.html. js check: import('./docs/check-model.js') from the live site's console. Update when state.js gains/changes a key or a reference.",
-  "verifiedAgainst": "v880",
+  "verifiedAgainst": "v1016",
   "groups": {
     "people": ["connections","telegramThreads","telegramUnclaimed","pendingImports","importStatus","flagRules","flagRulesSeeded","ratingCategories","reachOutStageDays","dayQueue","myCity","myName","myPhone","myEmail","myAddress"],
     "work": ["tasks","taskContexts","captureInbox","captureDrafts","agentInbox","businessIdeas","enhancementIdeas","readingList","jobs","habits","goals"],
@@ -35,6 +35,7 @@
     ["books","holderId","connections"],["books","fromMediaId","mediaItems"],
     ["apOrders","taskId","tasks"],["apOrders","refundTaskId","tasks"],["apOrders","refundIssueTaskId","tasks"],["apOrders","wantTaskIds","tasks"],
     ["recipes","variantOf","recipes"],
-    ["mailSearches","topicId","mailTopics"]
+    ["mailSearches","topicId","mailTopics"],
+    ["tasks","tripId","trips"],["childArrangements","plans.tripId","trips"]
   ]
 }

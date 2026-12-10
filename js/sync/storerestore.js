@@ -10,8 +10,12 @@
 // device's copy (edits made since the backup are undone, by choice: 9 Dec's
 // changes were not wanted). Records the backup doesn't have are left alone.
 // Top-level whole-document keys are filled only where this device's copy is
-// missing or empty. A backup of the current data is saved first.
-import { data, queueSave, exportBackup } from '../state.js';
+// missing or empty. A copy of the current data is taken first, in the click
+// itself (before the file picker), and kept on this device: a download
+// started after the picker and its await is not tied to a click, so the
+// browser blocked it (9 Dec). The copy is offered as a link to click.
+import { data, queueSave } from '../state.js';
+import { kvGet, kvSet } from '../db.js';
 import { COLLECTIONS, rowsOf, rowIndex } from './collections.js';
 
 const isEmpty = (v) => v === undefined || v === null || v === ''
@@ -25,8 +29,6 @@ async function restoreFromStoreBackup(file, say) {
   if (backup.rows.some((r) => c.isEnvelope(r.data)) && !(await c.hasKey())) throw new Error('This device has no encryption key, so the backup cannot be opened. Paste the recovery key in Settings first.');
   const open = async (v) => (c.isEnvelope(v) ? c.decryptDocument(v) : v);
 
-  say('Saving a backup of this device\'s current data first…');
-  await exportBackup();
 
   const byColl = new Map();
   backup.rows.forEach((r) => { if (!byColl.has(r.coll)) byColl.set(r.coll, []); byColl.get(r.coll).push(r); });
@@ -80,13 +82,51 @@ async function restoreFromStoreBackup(file, say) {
   return report;
 }
 
+const PRE_RESTORE_KEY = 'store-restore-safety-copy';
+let safetyCopy = null; // {at, text}
+
+function takeSafetyCopy() {
+  safetyCopy = { at: new Date().toISOString(), text: JSON.stringify(data) };
+  kvSet(PRE_RESTORE_KEY, safetyCopy).catch((err) => console.warn('[restore] could not keep the safety copy on this device', err));
+  return safetyCopy;
+}
+
+function safetyLinkHtml(copy) {
+  if (!copy) return '';
+  const when = new Date(copy.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return ` <a href="#" data-store-restore-safety>Download the copy taken before restoring</a> (${when}, ${Math.round(copy.text.length / 1024)} KB).`;
+}
+
+function downloadSafetyCopy(copy) {
+  const blob = new Blob([copy.text], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `dashboard-before-restore-${copy.at.slice(0, 16).replace(/[:T]/g, '-')}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function bindStoreRestore() {
   const btn = document.getElementById('store-restore-btn');
   const input = document.getElementById('store-restore-file');
   const out = document.getElementById('store-restore-status');
   if (!btn || !input || !out) return;
   const say = (t) => { out.textContent = t; };
-  btn.addEventListener('click', () => input.click());
+  // The copy from an earlier restore on this device stays offered after a reload.
+  kvGet(PRE_RESTORE_KEY).then((c) => { if (c && c.text && !safetyCopy) { safetyCopy = c; out.insertAdjacentHTML('beforeend', `<br>Last restore on this device:${safetyLinkHtml(c)}`); } }).catch(() => {});
+  out.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-store-restore-safety]')) return;
+    e.preventDefault();
+    if (safetyCopy) downloadSafetyCopy(safetyCopy);
+  });
+  btn.addEventListener('click', () => {
+    // Synchronously, inside the click: nothing can block this.
+    takeSafetyCopy();
+    input.click();
+  });
   input.addEventListener('change', async () => {
     const file = input.files && input.files[0];
     input.value = '';
@@ -94,11 +134,11 @@ function bindStoreRestore() {
     btn.disabled = true;
     try {
       const report = await restoreFromStoreBackup(file, say);
-      out.innerHTML = report.length
+      out.innerHTML = (report.length
         ? `Restored from the backup (records added or put back as they were):<br>${report.map((r) => r.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch])).join('<br>')}<br><b>Reload the page</b> to see everything.`
-        : 'Nothing to change: this device already matches that backup.';
+        : 'Nothing to change: this device already matches that backup.') + `<br>${safetyLinkHtml(safetyCopy)}`;
     } catch (err) {
-      say(`Restore failed: ${err.message || err}. Nothing was saved; reload the page before trying again.`);
+      out.innerHTML = `Restore failed: ${String(err.message || err).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch])}. Nothing was saved; reload the page before trying again.${safetyLinkHtml(safetyCopy)}`;
     } finally {
       btn.disabled = false;
     }

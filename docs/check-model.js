@@ -15,8 +15,18 @@ export async function checkModel() {
     const at = (p) => p.split('.').reduce((o, k) => (o == null ? o : o[k]), data);
     const targets = new Set((at(tgt) || []).map((x) => x.id));
     let refs = 0; let bad = 0;
-    (at(src) || []).forEach((r) => {
-      [].concat(r[field]).forEach((v) => {
+    // A source may be a list of records or a single object (a singleton);
+    // a dotted field like "plans.tripId" walks into it, and an object map on
+    // the way ({id: {...}}) is read as its values.
+    const asList = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' ? [v] : []);
+    const parts = field.split('.');
+    const leaf = parts.pop();
+    let rows = asList(at(src));
+    parts.forEach((k) => {
+      rows = rows.flatMap((r) => { const v = r && r[k]; return Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []; });
+    });
+    rows.forEach((r) => {
+      [].concat(r[leaf]).forEach((v) => {
         if (v === undefined || v === null || v === '') return;
         refs++;
         if (!targets.has(v)) bad++;

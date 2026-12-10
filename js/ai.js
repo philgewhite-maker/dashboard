@@ -2171,14 +2171,14 @@ return `Identify which ONE of these five kinds of travel logistics this is: flig
 Fields by kind (use exactly these JSON key names, only the ones for the kind you identified):
 ${TRIP_FIELD_GUIDE}
 
-Separately, list EVERY named passenger/traveller/guest on this booking, each with whatever of these is printed for them specifically: their seat (e.g. "12A"), and their baggage/luggage allowance exactly as printed (e.g. "Checked Bag (20kg), Priority & 2 Cabin Bags"). Keep each name as printed, honorific included if shown (e.g. "Mr PHILIP WHITE"). A booking can have several passengers each with a DIFFERENT seat and baggage mix -- list all of them, don't collapse them into one.
+Separately, list EVERY named passenger/traveller/guest on this booking, each with whatever of these is printed for them specifically: their seat (e.g. "12A"), and their baggage/luggage allowance exactly as printed (e.g. "Checked Bag (20kg), Priority & 2 Cabin Bags"). Keep each name as printed, honorific included if shown (e.g. "Mr JOHN SMITH"). A booking can have several passengers each with a DIFFERENT seat and baggage mix -- list all of them, don't collapse them into one.
 
 Also write a short "notes" string with any OTHER booking detail that's genuinely useful to have on hand but doesn't fit one of the fixed fields above -- ticket type/fare class, a journey routed via an intermediate stop or requiring a change (name the stop), a booking PIN or the instructions around it, fare conditions (refundable/changeable), or similar. Keep it to what's actually printed, a few short lines at most -- not a restatement of the fields you already extracted. Omit "notes" entirely (or leave it "") if there's nothing like this.
 
 ${actionLinkInstruction()}
 
 Reply with ONLY a JSON object, no other text, no markdown fences. Example, for a 3-passenger Ryanair flight confirmation:
-{"kind":"flight","label":"Outbound: London Stansted to Zadar","suggestedTripTitle":"Zadar trip","fields":{"airline":"Ryanair","flightNumber":"FR8388","departAirport":"London (Stansted) - STN","departTime":"Sat 22 Aug 2026, 20:10","arriveAirport":"Zadar - ZAD","arriveTime":"23:30","confirmationRef":"VZIJXS"},"passengers":[{"name":"Mr PHILIP WHITE","seat":"12A","baggage":"Baby equipment, Checked Bag (20kg), Priority & 2 Cabin Bags"},{"name":"Mr LEWIS WHITE","seat":"12B","baggage":"Priority & 2 Cabin Bags"},{"name":"Ms ZARA WHITE","seat":"12C","baggage":"Priority & 2 Cabin Bags"}],"notes":"","link":""}
+{"kind":"flight","label":"Outbound: London Stansted to Zadar","suggestedTripTitle":"Zadar trip","fields":{"airline":"Ryanair","flightNumber":"FR1234","departAirport":"London (Stansted) - STN","departTime":"Sat 22 Aug 2026, 20:10","arriveAirport":"Zadar - ZAD","arriveTime":"23:30","confirmationRef":"ABC123"},"passengers":[{"name":"Mr JOHN SMITH","seat":"12A","baggage":"Baby equipment, Checked Bag (20kg), Priority & 2 Cabin Bags"},{"name":"Mr TOM SMITH","seat":"12B","baggage":"Priority & 2 Cabin Bags"},{"name":"Ms ANNA SMITH","seat":"12C","baggage":"Priority & 2 Cabin Bags"}],"notes":"","link":""}
 Another example, for a split-fare train ticket: {"kind":"transfer","label":"Stansted Airport to London Liverpool Street","suggestedTripTitle":null,"fields":{"company":"Greater Anglia","mode":"train","from":"Stansted Airport","to":"London Liverpool Street","departTime":"Sun 30 Aug 2026, 23:58","confirmationRef":"1653717056324612"},"passengers":[],"notes":"Split-fare ticket, connects via Harlow Town (stay on the same train). PIN 5367 confirms identity by phone -- do not disclose.","link":""}
 A car-hire confirmation with a "Manage booking" link: {"kind":"car_hire","label":"Sixt car hire, Malaga Airport","suggestedTripTitle":null,"fields":{"company":"Sixt","pickupLocation":"Malaga Airport","confirmationRef":"AB123456"},"passengers":[],"notes":"","link":"https://click.e.sixt.com/?qs=..."}
 If nothing recognisable as travel logistics is present, reply {"kind":null,"label":null,"suggestedTripTitle":null,"fields":{},"passengers":[],"notes":"","link":""}.`;
@@ -2648,9 +2648,8 @@ return { termRanges, breaks, holidays };
 
 // ---- School fees extraction ----
 //
-// The fees page is separate from the term-dates page (Bright Horizons
-// Zagreb publishes /fees once a year, ahead of the 1 May re-enrolment
-// deadline). Same model and token budget as the calendar extraction:
+// The fees page is separate from the term-dates page (the school
+// publishes it once a year, ahead of the 1 May re-enrolment deadline). Same model and token budget as the calendar extraction:
 // one call a year, only when the page's text has actually changed.
 async function extractSchoolFees(text, guidance = '') {
 const prompt = `This is text from a school's fees page.
