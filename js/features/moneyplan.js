@@ -91,12 +91,22 @@ function plan() {
   const p = data.moneyPlan;
   ['maintenance', 'cpi', 'schoolFees', 'baseRate', 'view', 'cards'].forEach((k) => { if (!p[k] || typeof p[k] !== 'object') p[k] = {}; });
   if (!Array.isArray(p.lines)) p.lines = [];
-  if (!Array.isArray(p.airbnbSteps)) p.airbnbSteps = AIRBNB_STEPS_DEFAULT.map((x) => ({ id: uid(), ...x }));
+  // Fixed ids for the defaults: each device seeding its own random ids made
+  // the synced copies add up (the same two steps shown three times).
+  if (!Array.isArray(p.airbnbSteps)) p.airbnbSteps = AIRBNB_STEPS_DEFAULT.map((x) => ({ id: `abs-${x.from.slice(0, 4)}`, ...x }));
+  // One step per date: duplicates from that merge collapse to the first.
+  const seenFrom = new Set();
+  const steps = p.airbnbSteps.filter((x) => { if (!x.from) return true; if (seenFrom.has(x.from)) return false; seenFrom.add(x.from); return true; });
+  if (steps.length !== p.airbnbSteps.length) { p.airbnbSteps = steps; queueSave(); }
+  // Same for the seeded Salary/Bonus lines: untouched blank copies collapse.
+  const seenBlank = new Set();
+  const lines = p.lines.filter((l) => { if (String(l.amount ?? '').trim() !== '') return true; const k = `${l.kind}|${(l.label || '').toLowerCase()}|${l.freq}`; if (seenBlank.has(k)) return false; seenBlank.add(k); return true; });
+  if (lines.length !== p.lines.length) { p.lines = lines; queueSave(); }
   // Salary on the 15th and a yearly March bonus, seeded once with blank amounts.
   if (!p.view.seededPay) {
     p.view.seededPay = true;
-    if (!p.lines.some((l) => /salary/i.test(l.label || ''))) p.lines.push({ id: uid(), kind: 'income', label: 'Salary (net)', amount: '', freq: 'monthly', payDay: '15', fromYm: '', toYm: '', growthPct: '' });
-    if (!p.lines.some((l) => /bonus/i.test(l.label || ''))) p.lines.push({ id: uid(), kind: 'income', label: 'Bonus (net)', amount: '', freq: 'yearly', month: '3', payDay: '15', fromYm: '', toYm: '', growthPct: '' });
+    if (!p.lines.some((l) => /salary/i.test(l.label || ''))) p.lines.push({ id: 'seed-salary', kind: 'income', label: 'Salary (net)', amount: '', freq: 'monthly', payDay: '15', fromYm: '', toYm: '', growthPct: '' });
+    if (!p.lines.some((l) => /bonus/i.test(l.label || ''))) p.lines.push({ id: 'seed-bonus', kind: 'income', label: 'Bonus (net)', amount: '', freq: 'yearly', month: '3', payDay: '15', fromYm: '', toYm: '', growthPct: '' });
   }
   return p;
 }
@@ -503,10 +513,10 @@ function chartHtml(months) {
 function airbnbStepsHtml() {
   const steps = plan().airbnbSteps || [];
   const rows = steps.map((x) => `<tr><td><input type="date" class="settings-input mp-in" data-mp-step="${x.id}:from" value="${escapeHtml(x.from || '')}"></td><td><input type="number" step="0.05" min="0" class="settings-input mp-in sm" data-mp-step="${x.id}:factor" value="${escapeHtml(String(x.factor ?? ''))}"></td><td><button type="button" class="sync-btn sm inline" data-mp-step-remove="${x.id}" title="Remove this step">✕</button></td></tr>`).join('');
-  return `<details class="mp-fold" id="money-plan-airbnb"><summary>Airbnb beyond the first year — ${steps.length ? steps.map((x) => `${x.factor}× from ${x.from}`).join(', ') : 'kept at the first year'}</summary>
-<div class="settings-note">The first 12 months are your share of stays already booked plus the booking model's projection for the free nights. After that, each month is the same calendar month of that first year times the factor in force below.</div>
+  return `<details class="mp-fold" id="money-plan-airbnb"><summary>Airbnb after the first year — ${steps.length ? [...steps].filter((x) => x.from).sort((a, b) => a.from.localeCompare(b.from)).map((x) => `${Math.round(num(x.factor) * 100)}% from ${ymLabel(x.from.slice(0, 7))}`).join(', then ') : '100% of the first year'}</summary>
+<div class="settings-note">The next 12 months come from real bookings plus the booking model. Beyond that there's nothing to go on, so each later month is a share of the same month in that first year: e.g. 50% from Jan 2028 means each month is half its first-year figure.</div>
 ${airbnbError ? `<div class="settings-note">${escapeHtml(airbnbError)}</div>` : ''}
-${steps.length ? `<table class="rs-table mp-small"><thead><tr><th>From</th><th>Factor</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ''}
+${steps.length ? `<table class="rs-table mp-small"><thead><tr><th>From</th><th>Share of first year (0.5 = 50%)</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : ''}
 <div class="sync-row" style="margin-top:8px;"><button type="button" class="sync-btn sm inline" data-mp-step-add="1">Add step</button></div>
 </details>`;
 }
