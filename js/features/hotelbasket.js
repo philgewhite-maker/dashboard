@@ -14,6 +14,7 @@ import { data, queueSave, blankHotelPrice } from '../state.js';
 import { escapeHtml, todayStr, dateStrAdd } from '../utils.js';
 import { isConfigured } from '../sync/selfhost.js';
 import { run, agentHeartbeat } from '../homeagent.js';
+import { eventDatesBetween } from '../eventcalendar.js';
 
 const OFFSETS = [7, 30, 60, 90, 180, 270, 350];
 const WEEKDAY_DOW = 3; // Wednesday
@@ -150,6 +151,27 @@ out.push({ offset: n, checkin: nextDow(base, WEEKEND_DOW), kind: 'weekend' });
 return out;
 }
 
+// Last-minute tracking: the weekly offsets almost never price the same night twice, so each run also re-prices nights
+// that are now 1-14 days away and were first priced at least 20 days before (the 30- and 60-day samples). Capped per
+// hotel to keep the NAS load modest. The "Last-minute" view compares each night's later prices with its first.
+const TRACK_WINDOW_DAYS = 14;
+const TRACK_MIN_FIRST_AHEAD = 20;
+const TRACK_MAX_PER_HOTEL = 6;
+function trackingPoints(hotelId, today = todayStr(), skip = new Set()) {
+const rows = (data.hotelPrices || []).filter((r) => r.hotel === hotelId);
+const sampledToday = new Set(rows.filter((r) => dayOf(r.sampledAt) === today).map((r) => r.checkin));
+const due = new Set();
+rows.forEach((r) => {
+if (!r.ok) return;
+const away = daysBetween(today, r.checkin);
+if (away < 1 || away > TRACK_WINDOW_DAYS) return;
+if (daysBetween(dayOf(r.sampledAt), r.checkin) < TRACK_MIN_FIRST_AHEAD) return;
+due.add(r.checkin);
+});
+return [...due].filter((ci) => !sampledToday.has(ci) && !skip.has(ci)).sort().slice(0, TRACK_MAX_PER_HOTEL)
+.map((ci) => ({ offset: 'track', checkin: ci, kind: dow(ci) === WEEKEND_DOW ? 'weekend' : 'weekday' }));
+}
+
 // ---- Store ---------------------------------------------------------------------------------------------
 function storeSample(rec) {
 if (!Array.isArray(data.hotelPrices)) data.hotelPrices = [];
@@ -210,6 +232,8 @@ const sampledAt = new Date().toISOString();
 const points = samplePoints();
 const jobs = [];
 activeHotels().forEach((h) => points.forEach((p) => jobs.push([h, p])));
+const regular = new Set(points.map((p) => p.checkin));
+activeHotels().forEach((h) => trackingPoints(h.id, todayStr(), regular).forEach((p) => jobs.push([h, p])));
 const total = jobs.length;
 let done = 0; let okCount = 0; let fatal = null;
 const worker = async () => {
@@ -348,6 +372,137 @@ return `<details class="hb-bydate" open><summary>Price by stay date</summary>
 </details>`;
 }
 
+// ---- What hotel prices tell us ------------------------------------------------------------------------------
+// Three readings of data.hotelPrices: seasonality (median by stay month, Wed vs Sat), last-minute (how a night's price
+// moves between its first sample and later ones) and spikes (nights well above their month's usual, matched against the
+// booking evaluator's named events). Inline SVG, coloured from the theme tokens.
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ymText = (ym) => `${MONTH_SHORT[Number(ym.slice(5, 7)) - 1]} ${ym.slice(2, 4)}`;
+const nightKind = (iso) => (dow(iso) === WEEKEND_DOW || dow(iso) === 5 ? 'weekend' : 'weekday');
+const aheadOf = (r) => daysBetween(dayOf(r.sampledAt), r.checkin);
+const svgEsc = (t) => escapeHtml(String(t));
+const LM_BUCKETS = [60, 30, 14, 7, 3, 1];
+const lmBucket = (d) => (d <= 1 ? 1 : d <= 3 ? 3 : d <= 7 ? 7 : d <= 14 ? 14 : d <= 30 ? 30 : 60);
+const LM_MIN_PAIRS = 5;
+
+function seasonalityHtml(basket) {
+const rows = latestSamples().filter((r) => r.ok && r.price > 0 && r.basket === basket);
+if (!rows.length) return '';
+const groups = new Map(); // ym -> {weekday:{hotel->[prices]}, weekend:…, n, far}
+rows.forEach((r) => {
+const ym = r.checkin.slice(0, 7);
+if (!groups.has(ym)) groups.set(ym, { weekday: new Map(), weekend: new Map(), n: 0, far: 0 });
+const g = groups.get(ym); const k = nightKind(r.checkin);
+if (!g[k].has(r.hotel)) g[k].set(r.hotel, []);
+g[k].get(r.hotel).push(r.price); g.n++; if (aheadOf(r) > FAR_AHEAD_DAYS) g.far++;
+});
+const months = [...groups.keys()].sort();
+const val = (g, k) => (g[k].size ? median([...g[k].values()].map((ps) => median(ps))) : null);
+const series = months.map((ym) => { const g = groups.get(ym); return { ym, wd: val(g, 'weekday'), we: val(g, 'weekend'), n: g.n, far: g.far * 2 > g.n }; });
+const max = Math.max(...series.flatMap((x) => [x.wd || 0, x.we || 0]));
+const step = max > 400 ? 100 : max > 200 ? 50 : 25;
+const top = Math.ceil((max * 1.12) / step) * step || step;
+const W = Math.max(320, 40 + months.length * 56); const H = 190; const L = 40; const B = 34; const T = 18;
+const plotH = H - T - B; const slot = (W - L - 8) / months.length; const bw = Math.min(18, slot / 2 - 4);
+const y = (v) => T + plotH - (v / top) * plotH;
+const ticks = []; for (let v = 0; v <= top; v += step) ticks.push(v);
+const grid = ticks.map((v) => `<line x1="${L}" x2="${W - 4}" y1="${y(v)}" y2="${y(v)}" class="hi-grid"/><text x="${L - 4}" y="${y(v) + 3}" class="hi-axis" text-anchor="end">£${v}</text>`).join('');
+const bars = series.map((x, i) => {
+const cx = L + slot * i + slot / 2;
+const bar = (v, dx, cls, label) => (v == null ? '' : `<rect x="${cx + dx}" y="${y(v)}" width="${bw}" height="${Math.max(0, T + plotH - y(v))}" rx="2" class="${cls}${x.far ? ' hi-far' : ''}"${x.far ? ` style="fill:url(#hi-hatch-${basket})"` : ''}><title>${svgEsc(`${ymText(x.ym)} ${label}: ${money0(v)} median${x.far ? ' (mostly far-ahead rack rates)' : ''}`)}</title></rect><text x="${cx + dx + bw / 2}" y="${y(v) - 3}" class="hi-label" text-anchor="middle">${Math.round(v)}</text>`);
+return `${bar(x.wd, -bw - 1, 'hi-wd', 'Wed nights')}${bar(x.we, 1, 'hi-we', 'Sat nights')}<text x="${cx}" y="${H - B + 14}" class="hi-axis" text-anchor="middle">${svgEsc(ymText(x.ym))}</text><text x="${cx}" y="${H - B + 26}" class="hi-axis hi-n" text-anchor="middle">n=${x.n}</text>`;
+}).join('');
+const anyFar = series.some((x) => x.far);
+return `<div class="hi-block"><div class="hi-h">${escapeHtml(BASKET_TEXT[basket])}: price by month</div>
+<div class="hi-legend"><span><i class="hi-sw hi-wd"></i>Wednesday night</span><span><i class="hi-sw hi-we"></i>Saturday night</span>${anyFar ? '<span><i class="hi-sw hi-wd hi-far"></i>faded: mostly sampled 150+ days ahead, often placeholder rack rates</span>' : ''}</div>
+<div class="hi-chart"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${svgEsc(`${BASKET_TEXT[basket]}: median nightly price by month, Wednesday and Saturday`)}"><defs><pattern id="hi-hatch-${basket}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" class="hi-hatch"/></pattern></defs>${grid}${bars}</svg></div>
+<div class="settings-note" style="margin:2px 0 0;">Median of each hotel's latest price per night, then the median across hotels. n = nights sampled that month.</div></div>`;
+}
+
+function lastMinuteData() {
+const byNight = new Map();
+(data.hotelPrices || []).filter((r) => r.ok && r.price > 0).forEach((r) => {
+const k = `${r.hotel}|${r.checkin}`;
+if (!byNight.has(k)) byNight.set(k, []);
+byNight.get(k).push(r);
+});
+const pairs = []; // {bucket, pct}
+byNight.forEach((rs) => {
+if (rs.length < 2) return;
+rs.sort((a, b) => aheadOf(b) - aheadOf(a));
+const first = rs[0];
+rs.slice(1).forEach((r) => { if (aheadOf(first) - aheadOf(r) >= 3) pairs.push({ bucket: lmBucket(aheadOf(r)), pct: ((r.price - first.price) / first.price) * 100, from: aheadOf(first) }); });
+});
+return pairs;
+}
+function lastMinuteHtml() {
+const pairs = lastMinuteData();
+if (pairs.length < LM_MIN_PAIRS) {
+const last = lastSampledAt();
+const next = last ? new Date(new Date(last).getTime() + WEEKLY_MS).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : 'the first run';
+return `<div class="hi-block"><div class="hi-h">Last-minute: does the price drop as the night gets closer?</div><div class="settings-note" style="margin:0;">Not enough repeat prices yet (${pairs.length} of ${LM_MIN_PAIRS} needed). From now on each weekly run also re-prices nights that are 1–14 days away and were first priced 20+ days before. The next run (${escapeHtml(next)}) should add a first batch; expect a readable chart after two or three runs.</div></div>`;
+}
+const rows = LM_BUCKETS.map((b) => { const ps = pairs.filter((p) => p.bucket === b).map((p) => p.pct); return { b, n: ps.length, v: ps.length ? median(ps) : null }; }).filter((x) => x.n);
+const lim = Math.max(10, Math.ceil(Math.max(...rows.map((x) => Math.abs(x.v))) / 10) * 10);
+const W = Math.max(300, 60 + rows.length * 60); const H = 170; const L = 40; const T = 16; const B = 30; const plotH = H - T - B;
+const y = (v) => T + plotH / 2 - (v / lim) * (plotH / 2);
+const slot = (W - L - 8) / rows.length; const bw = Math.min(26, slot - 14);
+const grid = [-lim, 0, lim].map((v) => `<line x1="${L}" x2="${W - 4}" y1="${y(v)}" y2="${y(v)}" class="${v === 0 ? 'hi-zero' : 'hi-grid'}"/><text x="${L - 4}" y="${y(v) + 3}" class="hi-axis" text-anchor="end">${v > 0 ? '+' : ''}${v}%</text>`).join('');
+const bars = rows.map((x, i) => {
+const cx = L + slot * i + slot / 2; const y0 = y(0); const y1 = y(x.v);
+const cls = x.v < 0 ? 'hi-down' : 'hi-up';
+return `<rect x="${cx - bw / 2}" y="${Math.min(y0, y1)}" width="${bw}" height="${Math.max(1, Math.abs(y1 - y0))}" rx="2" class="${cls}"><title>${svgEsc(`${x.b} days or less before: median ${x.v >= 0 ? '+' : ''}${x.v.toFixed(0)}% vs the first price (${x.n} comparisons)`)}</title></rect><text x="${cx}" y="${x.v < 0 ? y1 + 11 : y1 - 3}" class="hi-label" text-anchor="middle">${x.v >= 0 ? '+' : ''}${x.v.toFixed(0)}%</text><text x="${cx}" y="${H - B + 14}" class="hi-axis" text-anchor="middle">≤${x.b}d</text><text x="${cx}" y="${H - B + 25}" class="hi-axis hi-n" text-anchor="middle">n=${x.n}</text>`;
+}).join('');
+return `<div class="hi-block"><div class="hi-h">Last-minute: does the price drop as the night gets closer?</div>
+<div class="hi-legend"><span><i class="hi-sw hi-down"></i>cheaper than when first priced</span><span><i class="hi-sw hi-up"></i>dearer</span></div>
+<div class="hi-chart"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Median change in hotel price compared with the first price, by days before the night">${grid}${bars}</svg></div>
+<div class="settings-note" style="margin:2px 0 0;">Each night priced more than once: its later price against its first (usually 30 or 60 days before). Median across hotels and nights; n = comparisons.</div></div>`;
+}
+
+function spikesHtml() {
+const rows = latestSamples().filter((r) => r.ok && r.price > 0);
+if (!rows.length) return '';
+// Each hotel against its own usual (hotels differ too much to share one): its median for that month and night type,
+// or, with fewer than 3 such nights that month, its median for that night type over every sampled date.
+const group = (keyFn) => { const g = new Map(); rows.forEach((r) => { const k = keyFn(r); if (!g.has(k)) g.set(k, []); g.get(k).push(r.price); }); return g; };
+const byMonth = group((r) => `${r.hotel}|${r.checkin.slice(0, 7)}|${nightKind(r.checkin)}`);
+const byKind = group((r) => `${r.hotel}|${nightKind(r.checkin)}`);
+const usualOf = (r) => { const m = byMonth.get(`${r.hotel}|${r.checkin.slice(0, 7)}|${nightKind(r.checkin)}`) || []; return m.length >= 3 ? median(m) : median(byKind.get(`${r.hotel}|${nightKind(r.checkin)}`) || [r.price]); };
+const nights = new Map(); // checkin -> [{h, price, pct}]
+rows.forEach((r) => {
+const m = usualOf(r);
+if (!m || r.price < m * 1.25) return;
+if (!nights.has(r.checkin)) nights.set(r.checkin, []);
+nights.get(r.checkin).push({ h: hotelById(r.hotel), price: r.price, pct: Math.round((r.price / m - 1) * 100) });
+});
+const list = [...nights.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+const events = ((data.prefs && data.prefs.bookingEvaluator && data.prefs.bookingEvaluator.events) || []);
+let eventNightsOn = () => [];
+if (list.length && events.length) {
+const occ = eventDatesBetween(events, dateStrAdd(list[0][0], -7), dateStrAdd(list[list.length - 1][0], 1));
+eventNightsOn = (d) => occ.filter((o) => o.first <= d && d < o.checkout);
+}
+const fmt = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' });
+const body = list.length ? list.map(([ci, hs]) => {
+const ev = eventNightsOn(ci);
+const why = ev.length ? `<span class="hi-ev">${ev.map((o) => escapeHtml(o.name) + (o.status === 'estimated' ? ' (estimated date)' : '')).join(', ')}</span>` : '<span class="hi-unexp">unexplained spike: worth checking</span>';
+const prices = hs.filter((x) => x.h).map((x) => { let url = x.h.home; try { url = x.h.url(ci); } catch (e) { /* home page */ } return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" title="${escapeHtml(x.h.name)}">${escapeHtml(x.h.name.replace(/^(Travelodge|Premier Inn) London /, '$1 '))} ${money0(x.price)} <small>+${x.pct}%</small></a>`; }).join(' · ');
+return `<tr><td>${escapeHtml(fmt(ci))}</td><td class="hb-cell">${hs.length}</td><td>${why}</td><td class="hi-prices">${prices}</td></tr>`;
+}).join('') : '';
+return `<div class="hi-block"><div class="hi-h">Events and spikes</div>
+${list.length ? `<div class="settings-note" style="margin:0 0 4px;">Nights where a hotel is 25%+ above its own usual for that month and night of the week (Wed or Fri/Sat), checked against your named events in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#booking-evaluator-settings">Settings → Booking evaluator</span>.</div>
+<div class="pb-table-wrap"><table class="pb-table"><thead><tr><th>Night</th><th>Hotels</th><th>Why</th><th>Prices (vs usual)</th></tr></thead><tbody>${body}</tbody></table></div>` : '<div class="settings-note" style="margin:0;">No night is 25%+ above its month\'s usual: no spikes in the sampled dates.</div>'}</div>`;
+}
+
+function insightsHtml() {
+const baskets = ['double', 'ensuite'].filter((b) => (data.hotelPrices || []).some((r) => r.ok && r.basket === b));
+if (!baskets.length) return '';
+return `<details class="hi-insights" open><summary>What hotel prices tell us</summary>
+<div class="settings-note" style="margin:0 0 6px;">Every price here is for 2 adults in the cheapest room. A hotel's 1-adult price can be lower (Travelodge, for one, often charges less for 1 adult), so compare like with like.</div>
+${baskets.map(seasonalityHtml).join('')}${lastMinuteHtml()}${spikesHtml()}
+</details>`;
+}
+
 // ---- Panel (shown inside the price breakdown) ------------------------------------------------------------------
 function panelHtml() {
 const today = todayStr();
@@ -368,6 +523,7 @@ const warn = ['double', 'ensuite'].filter((b) => { const s = basketStatus(b); re
 return `<details class="pb-hotels" id="hb-details"><summary>Hotel reference prices (last sampled ${escapeHtml(lastTxt)})</summary>
 <div class="settings-note">Sampled weekly through the home agent: 1 night, 1 room, 2 adults, the cheapest bookable room, for stays 7 to 350 days ahead, a Wednesday and a Saturday night each. ${warn ? `<strong>${escapeHtml(warn)}</strong>` : ''}</div>
 <div class="pb-table-wrap"><table class="pb-table"><thead><tr><th>Hotel</th><th>Basket</th><th>Latest samples</th></tr></thead><tbody>${rows}</tbody></table></div>
+${insightsHtml()}
 ${byDateHtml()}
 <div class="sync-row" style="align-items:center;flex-wrap:wrap;gap:8px;"><button type="button" class="sync-btn sm inline" id="hb-sample">Sample now</button><span class="sync-status" id="hb-status">${escapeHtml(progress)}</span></div>
 </details>`;
@@ -396,4 +552,4 @@ const b2 = root.querySelector('#hb-sample'); if (b2) b2.disabled = false;
 });
 }
 
-export { initHotelBasket, sampleNow, maybeSample, basketReference, basketOfRoom, basketStatus, referenceLine, samplePoints, panelHtml, bindPanel, HOTELS, hotelPriceAt };
+export { initHotelBasket, sampleNow, maybeSample, basketReference, basketOfRoom, basketStatus, referenceLine, samplePoints, trackingPoints, panelHtml, bindPanel, HOTELS, hotelPriceAt };

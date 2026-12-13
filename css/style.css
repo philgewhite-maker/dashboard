@@ -5353,3 +5353,32 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .hb-cheap{background:color-mix(in srgb,var(--sage) 22%,transparent);}
 .hb-dear{background:color-mix(in srgb,#d9534f 22%,transparent);}
 .hb-moved{font-size:10px;color:var(--muted);white-space:nowrap;}
+
+/* Hotel insights */
+.hi-insights{margin:10px 0;}
+.hi-block{margin:8px 0 14px;}
+.hi-h{font-size:12px;font-weight:600;margin:0 0 4px;}
+.hi-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--muted);margin:0 0 4px;align-items:center;}
+.hi-legend span{display:inline-flex;align-items:center;gap:5px;}
+.hi-sw{display:inline-block;width:10px;height:10px;border-radius:2px;}
+.hi-chart{overflow-x:auto;}
+.hi-chart svg{display:block;max-width:none;}
+.hi-grid{stroke:var(--line);stroke-width:1;}
+.hi-zero{stroke:var(--muted);stroke-width:1;}
+.hi-axis{fill:var(--muted);font-size:10px;font-variant-numeric:tabular-nums;}
+.hi-n{font-size:9px;}
+.hi-label{fill:var(--ink);font-size:10px;font-variant-numeric:tabular-nums;}
+.hi-chart .hi-wd,.hi-legend .hi-wd{fill:var(--blue);background:var(--blue);}
+.hi-chart .hi-we,.hi-legend .hi-we{fill:var(--plum);background:var(--plum);}
+.hi-chart .hi-down,.hi-legend .hi-down{fill:var(--sage);background:var(--sage);}
+.hi-chart .hi-up,.hi-legend .hi-up{fill:var(--red);background:var(--red);}
+.hi-chart .hi-far{stroke-width:1.5;}
+.hi-chart .hi-wd.hi-far{stroke:var(--blue);}
+.hi-chart .hi-we.hi-far{stroke:var(--plum);}
+.hi-legend .hi-far{opacity:.4;}
+.hi-hatch{stroke:var(--muted);stroke-width:2;}
+.hi-ev{color:var(--sage);}
+.hi-unexp{color:var(--amber);}
+.hi-prices{white-space:normal !important;}
+.hi-prices small{color:var(--muted);}
+.hi-legend .hi-sw.hi-far{opacity:1;background:repeating-linear-gradient(45deg,var(--muted) 0 1.5px,transparent 1.5px 4px);border:1px solid var(--blue);}
