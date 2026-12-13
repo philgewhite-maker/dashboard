@@ -499,10 +499,12 @@ return `<select class="mini wifi-move" data-wifi-stay="${escapeHtml(d.mac)}" tit
 function stayDevicesHtml(item, chipFor) {
 return item.devices.map((d) => {
 const other = d.ambiguousWith.map(stayById).filter(Boolean);
-const tell = other.length ? ` <span class="wifi-amb" title="One guest Wi-Fi serves both rooms, so this device can't be tied to one of them.">can't tell which room · also ${other.map((r) => chipFor(r)).join(' ')}</span>`
+// Ambiguous: one button per stay it could be, named by guest, so it's one tap to say whose it is.
+const pickBtns = () => d.candidates.map(stayById).filter(Boolean).map((r) => `<button type="button" class="sync-btn sm inline wifi-pick" data-wifi-pick="${escapeHtml(d.mac)}" data-wifi-pick-stay="${escapeHtml(r.id)}" title="This device is ${escapeHtml(r.guestName || 'this guest')}'s (checked in ${escapeHtml(r.checkin)})">${escapeHtml((r.guestName || 'Guest').replace(/\s*\+\d+$/, ''))}'s</button>`).join(' ');
+const tell = other.length ? ` <span class="wifi-amb" title="One guest Wi-Fi serves both rooms, so this device can't be tied to one of them.">can't tell which room · also ${other.map((r) => chipFor(r)).join(' ')}</span> <span class="wifi-pick-row">Whose is it? ${pickBtns()}</span>`
 : d.basis === 'checkin' ? ' <span class="wifi-basis" title="Joined with other new devices on this stay&#39;s check-in day; the other guest checked in earlier.">arrived on check-in day</span>'
-: d.basis === 'picked' ? ' <span class="wifi-basis">set by you</span>' : '';
-return `<span class="wifi-dev-chip">${escapeHtml(deviceName(d.device, d.mac))} <small>${clock(d.firstSeen)}</small></span>${tell}${moveSelectHtml(d)}`;
+: d.basis === 'picked' ? ` <span class="wifi-basis">set by you</span> <button type="button" class="sync-btn sm inline wifi-pick" data-wifi-pick="${escapeHtml(d.mac)}" data-wifi-pick-stay="" title="Go back to matching this device automatically">Undo</button>` : '';
+return `<span class="wifi-dev-chip">${escapeHtml(deviceName(d.device, d.mac))} <small>${clock(d.firstSeen)}</small></span>${tell}${other.length || d.basis === 'picked' ? '' : moveSelectHtml(d)}`;
 }).join(' ');
 }
 
@@ -699,6 +701,14 @@ if (label) data.wifiDevices[mac].label = label.value.trim();
 queueSave();
 renderWifiPresence();
 // A Cleaner tag or name lights up that cleaner's chips on the Airbnb panel.
+import('./airbnb.js').then((m) => m.renderAirbnb()).catch(() => {});
+});
+document.addEventListener('click', (e) => {
+const btn = e.target.closest && e.target.closest('[data-wifi-pick]');
+if (!btn || !data.wifiDevices[btn.dataset.wifiPick]) return;
+data.wifiDevices[btn.dataset.wifiPick].stayId = btn.dataset.wifiPickStay || '';
+queueSave();
+renderWifiPresence();
 import('./airbnb.js').then((m) => m.renderAirbnb()).catch(() => {});
 });
 // The stay-expander "which stay" picker lives on the Airbnb panel (and anywhere else stayWifiHtml is shown).

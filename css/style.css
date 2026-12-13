@@ -5342,3 +5342,6 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .od-label{color:var(--muted);}
 .od-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid var(--line);border-radius:12px;}
 .od-add{cursor:pointer;}
+
+/* Wi-Fi whose-device buttons */
+.wifi-pick-row{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:12px;}
