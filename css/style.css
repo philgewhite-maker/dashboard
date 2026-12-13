@@ -5345,3 +5345,11 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 
 /* Wi-Fi whose-device buttons */
 .wifi-pick-row{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:12px;}
+
+/* Hotel prices by stay date */
+.hb-bydate{margin:10px 0;}
+.hb-cell{text-align:right !important;font-variant-numeric:tabular-nums;}
+.hb-cell small{color:var(--muted);}
+.hb-cheap{background:color-mix(in srgb,var(--sage) 22%,transparent);}
+.hb-dear{background:color-mix(in srgb,#d9534f 22%,transparent);}
+.hb-moved{font-size:10px;color:var(--muted);white-space:nowrap;}

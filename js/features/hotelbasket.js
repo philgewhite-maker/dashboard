@@ -314,6 +314,40 @@ const extra = ref.extrapolated ? ' Beyond the sampled dates: nearest sample used
 return `${BASKET_TEXT[basket]}: ${money0(ref.price)}${pct}. Median of ${ref.hotels.length} hotels.${caveat}${extra}`;
 }
 
+// ---- Price by stay date ----------------------------------------------------------------------------------
+// One row per sampled stay date, one column per hotel: the latest price, linked to that hotel's own page for that
+// date, coloured against the hotel's own median so cheap and dear nights stand out. Where a date was sampled more than
+// once, the cell's second line shows how the price moved as the date got closer (oldest sample -> latest).
+function byDateHtml() {
+const today = todayStr();
+const hs = HOTELS.filter((h) => h.status !== 'blocked');
+const all = (data.hotelPrices || []).filter((r) => r.ok && r.price > 0 && r.checkin >= today);
+const dates = [...new Set(all.map((r) => r.checkin))].sort();
+const shown = hs.filter((h) => all.some((r) => r.hotel === h.id));
+if (!dates.length) return '<div class="settings-note">No prices sampled for upcoming dates yet.</div>';
+const median = (a) => { const b = [...a].sort((x, y) => x - y); const m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+const med = new Map(hs.map((h) => { const ps = latestSamples().filter((r) => r.hotel === h.id && r.ok && r.price > 0 && r.checkin >= today).map((r) => r.price); return [h.id, ps.length ? median(ps) : null]; }));
+const fmtD = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' });
+const ahead = (r) => daysBetween(dayOf(r.sampledAt), r.checkin);
+const rows = dates.map((ci) => {
+const cells = shown.map((h) => {
+const hist = all.filter((r) => r.hotel === h.id && r.checkin === ci).sort((a, b) => (a.sampledAt < b.sampledAt ? -1 : 1));
+if (!hist.length) return '<td class="hb-cell">–</td>';
+const last = hist[hist.length - 1];
+const m = med.get(h.id);
+const cls = m ? (last.price <= m * 0.85 ? ' hb-cheap' : last.price >= m * 1.15 ? ' hb-dear' : '') : '';
+let url = h.home; try { url = h.url(ci); } catch (e) { /* home page */ }
+const moved = hist.length > 1 ? `<div class="hb-moved">${hist.map((r) => `${money0(r.price)} <small>${ahead(r)}d</small>`).join(' → ')}</div>` : '';
+return `<td class="hb-cell${cls}" title="Sampled ${escapeHtml(dayOf(last.sampledAt))}, ${ahead(last)} days before the stay"><a href="${escapeHtml(url)}" target="_blank" rel="noopener">${money0(last.price)}</a> <small>${ahead(last)}d ahead</small>${moved}</td>`;
+}).join('');
+return `<tr><td>${escapeHtml(fmtD(ci))}</td><td class="hb-cell">${daysBetween(today, ci)}</td>${cells}</tr>`;
+}).join('');
+return `<details class="hb-bydate" open><summary>Price by stay date</summary>
+<div class="settings-note">Latest price per night for 2 adults, cheapest room. Green is 15%+ below that hotel's usual (its median), red 15%+ above. "6d ahead" is how far before the stay it was sampled; where a date was sampled more than once, the line under it shows the price as the date got closer. Click a price to open that hotel for that night.</div>
+<div class="pb-table-wrap"><table class="pb-table"><thead><tr><th>Stay night</th><th>Days away</th>${shown.map((h) => `<th>${escapeHtml(h.name.replace(/^(Travelodge|Premier Inn) London /, '$1 '))}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+</details>`;
+}
+
 // ---- Panel (shown inside the price breakdown) ------------------------------------------------------------------
 function panelHtml() {
 const today = todayStr();
@@ -334,6 +368,7 @@ const warn = ['double', 'ensuite'].filter((b) => { const s = basketStatus(b); re
 return `<details class="pb-hotels" id="hb-details"><summary>Hotel reference prices (last sampled ${escapeHtml(lastTxt)})</summary>
 <div class="settings-note">Sampled weekly through the home agent: 1 night, 1 room, 2 adults, the cheapest bookable room, for stays 7 to 350 days ahead, a Wednesday and a Saturday night each. ${warn ? `<strong>${escapeHtml(warn)}</strong>` : ''}</div>
 <div class="pb-table-wrap"><table class="pb-table"><thead><tr><th>Hotel</th><th>Basket</th><th>Latest samples</th></tr></thead><tbody>${rows}</tbody></table></div>
+${byDateHtml()}
 <div class="sync-row" style="align-items:center;flex-wrap:wrap;gap:8px;"><button type="button" class="sync-btn sm inline" id="hb-sample">Sample now</button><span class="sync-status" id="hb-status">${escapeHtml(progress)}</span></div>
 </details>`;
 }
