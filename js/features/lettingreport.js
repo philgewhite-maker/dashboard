@@ -284,7 +284,7 @@ bucket.nights += e.nights || 0;
 const values = months.map((ym) => { const b = byMonth.get(ym); return b.nights > 0 ? b.net / b.nights : null; });
 const real = values.filter((v) => v != null);
 const max = Math.max(...real, 1);
-const padLeft = 50, padBottom = 24, padTop = 14, padRight = 10;
+const padLeft = 50, padBottom = 24, padTop = 22, padRight = 10;
 const plotW = width - padLeft - padRight, plotH = height - padTop - padBottom;
 ctx.strokeStyle = '#ccc';
 ctx.fillStyle = '#333';
@@ -313,6 +313,10 @@ values.forEach((v, i) => {
 if (v == null) return;
 ctx.beginPath(); ctx.arc(padLeft + (i + 0.5) * bw, scaleY(v), 3, 0, Math.PI * 2); ctx.fill();
 });
+// Data labels: each month's average night rate above its point.
+ctx.fillStyle = '#333'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+values.forEach((v, i) => { if (v != null) ctx.fillText(money0(v), padLeft + (i + 0.5) * bw, scaleY(v) - 5); });
+ctx.font = '11px sans-serif';
 ctx.fillStyle = '#555';
 ctx.textAlign = 'center';
 ctx.textBaseline = 'top';
@@ -479,15 +483,22 @@ y += 22;
 // closing balance. Bank-statement shape, one column per figure the
 // summary above already totals: date / description / the whole Airbnb
 // payment / your own share / Dad's share / running balance held for him.
-const col = { date: left, desc: left + 54, airbnb: left + 190, yours: left + 260, dads: left + 330, held: left + 400 };
+// Money columns are right-aligned at these x positions (their right edge),
+// so pence line up; the description wraps within its own column and the row
+// grows to fit, instead of running into the rows below.
+const tableRight = pageW - left;
+const col = { date: left, desc: left + 54, airbnb: left + 262, yours: left + 322, dads: left + 384, held: tableRight };
+// jsPDF's built-in font only has Latin-1: accents are folded, anything else
+// (e.g. a Cyrillic or emoji guest name) becomes '?' instead of garbage.
+const pdfSafe = (str) => String(str || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\u2192/g, '->').replace(/[^\x20-\xff]/g, '?');
 const printTableHeader = () => {
 doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(100);
 doc.text('Date', col.date, y);
 doc.text('Description', col.desc, y);
-doc.text('Airbnb', col.airbnb, y);
-doc.text('Your share', col.yours, y);
-doc.text("Dad's share", col.dads, y);
-doc.text('Held for Dad', col.held, y);
+doc.text('Airbnb', col.airbnb, y, { align: 'right' });
+doc.text('Your share', col.yours, y, { align: 'right' });
+doc.text("Dad's share", col.dads, y, { align: 'right' });
+doc.text('Held for Dad', col.held, y, { align: 'right' });
 y += 4;
 doc.setDrawColor(200);
 doc.line(left, y, pageW - left, y);
@@ -499,7 +510,7 @@ doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
 doc.text('Statement', left, y); y += 16;
 doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(100);
 doc.text(`Held for Dad, carried in from before ${start}`, left, y);
-doc.text(money(statement.openingBalance), col.held, y);
+doc.text(money(statement.openingBalance), col.held, y, { align: 'right' });
 y += 16;
 doc.setTextColor(0);
 printTableHeader();
@@ -511,16 +522,19 @@ y += 13;
 doc.setTextColor(0);
 } else {
 statement.transactions.forEach((t) => {
+const descLines = doc.splitTextToSize(pdfSafe(t.description), col.airbnb - 52 - col.desc);
+const rowH = Math.max(12, descLines.length * 10 + 2);
 const before = y;
-ensureSpace(13);
+ensureSpace(rowH);
 if (y !== before) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8); printTableHeader(); }
 doc.text(t.date, col.date, y);
-doc.text(t.description, col.desc, y, { maxWidth: col.airbnb - col.desc - 8 });
-if (t.airbnbPayment != null) doc.text(money(t.airbnbPayment), col.airbnb, y);
-if (t.yourShare != null) doc.text(money(t.yourShare), col.yours, y);
-doc.text(money(t.dadsShare), col.dads, y);
-doc.text(money(t.heldForDad), col.held, y);
-y += 12;
+doc.text(descLines, col.desc, y);
+if (t.airbnbPayment != null) doc.text(money(t.airbnbPayment), col.airbnb, y, { align: 'right' });
+if (t.yourShare != null) doc.text(money(t.yourShare), col.yours, y, { align: 'right' });
+doc.text(money(t.dadsShare), col.dads, y, { align: 'right' });
+doc.text(money(t.heldForDad), col.held, y, { align: 'right' });
+y += rowH;
+doc.setDrawColor(235); doc.line(left, y - 9, tableRight, y - 9);
 });
 }
 y += 3;
@@ -530,13 +544,13 @@ doc.line(left, y, pageW - left, y);
 y += 12;
 doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
 doc.text('Total this period', col.desc, y);
-doc.text(money(statement.totals.airbnbPayment), col.airbnb, y);
-doc.text(money(statement.totals.yourShare), col.yours, y);
-doc.text(money(statement.totals.dadsShare), col.dads, y);
+doc.text(money(statement.totals.airbnbPayment), col.airbnb, y, { align: 'right' });
+doc.text(money(statement.totals.yourShare), col.yours, y, { align: 'right' });
+doc.text(money(statement.totals.dadsShare), col.dads, y, { align: 'right' });
 y += 16;
 doc.setFontSize(10);
 doc.text(`Held for Dad, as at ${end}`, left, y);
-doc.text(money(statement.closingBalance), col.held, y);
+doc.text(money(statement.closingBalance), col.held, y, { align: 'right' });
 y += 24;
 
 // Charts -- 6 months back from the period's own end, same "a few
