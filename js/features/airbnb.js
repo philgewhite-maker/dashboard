@@ -23,6 +23,7 @@ import { parseIcsReservations, parseIcsBlocks, isUnconfirmedStay, isForgettableS
 // still be entered (see syncAirbnbListing's removal step).
 const AWAITING_INCOME_DAYS = 30;
 import { fetchIcs } from '../files.js';
+import { connectionPickerHtml, pickerExtraRowHtml } from '../recordpicker.js';
 import { wifiByStay, stayWifiHtml, cleanerPresence } from './wifipresence.js';
 import { canAttemptGoogleAction, hasCalendarWrite, isSignedIn, signIn } from '../sync/googleauth.js';
 import { listCalendars, createEvent, findEvents, getEvent, patchEventDates } from '../googlecalendar.js';
@@ -457,10 +458,7 @@ el.innerHTML = `<table class="limits-table">
 <td><select data-airbnb-listing-field="colour" data-airbnb-listing-id="${l.id}">
 ${AIRBNB_COLOURS.map((c) => `<option value="${c}"${c === l.colour ? ' selected' : ''}>${c.charAt(0).toUpperCase()}${c.slice(1)}</option>`).join('')}
 </select></td>
-<td><select data-airbnb-listing-field="ownerConnectionId" data-airbnb-listing-id="${l.id}" style="max-width:150px;">
-<option value="">Nobody</option>
-${(data.connections || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map((c) => `<option value="${escapeHtml(c.id)}"${c.id === l.ownerConnectionId ? ' selected' : ''}>${escapeHtml(c.name || 'Unnamed')}</option>`).join('')}
-</select>
+<td style="min-width:160px;">${connectionPickerHtml(`airbnb-owner-${l.id}`, 'Nobody', pickerExtraRowHtml('', 'Nobody'), { value: l.ownerConnectionId || '', inputAttrs: `data-airbnb-listing-field="ownerConnectionId" data-airbnb-listing-id="${escapeHtml(l.id)}"`, className: 'block' })}
 <input type="text" autocomplete="off" data-airbnb-listing-field="ownerLabel" data-airbnb-listing-id="${l.id}" value="${escapeHtml(l.ownerLabel || '')}" placeholder="or a name" style="width:100px;margin-top:3px;" title="Use this when the owner isn't a connection — a child, say. The dropdown wins if both are set."></td>
 <td>
 <input type="number" min="0" max="100" step="1" data-airbnb-listing-field="sharePct" data-airbnb-listing-id="${l.id}" value="${escapeHtml(String(l.sharePct ?? 50))}" style="width:60px;" title="The CURRENT rate, used until a scheduled rule below takes over. See Finances → Letting income's own split logic for how a scheduled rule overrides this once its date arrives.">

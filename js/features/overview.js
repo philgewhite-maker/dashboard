@@ -1,6 +1,7 @@
 import { data, queueSave, getLocalSettings, setLocalSetting, CONTACT_STATUS_LABELS, currentAge, displayAge, photoCoverage, photoLinkLabels, valueColorForField } from '../state.js';
 import { escapeHtml } from '../utils.js';
 import { visibleTagFields } from './connections.js';
+import { connectionPickerHtml } from '../recordpicker.js';
 
 // Which sections are folded away, and which chip (if any) is expanded for
 // bulk-assignment. Collapsed state is device-local and remembered across
@@ -166,20 +167,14 @@ return `<div class="overview-group">
 // The "add someone else to this tag" panel. Only offered for real array
 // fields — you can't assign someone into an age decade, and stage is a
 // single-value field that belongs on the connection row itself.
+let assignerSeq = 0;
 function assignerHtml(field, key, members) {
 if (!field) return '';
 const memberIds = new Set(members.map((c) => c.id));
-const options = data.connections
-.filter((c) => !memberIds.has(c.id))
-.sort((a, b) => a.name.localeCompare(b.name))
-.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}${displayAge(c) ? ', ' + escapeHtml(displayAge(c)) : ''}${c.app ? ' — ' + escapeHtml(c.app) : ''}</option>`)
-.join('');
-if (!options) return '<span class="assigner"><span class="assigner-note">Everyone already has this.</span></span>';
+if (!data.connections.some((c) => !memberIds.has(c.id))) return '<span class="assigner"><span class="assigner-note">Everyone already has this.</span></span>';
+const pickId = `assign-${String(field).replace(/[^a-z0-9]/gi, '_')}-${String(key).replace(/[^a-z0-9]/gi, '_')}-${++assignerSeq}`;
 return `<span class="assigner">
-<select class="assigner-select" data-assign-field="${escapeHtml(field)}" data-assign-key="${escapeHtml(key)}">
-<option value="">Add someone&hellip;</option>
-${options}
-</select>
+${connectionPickerHtml(pickId, 'Add someone&hellip;', '', { filter: (c) => !memberIds.has(c.id), inputAttrs: `data-assign-field="${escapeHtml(field)}" data-assign-key="${escapeHtml(key)}"` })}
 <button class="todo-add-btn" type="button" data-assign-btn="1" data-assign-field="${escapeHtml(field)}" data-assign-key="${escapeHtml(key)}">Add</button>
 </span>`;
 }
@@ -329,7 +324,7 @@ renderOverview();
 el.querySelectorAll('[data-assign-btn]').forEach((btn) => {
 btn.addEventListener('click', () => {
 const { assignField: field, assignKey: key } = btn.dataset;
-const select = el.querySelector(`select[data-assign-field="${CSS.escape(field)}"][data-assign-key="${CSS.escape(key)}"]`);
+const select = el.querySelector(`input[data-assign-field="${CSS.escape(field)}"][data-assign-key="${CSS.escape(key)}"]`);
 const conn = data.connections.find((c) => c.id === select.value);
 if (!conn) return;
 if (!Array.isArray(conn[field])) conn[field] = [];

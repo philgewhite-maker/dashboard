@@ -119,6 +119,22 @@ with `kind: 'task'` is NOT lightweight — its `taskId` points at a real
 the real task's `bucket`, visible on the Tasks tab too — this is the one
 planner-entry kind that is a real task, not a lighter shadow of one.
 
+**Record pickers** (choosing a record, not referencing one): never a plain
+`<select>` listing records -- an `<option>` can't show a face or a second
+line, so three people with one first name or two "Weekend away" trips look
+identical (confirmed live in the Photos albums panel). Use
+`js/recordpicker.js`, which keeps a `<select>`'s contract (a hidden
+`<input id>` holding the value, a bubbling `change`):
+`connectionPickerHtml(id, placeholder, extraRows, {value, suggestedIds,
+filter, stage, caption, attrs, inputAttrs})` for a connection (avatar +
+name + app · age), `tripPickerHtml(id, placeholder, {value, rangeFor, ...})`
+for a trip (plane/house + title + dates), and `recordRowHtml` +
+`recordPickerHtml` for any other type (glyph + title + the line that tells
+two apart, e.g. a task's `dateBadgeHtml`). `pickerExtraRowHtml` adds
+"Nobody"/"Everyone"/"skip" rows. A plain `<select>` stays right for a short
+fixed set whose labels are already unique (channels, stages, listings,
+calendars, finance accounts).
+
 **A known value found inside free text**, offered as "click to add to a
 field": the shared detector `buildFlagMatcher`/`applyFlagMatcher`
 (`js/utils.js`) — if wiring up a NEW consumer of it, check whether

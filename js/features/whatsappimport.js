@@ -8,6 +8,7 @@ import { data, queueSave, recordImportRun, importStatusLine, upsertIdentity, mer
 import { escapeHtml, findMentions, hydratePhotoBackgrounds } from '../utils.js';
 import { nameKey, editDistance } from '../googlecontacts.js';
 import { STAGE_RANK, renderConnections, unionInto, connectionChipHtml } from './connections.js';
+import { connectionPickerHtml, connectionPickerNewRowHtml, pickerExtraRowHtml, connectionCaption } from '../recordpicker.js';
 
 // "DD/MM/YYYY, HH:MM - rest of line". Everything after this prefix belongs
 // to whichever entry it starts; a line that doesn't match is a continuation
@@ -170,14 +171,14 @@ const flatText = messages.map((m) => m.text).filter(Boolean).join('\n');
 pending.mentions = findMentions(flatText, data.connections, data.flagRules);
 }
 
-function optionsFor(chosenId, candidates) {
-const rest = data.connections.filter((c) => !candidates.some((m) => m.conn.id === c.id)).sort((a, b) => a.name.localeCompare(b.name));
-const candidateOptions = candidates.map((m) => `<option value="${escapeHtml(m.conn.id)}"${m.conn.id === chosenId ? ' selected' : ''}>${escapeHtml(m.conn.name)}${m.why === 'exact' ? '' : ` (${escapeHtml(m.why)})`}</option>`).join('');
-const restOptions = rest.map((c) => `<option value="${escapeHtml(c.id)}"${c.id === chosenId ? ' selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
-return `<option value=""${chosenId ? '' : ' selected'}>— pick who this is —</option>`
-+ (candidateOptions ? `<optgroup label="Likely match">${candidateOptions}</optgroup>` : '')
-+ `<optgroup label="Everyone else">${restOptions}</optgroup>`
-+ `<option value="__new__">+ New connection…</option>`;
+// Likely matches first (with why, unless exact), then everyone else; a face and an age on every row so two
+// people with one name can be told apart. Shared by the single-chat and bulk reviews.
+function pickerHtml(id, placeholder, chosenId, candidates, attrs = '') {
+const why = new Map(candidates.map((m) => [m.conn.id, m.why === 'exact' ? '' : m.why]));
+return connectionPickerHtml(id, placeholder, pickerExtraRowHtml('', placeholder.replace(/&mdash;/g, '—')) + connectionPickerNewRowHtml('New connection…'), {
+value: chosenId, suggestedIds: candidates.map((m) => m.conn.id), attrs, className: attrs ? 'block' : '',
+caption: (c) => [why.get(c.id), connectionCaption(c)].filter(Boolean).join(' · '),
+});
 }
 
 function senderOptions(selected) {
@@ -217,7 +218,7 @@ ${pending.mentions.length ? `<div class="settings-note" style="margin:0 0 10px;"
 ? `<button type="button" class="tag-chip" style="cursor:pointer;border:none;" data-wa-mention="${i}" title="Click to add to ${FIELD_LABELS[h.field]}">+ ${escapeHtml(h.value)} (${FIELD_LABELS[h.field]})</button>`
 : `<span class="tag-chip" title="Pick who this is to add it">${escapeHtml(h.value)} (${FIELD_LABELS[h.field]})</span>`).join(' ')}</div>` : ''}
 <div class="sync-row">
-<label>Import into <select id="wa-conn-select">${optionsFor(pending.chosenId, pending.candidates)}</select></label>
+<label>Import into ${pickerHtml('wa-conn-select', '&mdash; pick who this is &mdash;', pending.chosenId, pending.candidates)}</label>
 <span class="sync-status">${escapeHtml(growthNote)}</span>
 </div>
 <div class="sync-row" style="margin-top:8px;">
@@ -332,17 +333,6 @@ if (status) status.textContent = '';
 renderBulk();
 }
 
-function bulkOptionsFor(chosenId, candidates) {
-const matchIds = new Set(candidates.map((m) => m.conn.id));
-const rest = data.connections.filter((c) => !matchIds.has(c.id)).sort((a, b) => a.name.localeCompare(b.name));
-const matchOptions = candidates.map((m) => `<option value="${escapeHtml(m.conn.id)}"${m.conn.id === chosenId ? ' selected' : ''}>${escapeHtml(m.conn.name)}${m.why === 'exact' ? '' : ` (${escapeHtml(m.why)})`}</option>`).join('');
-const restOptions = rest.map((c) => `<option value="${escapeHtml(c.id)}"${c.id === chosenId ? ' selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
-return `<option value=""${chosenId ? '' : ' selected'}>— skip —</option>`
-+ (matchOptions ? `<optgroup label="Likely match">${matchOptions}</optgroup>` : '')
-+ `<optgroup label="Everyone else">${restOptions}</optgroup>`
-+ `<option value="__new__">+ New connection…</option>`;
-}
-
 function bulkMentionsChipsHtml(row, i) {
 if (!row.mentions.length) return '—';
 const conn = row.chosenId && row.chosenId !== '__new__' ? data.connections.find((c) => c.id === row.chosenId) : null;
@@ -378,7 +368,7 @@ ${goodRows.map((row, i) => `<tr>
 <td><input type="checkbox" data-wab-row="${i}" ${row.checked ? 'checked' : ''}></td>
 <td>${escapeHtml(row.displayName)} <span class="settings-note" style="display:inline;margin:0;">(${escapeHtml(row.fileName)})</span></td>
 <td>${row.messages.length}</td>
-<td><select data-wab-select="${i}">${bulkOptionsFor(row.chosenId, row.candidates)}</select></td>
+<td style="min-width:200px;">${pickerHtml(`wab-pick-${i}`, '&mdash; skip &mdash;', row.chosenId, row.candidates, `data-wab-select="${i}"`)}</td>
 <td data-wab-mentions="${i}">${bulkMentionsChipsHtml(row, i)}</td>
 </tr>`).join('')}
 </tbody>
@@ -389,16 +379,18 @@ ${goodRows.map((row, i) => `<tr>
 el.querySelectorAll('[data-wab-row]').forEach((cb) => {
 cb.addEventListener('change', () => { goodRows[+cb.dataset.wabRow].checked = cb.checked; });
 });
-el.querySelectorAll('[data-wab-select]').forEach((sel) => {
-sel.addEventListener('change', () => {
-const i = +sel.dataset.wabSelect;
+el.onchange = (e) => {
+const wrap = e.target.closest('[data-wab-select]');
+if (!wrap) return;
+const i = +wrap.dataset.wabSelect;
 const row = goodRows[i];
-row.chosenId = sel.value;
-row.checked = !!sel.value;
+row.chosenId = e.target.value;
+row.checked = !!e.target.value;
+const cb = el.querySelector(`[data-wab-row="${i}"]`);
+if (cb) cb.checked = row.checked;
 const cell = document.querySelector(`[data-wab-mentions="${i}"]`);
 if (cell) cell.innerHTML = bulkMentionsChipsHtml(row, i);
-});
-});
+};
 document.getElementById('wab-select-confident').addEventListener('click', () => {
 goodRows.forEach((r) => { if (r.confident) r.checked = true; });
 renderBulk();

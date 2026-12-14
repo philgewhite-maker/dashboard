@@ -29,6 +29,7 @@ import { data, queueSave, TAG_FIELDS, recordImportRun, importStatusLine, blankCo
 import { escapeHtml, todayStr, hydratePhotoBackgrounds, openLightbox, MISSING_KEY_LINK_HTML } from '../utils.js';
 import { nameKey, editDistance } from '../googlecontacts.js';
 import { photoGet } from '../db.js';
+import { connectionPickerHtml, pickerExtraRowHtml } from '../recordpicker.js';
 import { fetchProxiedImage, storePhoto } from '../files.js';
 import { MissingKeyError, compareFaces } from '../ai.js';
 
@@ -159,10 +160,24 @@ let rows = [];        // one per album: {title, url, cover, person, label, chose
 let unparsed = [];    // album titles with no underscore
 let peopleSeen = [];  // face-group names from the people page, for the gap check
 
-function optionsFor(chosenId) {
-return `<option value=""${chosenId ? '' : ' selected'}>— skip —</option>`
-+ data.connections.slice().sort((a, b) => a.name.localeCompare(b.name))
-.map((c) => `<option value="${escapeHtml(c.id)}"${c.id === chosenId ? ' selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+// Everyone the album's name could mean: the match itself first, then anyone else whose first name starts
+// the same way. Three people with one first name all land here, each with a face and an age to tell them apart.
+function suggestedIdsFor(row) {
+const first = nameKey(row.person).split(' ')[0];
+const ids = row.match && row.match.conn ? [row.match.conn.id] : [];
+if (!first) return ids;
+data.connections.forEach((c) => {
+if (ids.includes(c.id)) return;
+const names = [c.name, c.profileName, ...(c.aliases || [])].filter(Boolean).map((n) => nameKey(n).split(' ')[0]);
+if (names.some((n) => n && (n.startsWith(first) || first.startsWith(n)))) ids.push(c.id);
+});
+return ids;
+}
+
+function pickerHtml(row, i) {
+return connectionPickerHtml(`album-pick-${i}`, '&mdash; skip &mdash;', pickerExtraRowHtml('', '— skip —'), {
+value: row.chosenId, suggestedIds: suggestedIdsFor(row), stage: true, attrs: `data-album-pick="${i}"`, className: 'block',
+});
 }
 
 // A name match is only ever a guess until you've actually looked at both
@@ -247,7 +262,7 @@ ${existingPhotoHtml(row.chosenId)}
 <div class="album-caption">${escapeHtml(captionFor(row))}</div>
 <div class="album-meta">${escapeHtml(row.match ? row.match.why : 'no match')}${row.count ? ` · ${row.count}` : ''}${row.applied ? ' · saved' : ''}</div>
 ${aiCompareHtml(row, i)}
-<select data-album-pick="${i}">${optionsFor(row.chosenId)}</select>
+${pickerHtml(row, i)}
 <button class="sync-btn sm" type="button" data-album-newconn="${i}">+ New connection</button>
 </div>`;
 }
@@ -322,15 +337,17 @@ el.innerHTML = groups + loose
 + gapsHtml();
 hydratePhotoBackgrounds(el);
 
-el.querySelectorAll('[data-album-pick]').forEach((sel) => {
-sel.addEventListener('change', () => {
-const row = rows[parseInt(sel.dataset.albumPick, 10)];
-row.chosenId = sel.value;
+// One delegated listener: each album's picker fires 'change' from its hidden input.
+el.onchange = (e) => {
+const wrap = e.target.closest('[data-album-pick]');
+if (!wrap) return;
+const row = rows[parseInt(wrap.dataset.albumPick, 10)];
+if (!row) return;
+row.chosenId = e.target.value;
 row.applied = false;
 row.aiVerdict = null; // a verdict about the PREVIOUS pairing must not linger
 render();
-});
-});
+};
 el.querySelectorAll('[data-album-newconn]').forEach((btn) => {
 btn.addEventListener('click', () => {
 const row = rows[parseInt(btn.dataset.albumNewconn, 10)];

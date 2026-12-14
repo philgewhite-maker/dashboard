@@ -44,6 +44,7 @@ import { revealTrip } from './travel.js';
 import { airbnbSegmentsForDay } from './airbnb.js';
 import { formatBytes } from '../files.js';
 import { revealRecipe } from './recipes.js';
+import { connectionPickerHtml, recordPickerHtml, recordRowHtml, tripPickerHtml, pickerExtraRowHtml } from '../recordpicker.js';
 
 // The 14-day grid (and a long trip's mini-grid) routinely runs well past
 // the fold, but native HTML5 drag-and-drop does NOT auto-scroll the page
@@ -583,13 +584,16 @@ function dayAddControlHtml(dateStr, tripId, kind) {
 if (kind === 'task') {
 const placed = placedTaskIds();
 const candidates = data.tasks.filter((t) => t.bucket !== 'done' && !placed.has(t.id)).slice().reverse();
-return `<select class="planner-select" data-planner-add-task-pick="${dateStr}" data-planner-add-trip="${tripId}"><option value="">Pick an existing task…</option>${candidates.map((t) => `<option value="${t.id}">${escapeHtml(displayTaskTitle(t))}</option>`).join('')}</select>
+// Each task with its due badge (and parent, when it has one), as on Tasks, so two "Book flights" can be told apart.
+const taskRow = (t) => { const parent = t.parentId ? taskById(t.parentId) : null; return recordRowHtml(t.id, { title: displayTaskTitle(t), glyph: '&#10003;', captionHtml: [dateBadgeHtml(t), parent ? `in ${escapeHtml(displayTaskTitle(parent))}` : ''].filter(Boolean).join(' ') }); };
+return `${recordPickerHtml(`planner-add-task-${dateStr}-${tripId}`, 'Pick an existing task…', candidates.map(taskRow).join(''), { attrs: `data-planner-add-task-pick="${dateStr}" data-planner-add-trip="${tripId}"` })}
 <input type="text" autocomplete="off" class="planner-day-add-input" placeholder="…or type a new task & press Enter" data-planner-add-newtask="${dateStr}" data-planner-add-trip="${tripId}">`;
 }
 if (kind === 'connection') {
 const placedHere = new Set(entriesForDay(dateStr, tripId).filter((e) => e.kind === 'connection').map((e) => e.connectionId));
 const candidates = data.connections.filter((c) => !isDormantStage(c.stage) && !placedHere.has(c.id));
-return `<select class="planner-select" data-planner-add-conn-pick="${dateStr}" data-planner-add-trip="${tripId}"><option value="">Pick someone…</option>${candidates.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</select>`;
+const ok = new Set(candidates.map((c) => c.id));
+return connectionPickerHtml(`planner-add-conn-${dateStr}-${tripId}`, 'Pick someone…', '', { filter: (c) => ok.has(c.id), stage: true, attrs: `data-planner-add-conn-pick="${dateStr}" data-planner-add-trip="${tripId}"` });
 }
 if (kind === 'recipe') {
 const placedHere = new Set(entriesForDay(dateStr, tripId).filter((e) => e.kind === 'recipe').map((e) => e.recipeId));
@@ -872,10 +876,7 @@ ${expanded ? `
 <div class="field-block"><span class="field-label">Date</span><input type="date" data-dateevent-date="${a.id}" value="${escapeHtml(entry ? entry.date : '')}"></div>
 <div class="field-block"><span class="field-label">Time</span><input type="time" data-dateevent-eventtime="${a.id}" value="${escapeHtml(a.eventTime)}"></div>
 <div class="field-block"><span class="field-label">Part of a trip?</span>
-<select data-dateevent-trip="${a.id}">
-<option value="">Not part of a trip</option>
-${data.trips.map((t) => `<option value="${escapeHtml(t.id)}"${t.id === a.tripId ? ' selected' : ''}>${escapeHtml(t.title || 'Untitled trip')}</option>`).join('')}
-</select>
+${tripPickerHtml(`dateevent-trip-${a.id}`, 'Not part of a trip', { value: a.tripId || '', rangeFor: tripRangeFor, extraRowsHtml: pickerExtraRowHtml('', 'Not part of a trip'), inputAttrs: `data-dateevent-trip="${escapeHtml(a.id)}"`, className: 'block' })}
 </div>
 </div>
 <div style="margin-top:8px;">
@@ -1202,11 +1203,11 @@ renderPlanner();
 });
 });
 root.querySelectorAll('[data-planner-add-task-pick]').forEach((sel) => {
-sel.addEventListener('change', () => {
-if (!sel.value) return;
+sel.addEventListener('change', (e) => {
+if (!e.target.value) return;
 const key = `${sel.dataset.plannerAddTaskPick}|${sel.dataset.plannerAddTrip}`;
 plannerAddOpenKeys.delete(key); // close the add-form on success, same convention addActivityToDay already follows
-placeEntry('task', sel.value, sel.dataset.plannerAddTaskPick, sel.dataset.plannerAddTrip);
+placeEntry('task', e.target.value, sel.dataset.plannerAddTaskPick, sel.dataset.plannerAddTrip);
 });
 });
 root.querySelectorAll('[data-planner-add-newtask]').forEach((input) => {
@@ -1222,11 +1223,11 @@ placeEntry('task', task.id, input.dataset.plannerAddNewtask, input.dataset.plann
 });
 });
 root.querySelectorAll('[data-planner-add-conn-pick]').forEach((sel) => {
-sel.addEventListener('change', () => {
-if (!sel.value) return;
+sel.addEventListener('change', (e) => {
+if (!e.target.value) return;
 const key = `${sel.dataset.plannerAddConnPick}|${sel.dataset.plannerAddTrip}`;
 plannerAddOpenKeys.delete(key);
-placeEntry('connection', sel.value, sel.dataset.plannerAddConnPick, sel.dataset.plannerAddTrip);
+placeEntry('connection', e.target.value, sel.dataset.plannerAddConnPick, sel.dataset.plannerAddTrip);
 });
 });
 root.querySelectorAll('[data-planner-add-recipe-pick]').forEach((sel) => {

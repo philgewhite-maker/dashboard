@@ -12,6 +12,7 @@ import { isSensitive, noCoverNote } from './photoalbums.js';
 import { nameKey, editDistance } from '../googlecontacts.js';
 import { switchTab } from '../tabs.js';
 import { chatLinksRowHtml } from './chatlinks.js';
+import { connectionPickerHtml, connectionPickerNewRowHtml, bindConnPickers, renderConnPicker, setConnPickerValue } from '../recordpicker.js';
 
 // 'Backlog review' is an active triage bucket (see the "Backlog review
 // 180+" button below), not a resolved outcome -- it's excluded from
@@ -2456,27 +2457,7 @@ ${avatarHtml(photoId, name, 'sm')}
 </label>`;
 }
 
-// A plain <option> can never show a picture -- no browser renders an <img>
-// inside one -- so every native <select> that lists connections left
-// same-named duplicates (two separate "Julia, 43, Bumble" people, say)
-// indistinguishable until you actually picked one and read the result. This
-// custom trigger+panel widget replaces every one of those <select>s with a
-// small avatar-plus-name row per connection, search-filterable, while
-// keeping the exact same read/write contract a <select> had: a hidden
-// <input id="${id}"> holds the chosen connection id (or '' for none), so
-// every existing `document.getElementById(id).value` call elsewhere in this
-// file and in captureinbox.js keeps working unchanged.
-//
-// Built once per (re)render rather than incrementally patched -- same
-// "just rebuild the HTML" idiom the rest of this app uses for lists that
-// change size, simpler than diffing rows in and out by hand.
-function connectionPickerRowHtml(c) {
-const caption = [c.app, displayAge(c)].filter(Boolean).join(' · ');
-return `<button type="button" class="conn-picker-row" data-conn-picker-value="${escapeHtml(c.id)}" data-conn-picker-search="${escapeHtml(foldDiacritics(c.name).toLowerCase())}">
-${avatarHtml(c.photoId, c.name, 'sm')}
-<span class="conn-picker-row-info"><strong>${escapeHtml(c.name)}</strong>${caption ? `<span class="compare-caption">${escapeHtml(caption)}</span>` : ''}</span>
-</button>`;
-}
+// The connection picker (connectionPickerHtml and friends) lives in ../recordpicker.js and is re-exported below.
 
 // Standard "reference this connection" chip -- avatar + name, click
 // navigates to the real record. The base pattern agreed for referencing a
@@ -2520,151 +2501,6 @@ switchTab('dating');
 expandConnection(id);
 setTimeout(() => scrollAndFlash(`[data-conn-row="${id}"]`), 80);
 });
-});
-}
-
-// Used only by Capture Inbox's "Send selected to…" picker, which needs a
-// way to create the person on the spot (see createBlankConnection below) --
-// baked in as an ordinary-looking row rather than a separate control so it
-// sorts and filters right alongside everyone else.
-function connectionPickerNewRowHtml() {
-return `<button type="button" class="conn-picker-row" data-conn-picker-value="__new__" data-conn-picker-search="add new connection">
-<span class="avatar sm conn-picker-plus">+</span>
-<span class="conn-picker-row-info"><strong>Add new connection</strong></span>
-</button>`;
-}
-
-function connectionPickerListHtml(extraRowsHtml) {
-const rows = [...data.connections].sort((a, b) => a.name.localeCompare(b.name)).map(connectionPickerRowHtml).join('');
-return (extraRowsHtml || '') + rows;
-}
-
-function connectionPickerHtml(id, placeholder, extraRowsHtml) {
-return `<div class="conn-picker" data-conn-picker-id="${id}" data-conn-picker-placeholder="${placeholder}">
-<input type="hidden" id="${id}" value="">
-<button type="button" class="conn-picker-trigger" data-conn-picker-trigger>${placeholder}</button>
-<div class="conn-picker-panel" hidden>
-<input type="text" class="conn-picker-search" placeholder="Search&hellip;" autocomplete="off">
-<div class="conn-picker-list" data-conn-picker-list>${connectionPickerListHtml(extraRowsHtml)}</div>
-</div>
-</div>`;
-}
-
-// Rebuilds one of the three static Dating-admin pickers (list content +
-// previously-chosen value, if it's still valid) -- the "keeps the list in
-// step with data.connections" job fillConnectionSelect used to do for a
-// <select>. First call finds the empty "#${id}-mount" div index.html
-// declares and fills it in; every later call finds the widget that first
-// call created (by its own data-conn-picker-id) and replaces it wholesale.
-// Nothing holds a reference into it beyond this call -- every interaction
-// is delegated (see bindConnPickers) -- so a freshly created node behaves
-// identically to the one it replaced.
-function renderConnPicker(id, placeholder, extraRowsHtml) {
-const existing = document.querySelector(`[data-conn-picker-id="${id}"]`);
-const mount = existing ? null : document.getElementById(`${id}-mount`);
-if (!existing && !mount) return;
-const previous = document.getElementById(id)?.value || '';
-const html = connectionPickerHtml(id, placeholder, extraRowsHtml);
-if (existing) existing.outerHTML = html; else mount.innerHTML = html;
-const stillValid = previous === '__new__' || data.connections.some((c) => c.id === previous);
-if (previous && stillValid) setConnPickerValue(id, previous, { silent: true });
-const list = document.querySelector(`[data-conn-picker-id="${id}"] [data-conn-picker-list]`);
-if (list) hydratePhotoBackgrounds(list);
-}
-
-// Sets a picker's value both places it lives -- the hidden input (what
-// every .value reader actually sees) and the trigger button's own label
-// (what the user sees instead of an <option> flashing by) -- and fires a
-// real 'change' event so anything that ever wants to listen for one still
-// can, same as a <select> would. { silent: true } skips that event for the
-// restore-after-rebuild path in renderConnPicker, where nothing actually
-// changed.
-// `label`, when given, is trusted as-is (already-escaped HTML) for a
-// caller-supplied extra row -- "+ Add new connection", travel.js's own
-// "Someone else…", or any future one -- none of which are real connection
-// ids, so there's nothing to look up. Without a label, the value is looked
-// up fresh against data.connections so the trigger reflects live data
-// (name/photo) rather than a frozen copy from whenever the row was drawn.
-function setConnPickerValue(id, value, { silent, label } = {}) {
-const wrap = document.querySelector(`[data-conn-picker-id="${id}"]`);
-if (!wrap) return;
-const hidden = document.getElementById(id);
-const trigger = wrap.querySelector('[data-conn-picker-trigger]');
-hidden.value = value || '';
-if (!value) {
-trigger.innerHTML = wrap.dataset.connPickerPlaceholder;
-} else if (label) {
-trigger.innerHTML = label;
-} else {
-const c = data.connections.find((x) => x.id === value);
-if (c) {
-trigger.innerHTML = `${avatarHtml(c.photoId, c.name, 'sm')}<span>${escapeHtml(c.name)}</span>`;
-hydratePhotoBackgrounds(trigger);
-} else {
-trigger.innerHTML = wrap.dataset.connPickerPlaceholder;
-hidden.value = '';
-}
-}
-if (!silent) hidden.dispatchEvent(new Event('change', { bubbles: true }));
-}
-
-// Delegated once on document, exactly like the candidate-list click
-// handler above -- every conn-picker is rebuilt wholesale on data changes
-// (renderConnPicker, or a full card re-render), so binding to individual
-// elements would mean re-binding after every single one.
-let connPickersBound = false;
-function bindConnPickers() {
-if (connPickersBound) return;
-connPickersBound = true;
-document.addEventListener('click', (e) => {
-const trigger = e.target.closest('[data-conn-picker-trigger]');
-if (trigger) {
-const wrap = trigger.closest('.conn-picker');
-const panel = wrap.querySelector('.conn-picker-panel');
-const wasOpen = !panel.hidden;
-document.querySelectorAll('.conn-picker-panel').forEach((p) => { p.hidden = true; });
-panel.hidden = wasOpen;
-if (!panel.hidden) {
-const search = panel.querySelector('.conn-picker-search');
-search.value = '';
-panel.querySelectorAll('.conn-picker-row').forEach((r) => { r.hidden = false; });
-search.focus();
-}
-return;
-}
-const row = e.target.closest('.conn-picker-row');
-if (row) {
-const wrap = row.closest('.conn-picker');
-const rowValue = row.dataset.connPickerValue;
-// A real connection row's value IS a connection id -- setConnPickerValue
-// looks that up itself. Any other row (an extra row a caller supplied,
-// e.g. connectionPickerNewRowHtml's "+ Add new connection" or travel.js's
-// own "Someone else…") isn't a connection at all, so its own
-// already-rendered content becomes the trigger's label directly -- fixes
-// a real bug confirmed live where any extra value other than the one
-// hardcoded '__new__' case silently reset the picker back to empty.
-const isRealConnection = data.connections.some((c) => c.id === rowValue);
-setConnPickerValue(wrap.dataset.connPickerId, rowValue, isRealConnection ? {} : { label: row.innerHTML });
-wrap.querySelector('.conn-picker-panel').hidden = true;
-return;
-}
-// Click landed outside every open panel -- close them all.
-if (!e.target.closest('.conn-picker-panel')) {
-document.querySelectorAll('.conn-picker-panel').forEach((p) => { p.hidden = true; });
-}
-});
-document.addEventListener('input', (e) => {
-if (!e.target.classList.contains('conn-picker-search')) return;
-const query = foldDiacritics(e.target.value).toLowerCase().trim();
-const list = e.target.closest('.conn-picker-panel').querySelector('.conn-picker-list');
-list.querySelectorAll('.conn-picker-row').forEach((r) => {
-r.hidden = query.length > 0 && !r.dataset.connPickerSearch.includes(query);
-});
-});
-document.addEventListener('keydown', (e) => {
-if (e.key !== 'Escape') return;
-const openPanel = document.querySelector('.conn-picker-panel:not([hidden])');
-if (openPanel) openPanel.hidden = true;
 });
 }
 

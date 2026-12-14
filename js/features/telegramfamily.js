@@ -19,6 +19,7 @@
 // real; the `context` on every thread is the seam they'd hook into.
 import { data, queueSave, blankConnection, blankTelegramThread, getLocalSettings, setLocalSetting } from '../state.js';
 import { escapeHtml, scrollAndFlash, TELEGRAM_BOT_LINK_HTML } from '../utils.js';
+import { connectionPickerHtml, connectionPickerNewRowHtml } from '../recordpicker.js';
 
 function familyConnections() {
 return data.connections.filter((c) => c.isFamily);
@@ -194,11 +195,7 @@ ${data.telegramUnclaimed.map((u, i) => `<div class="alloc-card" style="margin-to
 <div class="alloc-title">${escapeHtml(u.fromName || 'Unknown')}</div>
 <div class="alloc-notes">${escapeHtml(u.text || '')}</div>
 <div class="alloc-controls">
-<select data-telegramfamily-link-idx="${i}">
-<option value="">Link to…</option>
-<option value="__new__">+ New family member${u.fromName ? ` (${escapeHtml(u.fromName)})` : ''}</option>
-${members.map((m) => `<option value="${m.id}">${escapeHtml(m.name)}</option>`).join('')}
-</select>
+${connectionPickerHtml(`telegramfamily-link-${i}`, 'Link to…', connectionPickerNewRowHtml(`New family member${u.fromName ? ` (${u.fromName})` : ''}`), { filter: (c) => members.some((m) => m.id === c.id), inputAttrs: `data-telegramfamily-link-idx="${i}"` })}
 </div>
 </div>`).join('')}
 </div>`;
@@ -245,7 +242,7 @@ const statusHtml = status === 'needsBotUrl'
 ? `Set the bot URL in ${TELEGRAM_BOT_LINK_HTML} first, and make sure your sync secret is entered.`
 : escapeHtml(status);
 return `<h3>Ask a question</h3>
-<select id="telegramfamily-person">${people.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</select>
+${connectionPickerHtml('telegramfamily-person', 'Pick someone…', '', { value: people[0].id, filter: (c) => people.some((p) => p.id === c.id) })}
 <select id="telegramfamily-context" style="margin-top:6px;">${contextOptionsHtml()}</select>
 <textarea id="telegramfamily-question" placeholder="e.g. Does this flight work for you?" rows="2" style="width:100%;margin-top:6px;box-sizing:border-box;font-family:'Inter',sans-serif;font-size:13px;border:1px solid var(--line);border-radius:7px;padding:7px 9px;background:var(--paper);color:var(--ink);resize:vertical;"></textarea>
 <div class="sync-row" style="margin-top:8px;">

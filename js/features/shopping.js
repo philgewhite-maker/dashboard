@@ -23,6 +23,7 @@ import { safeHref, scrollAndFlash } from '../utils.js';
 import { data, queueSave, SHOPPING_CONTEXTS, unheldInventory, whoFits, inventorySets, whoFitsSet, whatSheHas, blankInventoryItem, SET_CORE_GROUPS } from '../state.js';
 import { escapeHtml, affiliateLink, daysUntil, daysSince, todayStr, MISSING_KEY_LINK_HTML, looksLikeUrl, bindBackdropClose, pickChipHtml, knownScalarValues, hydratePhotoBackgrounds, resizeImageToBlob, openLightbox, logoBadgeHtml, bindLogoFallbacks } from '../utils.js';
 import { matchBrandLogo } from '../brandLogos.js';
+import { pickerExtraRowHtml } from '../recordpicker.js';
 import { captureTask, revealTask } from './tasks.js';
 import { connectionChipHtml, bindConnectionChips, connectionPickerHtml, bindConnPickers, setConnPickerValue, sensitiveFieldsShown } from './connections.js';
 import { runStockCheck, stockCheckHtml, adapterFor, seedWatchSpec, pasteStockFor, cashbackHtml, fetchPages, registerCashbackTracked, refreshCashbackRates, money } from './stockwatch.js';
@@ -1308,7 +1309,7 @@ summary = `<span class="settings-note" style="margin:0;">${nSets} set${nSets ===
 <button class="sync-btn sm inline" type="button" data-inv-fits-clear>Clear filter</button>`;
 }
 return `<div class="sync-row inv-fits-bar" style="margin-bottom:8px;flex-wrap:wrap;align-items:center;">
-<label style="font-size:12px;">Fits <select data-inv-fits-pick style="max-width:180px;"><option value="">Everyone</option>${people.map((c) => `<option value="${escapeHtml(c.id)}"${c.id === focusId ? ' selected' : ''}>${escapeHtml(c.name || 'Unnamed')}</option>`).join('')}</select></label>
+<label style="font-size:12px;">Fits ${connectionPickerHtml('inv-fits-pick', 'Everyone', pickerExtraRowHtml('', 'Everyone'), { value: focusId, filter: (c) => people.some((p) => p.id === c.id), attrs: 'data-inv-fits-pick' })}</label>
 ${summary}
 </div>`;
 }
@@ -1631,7 +1632,7 @@ bindConnectionChips(el);
 hydratePhotoBackgrounds(el);
 bindLogoFallbacks(el);
 const fitsPick = el.querySelector('[data-inv-fits-pick]');
-if (fitsPick) fitsPick.addEventListener('change', () => { saveInvFitsId(fitsPick.value); renderInventory(); });
+if (fitsPick) fitsPick.addEventListener('change', (e) => { saveInvFitsId(e.target.value); renderInventory(); });
 const fitsClear = el.querySelector('[data-inv-fits-clear]');
 if (fitsClear) fitsClear.addEventListener('click', () => { saveInvFitsId(''); renderInventory(); });
 const addItemBtn = el.querySelector('[data-inv-add-item]');

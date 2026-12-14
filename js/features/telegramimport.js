@@ -10,6 +10,7 @@ import { nameKey, editDistance, phoneKey } from '../googlecontacts.js';
 import { STAGE_RANK, renderConnections, unionInto, connectionChipHtml } from './connections.js';
 import { formatMessageLine, buildChatLogText } from './whatsappimport.js';
 import { storePhoto } from '../files.js';
+import { connectionPickerHtml, connectionPickerNewRowHtml, pickerExtraRowHtml, connectionCaption } from '../recordpicker.js';
 
 const FIELD_LABELS = { location: 'City', nationality: 'Nationality' };
 
@@ -291,15 +292,14 @@ return row.mentions.map((h, j) => conn
 : `<span class="tag-chip" title="Pick who this is to add it">${escapeHtml(h.value)} (${FIELD_LABELS[h.field]})</span>`).join(' ');
 }
 
-function optionsFor(chosenId, nameMatches) {
-const matchIds = new Set(nameMatches.map((m) => m.conn.id));
-const rest = data.connections.filter((c) => !matchIds.has(c.id)).sort((a, b) => a.name.localeCompare(b.name));
-const matchOptions = nameMatches.map((m) => `<option value="${escapeHtml(m.conn.id)}"${m.conn.id === chosenId ? ' selected' : ''}>${escapeHtml(m.conn.name)} (${escapeHtml(m.why)})</option>`).join('');
-const restOptions = rest.map((c) => `<option value="${escapeHtml(c.id)}"${c.id === chosenId ? ' selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
-return `<option value=""${chosenId ? '' : ' selected'}>— skip —</option>`
-+ (matchOptions ? `<optgroup label="Likely match">${matchOptions}</optgroup>` : '')
-+ `<optgroup label="Everyone else">${restOptions}</optgroup>`
-+ `<option value="__new__">+ New connection…</option>`;
+// Likely matches first, each with why it matched, then everyone else; a face and an age on every row so
+// two people with one name can be told apart.
+function pickerHtml(row, i) {
+const why = new Map(row.nameMatches.map((m) => [m.conn.id, m.why]));
+return connectionPickerHtml(`tg-pick-${i}`, '&mdash; skip &mdash;', pickerExtraRowHtml('', '— skip —') + connectionPickerNewRowHtml('New connection…'), {
+value: row.chosenId, suggestedIds: row.nameMatches.map((m) => m.conn.id), attrs: `data-tg-select="${i}"`, className: 'block',
+caption: (c) => [why.get(c.id), connectionCaption(c)].filter(Boolean).join(' · '),
+});
 }
 
 function render() {
@@ -333,7 +333,7 @@ ${pending.rows.map((row, i) => `<tr>
 <td><input type="checkbox" data-tg-row="${i}" ${row.checked ? 'checked' : ''}></td>
 <td>${escapeHtml(row.chat.name)}${row.phoneMatch ? ' <span class="settings-note" style="display:inline;margin:0;">(phone match)</span>' : ''}${pending.photosByChat.has(row.chat.chatId) ? ' 📷' : ''}</td>
 <td>${row.chat.messageCount}</td>
-<td><select data-tg-select="${i}">${optionsFor(row.chosenId, row.nameMatches)}</select></td>
+<td style="min-width:200px;">${pickerHtml(row, i)}</td>
 <td data-tg-mentions="${i}">${mentionsChipsHtml(row, i)}</td>
 </tr>`).join('')}
 </tbody>
@@ -344,18 +344,20 @@ ${pending.rows.map((row, i) => `<tr>
 el.querySelectorAll('[data-tg-row]').forEach((cb) => {
 cb.addEventListener('change', () => { pending.rows[+cb.dataset.tgRow].checked = cb.checked; });
 });
-el.querySelectorAll('[data-tg-select]').forEach((sel) => {
-sel.addEventListener('change', () => {
-const i = +sel.dataset.tgSelect;
+el.onchange = (e) => {
+const wrap = e.target.closest('[data-tg-select]');
+if (!wrap) return;
+const i = +wrap.dataset.tgSelect;
 const row = pending.rows[i];
-row.chosenId = sel.value;
-row.checked = !!sel.value;
+row.chosenId = e.target.value;
+row.checked = !!e.target.value;
+const cb = el.querySelector(`[data-tg-row="${i}"]`);
+if (cb) cb.checked = row.checked;
 // Whether a mention chip is clickable depends on a real connection
 // being chosen -- refresh just that cell rather than the whole table.
 const cell = document.querySelector(`[data-tg-mentions="${i}"]`);
 if (cell) cell.innerHTML = mentionsChipsHtml(row, i);
-});
-});
+};
 document.getElementById('tg-select-confident').addEventListener('click', () => {
 pending.rows.forEach((r) => { if (r.confident) r.checked = true; });
 render();

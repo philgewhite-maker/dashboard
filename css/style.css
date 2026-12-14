@@ -632,6 +632,7 @@ overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
    (sized for a single line of plain text) would otherwise clip them. */
 .dup-pair-names{display:flex;align-items:center;flex-wrap:wrap;gap:4px;white-space:normal;overflow:visible;text-overflow:clip;}
 .album-card select{width:100%;margin-top:4px;font-size:12px;}
+.album-card .conn-picker{margin-top:4px;font-size:12px;}
 .album-card.chosen .album-thumb{border-color:var(--sage);box-shadow:0 0 0 2px var(--sage-bg);}
 .album-card.saved .album-thumb{opacity:.55;}
 /* Private albums are dimmed until hovered, so a shared screen doesn't
@@ -1347,6 +1348,12 @@ cursor:pointer;text-align:left;width:100%;
 .conn-picker-row-info{display:flex;flex-direction:column;gap:1px;overflow:hidden;}
 .conn-picker-row-info strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .conn-picker-plus{background:var(--rose-bg);color:var(--rose);font-weight:700;font-size:16px;}
+.conn-picker-group{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:6px 6px 2px;}
+.conn-picker-group[hidden]{display:none;}
+.conn-picker[hidden]{display:none;}
+/* A picker standing in for a full-width <select> in a narrow card or table cell. */
+.conn-picker.block{display:flex;width:100%;}
+.conn-picker.block .conn-picker-trigger{width:100%;max-width:none;}
 
 /* Same trigger+search-panel shape as .conn-picker* above, for Tasks' own
    "Part of" field -- but a SEPARATE set of classes, not a reuse of these

@@ -10,6 +10,7 @@ import { safeHref } from '../utils.js';
 import { data, queueSave, blankTrip, blankTripLeg, LEG_KINDS, LEG_FIELD_DEFS, LEG_SOFT_FIELDS, LEG_FIELD_LABELS, LEG_STATUSES, LEG_STATUS_LABELS, LEG_DATE_FIELDS, STAY_TYPE_SUGGESTIONS } from '../state.js';
 import { escapeHtml, uid, todayStr, dateStrAdd, daysAgoStr, hydratePhotoBackgrounds, parseLooseDateTime, scrollAndFlash, isCardCollapsed, cardToggleHtml } from '../utils.js';
 import { deleteAttachment, formatBytes, openAttachment } from '../files.js';
+import { tripPickerHtml, setConnPickerValue } from '../recordpicker.js';
 
 function tripById(id) { return data.trips.find((t) => t.id === id); }
 
@@ -311,13 +312,6 @@ queueSave();
 return { filled };
 }
 
-function tripOptionsHtml() {
-return [...data.trips]
-.sort((a, b) => a.title.localeCompare(b.title))
-.map((t) => `<option value="${t.id}">${escapeHtml(t.title)}${t.destinations.length ? ' — ' + escapeHtml(t.destinations.join(', ')) : ''}</option>`)
-.join('');
-}
-
 // The one place both enrichment paths (mail.js's "+ trip leg", Capture
 // Inbox's "Extract into a trip leg") land once a target's picked --
 // creates the trip first if the picker's "+ New trip" option was chosen,
@@ -342,6 +336,13 @@ return { trip, leg, filled };
 // user's own suggestion -- and with exactly one trip open, "Existing trip"
 // auto-routes straight to it with nothing left to pick (see setMode below),
 // so the common case (one trip in flight) is a single click, not a lookup.
+// The trip a new leg most likely belongs to: the next one still to come, else the latest.
+function defaultLegTargetTripId() {
+const today = todayStr();
+const dated = data.trips.filter((t) => t.startDate).sort((a, b) => a.startDate.localeCompare(b.startDate));
+const next = dated.find((t) => (t.endDate || t.startDate) >= today) || dated[dated.length - 1] || data.trips[0];
+return next ? next.id : '';
+}
 function legTargetPickerHtml(prefix) {
 const hasTrips = data.trips.length > 0;
 return `<div class="leg-target-picker" data-leg-target-picker="${prefix}">
@@ -349,7 +350,7 @@ return `<div class="leg-target-picker" data-leg-target-picker="${prefix}">
 <button type="button" class="leg-target-mode-btn" data-leg-target-mode-btn="${prefix}" data-mode="existing"${hasTrips ? '' : ' disabled title="No trips yet"'}>Existing trip</button>
 <button type="button" class="leg-target-mode-btn" data-leg-target-mode-btn="${prefix}" data-mode="new">New trip</button>
 </div>
-<select data-leg-target-trip="${prefix}">${tripOptionsHtml()}</select>
+${tripPickerHtml(`leg-target-trip-${prefix}`, 'Pick a trip…', { value: defaultLegTargetTripId(), attrs: `data-leg-target-trip="${prefix}"` })}
 <span class="settings-note" data-leg-target-single="${prefix}" hidden></span>
 <input type="text" class="tag-add-input" data-leg-target-title="${prefix}" placeholder="Trip name" hidden>
 <select data-leg-target-kind="${prefix}">
@@ -376,7 +377,7 @@ titleInput.hidden = false;
 // Only one trip open -- nothing to choose, so skip the dropdown
 // entirely and just say where this is going.
 tripSel.hidden = true;
-tripSel.value = data.trips[0].id;
+setConnPickerValue(`leg-target-trip-${prefix}`, data.trips[0].id, { silent: true });
 singleNote.hidden = false;
 singleNote.innerHTML = `→ ${tripChipHtml(data.trips[0])}`;
 bindTripChips();
@@ -396,7 +397,7 @@ const container = root.querySelector(`[data-leg-target-picker="${prefix}"]`);
 const mode = container?.dataset.mode || (data.trips.length > 0 ? 'existing' : 'new');
 const tripSel = root.querySelector(`[data-leg-target-trip="${prefix}"]`);
 return {
-tripId: mode === 'new' ? '__new__' : (tripSel?.value || '__new__'),
+tripId: mode === 'new' ? '__new__' : (tripSel?.querySelector('input[type=hidden]')?.value || '__new__'),
 newTripTitle: root.querySelector(`[data-leg-target-title="${prefix}"]`)?.value || '',
 kind: root.querySelector(`[data-leg-target-kind="${prefix}"]`)?.value || 'other',
 };
@@ -1220,7 +1221,7 @@ export {
 createTrip, addLeg, updateLegField, confirmGapNA, reopenGap, deleteLeg, deleteTrip,
 setLegStatus, updateLegNotes, addPassenger, removePassenger, updatePassengerField,
 addPerson, removePerson, gapsFor, tripIsComplete, tripGapCount, enrichLegFromExtraction,
-applyLegExtraction, tripOptionsHtml, legTargetPickerHtml, bindLegTargetPicker, readLegTargetPicker,
+applyLegExtraction, legTargetPickerHtml, bindLegTargetPicker, readLegTargetPicker,
 generateItineraryHtml, renderTravel, initTravel, revealTrip, tripById, legById,
 tripChipHtml, bindTripChips, isPastTrip, RELATION_LABELS, LEG_KIND_LABELS,
 };
