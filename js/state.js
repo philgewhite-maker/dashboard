@@ -1111,6 +1111,11 @@ packing: blankTripPacking(),
 // for "signed off with work".
 leaveStatus: '', // '' | 'draft' | 'firm' | 'approved'
 leaveDaysOverride: null, // manual day-count override; null = auto-compute (weekdays minus UK bank holidays) via leave.js's computeLeaveDays
+// A stay at home in your own let rooms (js/features/homestays.js): null, or { listingIds, wide, stale, auto }.
+// listingIds: the airbnbListings it uses; wide: a draft spanning the widest dates a contact visit could fall on;
+// stale: its contact visit has gone; auto: the values last written automatically (so your own edits are kept).
+homeStay: null,
+caWindowId: '', // the contact-visit window (childarrangements.js) an automatic home trip was made for
 createdAt: new Date().toISOString(),
 ...fields,
 };
@@ -3441,6 +3446,8 @@ if (legacy && !t.destinations.length) t.destinations = [legacy];
 delete t.destination;
 }
 t.people = Array.isArray(t.people) ? t.people : [];
+if (t.homeStay && typeof t.homeStay === 'object') t.homeStay.listingIds = Array.isArray(t.homeStay.listingIds) ? t.homeStay.listingIds.filter((x) => typeof x === 'string') : [];
+else t.homeStay = null;
 t.legs = Array.isArray(t.legs)
 ? t.legs.map((l) => ({
 ...blankTripLeg(), ...l, id: l.id || uid(), fields: l.fields || {}, gapStatus: l.gapStatus || {},

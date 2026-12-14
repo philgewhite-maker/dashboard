@@ -56,7 +56,8 @@ return { date, visits, covered: visits.some((v) => v.status === 'firm') };
 }
 function tripCoverage(trip) {
 const { start, end } = tripRangeFor(trip);
-if (!start || !end || start > end) return { days: [], totalDays: 0, firmDays: 0, draftOnlyDays: 0, uncoveredDays: 0 };
+// A stay at home (trip.homeStay, js/features/homestays.js) needs no cat sitter: nobody is away.
+if (!start || !end || start > end || trip.homeStay) return { days: [], totalDays: 0, firmDays: 0, draftOnlyDays: 0, uncoveredDays: 0 };
 const days = [];
 let cur = start;
 for (let i = 0; i < 60 && cur <= end; i++) { days.push(dayCoverage(trip.id, cur)); cur = dateStrAdd(cur, 1); }
@@ -201,6 +202,7 @@ const CATINAFLAT_PAID_RE = /You paid:\s*£([\d,]+\.?\d*)/i;
 
 function matchTripForDates(startDate, endDate) {
 const candidates = data.trips.filter((t) => {
+if (t.homeStay) return false;
 const r = tripRangeFor(t);
 return r.start && r.end && startDate >= r.start && endDate <= r.end;
 });

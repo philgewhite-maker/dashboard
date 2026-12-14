@@ -5382,3 +5382,14 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .hi-prices{white-space:normal !important;}
 .hi-prices small{color:var(--muted);}
 .hi-legend .hi-sw.hi-far{opacity:1;background:repeating-linear-gradient(45deg,var(--muted) 0 1.5px,transparent 1.5px 4px);border:1px solid var(--blue);}
+
+/* At-home trips (js/features/homestays.js): clash banners and the trip card's room picker */
+.hs-clash{margin:6px 0;padding:8px 10px;border-radius:8px;font-size:13px;line-height:1.45;}
+.hs-clash.red{background:#fdecec;border:2px solid #d33;color:#7a1010;}
+.hs-clash.amber{background:var(--amber-bg);border:1px solid var(--amber);}
+.hs-clash.small{font-size:12px;padding:4px 8px;border-width:1px;}
+.hs-mark{color:#d33;font-weight:700;margin-left:4px;cursor:help;}
+.hs-control{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-top:6px;font-size:13px;}
+.hs-control .settings-note{flex-basis:100%;}
+.hs-rooms{display:inline-flex;flex-wrap:wrap;gap:4px 10px;}
+.hs-room,.hs-toggle{display:inline-flex;align-items:center;gap:4px;}

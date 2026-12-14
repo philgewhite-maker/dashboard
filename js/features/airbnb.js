@@ -893,6 +893,9 @@ statusEl.textContent = `Couldn't add: ${err.message || err}`;
 const openStayMore = new Set();
 // stay id -> {item, live}: stays with devices seen on the guest Wi-Fi (js/features/wifipresence.js), rebuilt each render.
 let wifiStays = new Map();
+// js/features/homestays.js once loaded (renderAirbnb loads it): flags a stay in a room your own home trip uses.
+let homeStays = null;
+let homeStaysLoading = false;
 // "Double - Name" -> "Double · N": the dot's colour already says whose it is; the full name is in the tooltip and the more row.
 function shortListingLabel(label) {
 const [room, ...rest] = String(label).split(/\s+[-–]\s+/);
@@ -926,6 +929,7 @@ const label = listing.label || listing.prefix || 'Listing';
 const more = openStayMore.has(r.id);
 const wifi = wifiStays.get(r.id);
 const isLong = r.letType === 'long' && (r.paymentIds || []).length > 0;
+const clashes = homeStays && r.checkout >= todayStr() ? homeStays.tripClashes(r) : [];
 const pushed = r.source === 'external'
 ? '<span class="stay-cal-ok" title="Found on the shared calendar by its external prefix: nothing to push, it is already there.">&#128197;&#10003;</span>'
 : r.googleEventId
@@ -935,7 +939,7 @@ return `<div class="cal-row stay-row" data-airbnb-row="${r.id}">
 <div class="cal-head">
 <span class="cal-name" title="${escapeHtml(label)}"><span class="dot ${escapeHtml(listing.colour)}"></span>${escapeHtml(shortListingLabel(label))}</span>
 <input type="text" autocomplete="off" class="tag-add-input stay-guest${wifi ? (wifi.live ? ' wifi-live' : ' wifi-seen') : ''}"${wifi ? ` title="${wifi.live ? 'On the guest Wi-Fi now' : 'Devices seen on the guest Wi-Fi'}: open the stay's details for times"` : ''} placeholder="${escapeHtml(pend && pend.guestName ? `${pend.guestName} (pending)` : 'Guest name')}" data-airbnb-res-field="guestName" data-airbnb-res-id="${r.id}" value="${escapeHtml(r.guestName)}">
-<span class="cal-badge ${escapeHtml(listing.colour)}" title="${escapeHtml(lengthLabel)}">${escapeHtml(formatAirbnbRange(r.checkin, r.checkout))} &middot; ${nights <= 0 ? 'day' : `${nights}n`}</span>${stayTimesHtml(r)}
+<span class="cal-badge ${escapeHtml(listing.colour)}" title="${escapeHtml(lengthLabel)}">${escapeHtml(formatAirbnbRange(r.checkin, r.checkout))} &middot; ${nights <= 0 ? 'day' : `${nights}n`}</span>${stayTimesHtml(r)}${homeStays ? homeStays.clashMarkHtml(clashes) : ''}
 </div>
 <div class="cal-turn-row">
 ${isLong ? `<span class="settings-note" style="margin:0;" title="One let paid by a schedule of income entries in Letting income. The entries are unchanged; this stay only says the nights are one let.">Long let &middot; ${r.paymentIds.length} payments</span>` : `<input type="number" step="0.01" min="0" class="tag-add-input" placeholder="${escapeHtml(pend && pend.payout != null ? `£${Math.round(pend.payout)} if accepted` : 'Income £')}" data-airbnb-res-field="income" data-airbnb-res-id="${r.id}" value="${r.income ?? ''}" style="max-width:86px;" title="What this stay earned. The owner's share becomes a debt on the checkout date — see Letting income on Finances.">`}
@@ -959,6 +963,7 @@ ${r.checkin ? `<span class="stay-paidout" title="Airbnb pays the owner out the d
 <input type="text" autocomplete="off" class="tag-add-input stay-notes" placeholder="Notes" data-airbnb-res-field="notes" data-airbnb-res-id="${r.id}" value="${escapeHtml(r.notes)}">
 ${assignSelectsHtml(r, isLong)}
 ${wifi ? stayWifiHtml(wifi.item, (x) => stayChipHtml(x)) : ''}
+${homeStays ? homeStays.clashRowHtml(clashes) : ''}
 ${r.source === 'manual' ? `<span class="del-x" style="opacity:1;" data-airbnb-res-del="${r.id}" title="Delete this booking — nothing else records it, so it won't come back on the next Sync">&times;</span>` : ''}
 </div>
 ${calendarDriftHtml(r)}
@@ -1225,6 +1230,7 @@ const upcoming = data.airbnbReservations
 .sort((a, b) => (a.checkin < b.checkin ? -1 : a.checkin > b.checkin ? 1 : 0));
 if (countEl) countEl.textContent = upcoming.length ? String(upcoming.length) : '';
 const errorsHtml = airbnbSyncErrorsHtml();
+if (!homeStays && !homeStaysLoading) { homeStaysLoading = true; import('./homestays.js').then((m) => m.loadTravel().then(() => { homeStays = m; renderAirbnb(); })).catch((err) => console.error('Home trips failed to load:', err)); }
 try { wifiStays = wifiByStay(data.airbnbReservations); } catch (err) { wifiStays = new Map(); console.error('Wi-Fi match failed:', err); }
 el.innerHTML = errorsHtml + refundsPendingHtml() + (upcoming.length
 ? upcoming.map(reservationRowHtml).join('')

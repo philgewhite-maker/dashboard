@@ -330,14 +330,16 @@ const near = directs.filter((x) => (!q.listingId || !x.listingId || roomOf(x.lis
 if (near.length) outcome += ` <select class="mini" data-bkreq-direct="${escapeHtml(q.id)}" title="It was booked direct instead"><option value="">Went direct?</option>${near.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(`${String(x.guest).split(',').pop().trim() || 'Guest'} · ${shortDate(x.start)} – ${shortDate(x.end)}`)}</option>`).join('')}</select>`;
 }
 const waiting = !q.decision && q.checkin >= todayStr();
+const clashes = homeStays && q.checkout >= todayStr() && q.listingId ? homeStays.tripClashes(q) : [];
 const amended = (data.bookingRequests || []).filter((x) => x.supersededBy === q.id).length;
 const mark = waiting ? `<select class="mini" data-bkreq-mark="${escapeHtml(q.id)}" title="Record an answer the inbox doesn't show"><option value="">Mark as…</option><option value="declined">Declined</option><option value="withdrawn">Withdrawn by guest</option></select>` : '';
 return `<div class="bkreq-row${waiting ? ' waiting' : ''}" data-bkreq="${escapeHtml(q.id)}">
 <div class="bkreq-line">
 <span class="bkreq-kind ${escapeHtml(q.kind)}">${q.kind === 'enquiry' ? 'Enquiry' : 'Request'}</span>
 <span class="bkreq-dates"><span class="dot ${escapeHtml((listing && listing.colour) || 'slate')}" title="${escapeHtml((listing && listing.label) || 'Listing not matched')}"></span>${escapeHtml(`${shortDate(q.checkin)} – ${shortDate(q.checkout)}`)} <span class="settings-note" style="margin:0;">${n} night${n === 1 ? '' : 's'}</span></span>
-<span class="bkreq-money">${escapeHtml(money)}</span>
+<span class="bkreq-money">${escapeHtml(money)}</span>${homeStays ? homeStays.clashMarkHtml(clashes) : ''}
 </div>
+${waiting && homeStays ? homeStays.clashRowHtml(clashes) : ''}
 <div class="bkreq-line">
 <span class="bkreq-who">${escapeHtml(who)}${amended ? ` <span class="settings-note" style="margin:0;" title="The guest sent ${amended} earlier request${amended === 1 ? '' : 's'} for this stay with other dates; only this one is counted">· dates changed</span>` : ''}</span>
 ${q.messageId ? `<span class="bkreq-mail" data-bkreq-open="${escapeHtml(q.messageId)}" title="Read the email">&#9993;</span>` : ''}
@@ -352,11 +354,13 @@ ${waiting ? `<button class="sync-btn sm inline" type="button" data-bkreq-eval="$
 
 let bound = false;
 let autoOpened = false;
+let homeStays = null; // js/features/homestays.js, loaded on render
 async function renderBookingRequests() {
 const el = document.getElementById('booking-requests');
 if (!el) return;
 const { stayChipHtml, bindStayChips } = await import('./airbnb.js');
 bindStayChips();
+try { homeStays = await import('./homestays.js'); await homeStays.loadTravel(); } catch (e) { homeStays = null; }
 const directs = directEntries();
 const all = (data.bookingRequests || []).slice().sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt)));
 const today = todayStr();

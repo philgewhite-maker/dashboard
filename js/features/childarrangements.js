@@ -543,7 +543,7 @@ function windowRowHtml(w, compact) {
 <div class="ca-title-row">${compact ? windowLinkHtml(w) : `<span class="ca-title">${w.icon} ${escapeHtml(w.title)}</span>`} ${statusChipHtml(w)} ${deadlineBadgeHtml(w)}</div>
 <div class="ca-ent">${escapeHtml(w.entitlement)}${w.note ? ` <span class="ca-sub">${escapeHtml(w.note)}</span>` : ''}</div>
 ${compact ? '' : `<div class="ca-row-tools">${datesEditor}${statusSel}</div>`}
-<div class="ca-row-tools">${tripHtml}${deadlineTaskHtml(w)}${compact ? '' : actions}${compact ? '' : rangeNote}</div>
+<div class="ca-row-tools">${tripHtml}${homeTripHtml(w)}${deadlineTaskHtml(w)}${compact ? '' : actions}${compact ? '' : rangeNote}</div>
 ${compact ? '' : clausesHtml(w)}
 ${compact ? '' : aiPlanHtml(w)}
 ${compact || reminder ? '' : ideasHtml(w)}
@@ -632,6 +632,7 @@ function renderChildArrangements() {
     import('./travel.js').then((m) => { tripChip = m.tripChipHtml; m.bindTripChips(); renderChildArrangements(); }).catch(() => {});
   }
   const windows = childArrangementWindows();
+  syncHomeTrips(windows);
   const horizon = addMonths(todayStr(), HORIZON_MONTHS);
   const meta = order().meta || {};
   if (fam) {
@@ -649,6 +650,31 @@ ${settingsHtml()}
   const urgent = windows.filter((w) => { const s = deadlineState(w); return s && (s.cls === 'overdue' || s.cls === 'soon'); }).length;
   if (badge) badge.textContent = urgent ? `${urgent} to agree` : '';
   if (badge2) badge2.textContent = urgent ? `${urgent} to agree` : '';
+}
+
+// ---------- home trips (js/features/homestays.js) ----------
+// Keeps one draft "at home" trip per visit that happens at your home, so the booking evaluator can
+// warn about letting those rooms. Runs when the visits are worked out, and writes only when the
+// visits or your rooms changed since the last run.
+let homeTripsKey = '';
+function syncHomeTrips(windows) {
+  const key = JSON.stringify([windows.map((w) => [w.id, w.dates.start, w.dates.end, w.dates.source, w.planStatus, w.tripId, w.range && w.range.start, w.range && w.range.end]),
+    (data.airbnbListings || []).map((l) => [l.id, l.ownerConnectionId, l.ownerLabel, l.needsCleaning]), (data.trips || []).filter((t) => t.homeStay).map((t) => [t.id, t.startDate, t.endDate, t.title, t.homeStay.listingIds])]);
+  if (key === homeTripsKey) return;
+  homeTripsKey = key;
+  import('./homestays.js').then((m) => {
+    const s = settings();
+    if (m.reconcileHomeTrips(windows, { childName: s.childName || '', homeCity: s.homeCity || '' })) {
+      import('./travel.js').then((t) => t.renderTravel()).catch(() => {});
+      import('./airbnb.js').then((a) => a.renderAirbnb && a.renderAirbnb()).catch(() => {});
+      renderChildArrangements();
+    }
+  }).catch((err) => console.error('Home trips failed:', err));
+}
+function homeTripHtml(w) {
+  const t = (data.trips || []).find((x) => x.id === `home-${w.id}`);
+  if (!t || !tripChip) return '';
+  return ` ${tripChip(t)}${t.homeStay && t.homeStay.wide ? ' <span class="ca-sub" title="Spans the widest dates this visit could fall on until the dates are agreed or typed in">widest dates</span>' : ''}`;
 }
 
 // ---------- AI planning ----------

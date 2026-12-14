@@ -578,6 +578,7 @@ const complete = tripIsComplete(trip);
 // What stays visible when the card is collapsed: dates, where, how much is
 // booked and whether anything still needs confirming.
 const summary = [
+trip.homeStay ? `🏠 at home${trip.homeStay.wide ? ' (draft, widest dates)' : ''}` : '',
 [trip.startDate, trip.endDate].filter(Boolean).join(' – '),
 trip.destinations.join(', '),
 `${trip.legs.length} leg${trip.legs.length === 1 ? '' : 's'}`,
@@ -596,6 +597,7 @@ ${cardToggleHtml(trip.id)}
 <input type="date" data-trip-end="${trip.id}" value="${escapeHtml(trip.endDate)}" min="${escapeHtml(trip.startDate)}">
 ${trip.startDate && (trip.endDate || trip.startDate) >= todayStr() ? `<span class="inline-goto-link" data-goto-tab="planner" data-goto-target="[data-planner-trip='${trip.id}']">Show in Planner</span>` : ''}
 </div>
+<div data-hs-mount="${trip.id}"></div>
 <div data-leave-mount="${trip.id}"></div>
 <div data-mvcp-mount="${trip.id}"></div>
 <div data-trip-tasks-mount="${trip.id}"></div>
@@ -694,6 +696,15 @@ el.querySelectorAll('[data-packing-mount]').forEach((mount) => {
 mount.outerHTML = packingSectionHtml(tripById(mount.dataset.packingMount));
 });
 bindPacking(el);
+});
+}
+// At-home toggle and room picker (js/features/homestays.js), same lazy shape.
+if (el.querySelector('[data-hs-mount]')) {
+import('./homestays.js').then(({ homeStayControlHtml, bindHomeStayControls }) => {
+el.querySelectorAll('[data-hs-mount]').forEach((mount) => {
+mount.outerHTML = homeStayControlHtml(tripById(mount.dataset.hsMount));
+});
+bindHomeStayControls(el, renderTravel);
 });
 }
 // Annual leave control, same lazy mount-then-fill shape as packing just
@@ -1131,7 +1142,7 @@ return tripTasksModulePromise;
 }
 
 function tripChipHtml(trip, extraHtml = '') {
-return `<span class="trip-chip" data-open-trip="${escapeHtml(trip.id)}">&#9992; ${escapeHtml(trip.title)}</span>${extraHtml}`;
+return `<span class="trip-chip" data-open-trip="${escapeHtml(trip.id)}">${trip.homeStay ? '&#127968;' : '&#9992;'} ${escapeHtml(trip.title)}</span>${extraHtml}`;
 }
 let tripChipsBound = false;
 function bindTripChips() {

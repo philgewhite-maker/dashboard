@@ -144,6 +144,7 @@ try {
 const model = await import('./bookingmodel.js');
 const ctx = model.buildContext({ overrides: buildOverrides() });
 const result = model.evaluate(req, ctx);
+try { const hs = await import('./homestays.js'); await hs.loadTravel(); state.clashHtml = hs.clashBannerHtml(hs.tripClashes(req)); } catch (e) { state.clashHtml = ''; console.error('Trip clash check failed:', e); }
 state.ctx = ctx; state.result = result; state.req = req;
 if (status) status.textContent = result.error ? '' : `${result.runs.toLocaleString('en-GB')} simulated futures.`;
 renderResult();
@@ -378,8 +379,9 @@ const el = document.getElementById('be-result');
 if (!el) return;
 const r = state.result;
 if (!r) { el.innerHTML = ''; return; }
-if (r.error) { el.innerHTML = `<div class="settings-note" style="margin:6px 0;">${escapeHtml(r.error)}</div>`; return; }
-el.innerHTML = verdictHtml(r) + tableHtml(r) + stripHtml(r) + assumptionsHtml(r) + examplesHtml(r) + logHtml();
+const clash = state.clashHtml || '';
+if (r.error) { el.innerHTML = `${clash}<div class="settings-note" style="margin:6px 0;">${escapeHtml(r.error)}</div>`; return; }
+el.innerHTML = clash + verdictHtml(r) + tableHtml(r) + stripHtml(r) + assumptionsHtml(r) + examplesHtml(r) + logHtml();
 }
 
 // Saves the verdict on the logged request it came from, or adds a request record for one
