@@ -18,6 +18,7 @@ import { sendMessage } from '../googlemail.js';
 import { connectionChipHtml, bindConnectionChips } from './connections.js';
 import {
 ownerKeyFor, ownerNameFor, entriesFor, nightRateFor, balanceFor, money, money0, monthRange, monthLabel, addMonths, today, isMyOwnListing, resolveColor, listingColorVar,
+CAP_KEEPS_FROM, payoutDateFor, shareRuleAt,
 } from './letting.js';
 import { loanReportFor } from './loans.js';
 
@@ -194,8 +195,16 @@ const colours = reportColours(key);
 const entries = entriesFor(key).filter((e) => STAY_KINDS.has(e.kind) && e.date);
 const byMonth = new Map();
 months.forEach((ym) => byMonth.set(ym, { yours: 0, dads: 0 }));
+// From CAP_KEEPS_FROM a stay counts in the month its payout reached the
+// owner (the day after check-in), the same month reconcileMonthlyCaps()
+// applies the cap to; earlier stays stay on their own date, as they were
+// settled. Without this, a stay paid out in October but ending in November
+// showed in November's bar, over a cap it was never under.
+const resById = new Map((data.airbnbReservations || []).map((r) => [r.id, r]));
 entries.forEach((e) => {
-const ym = e.date.slice(0, 7);
+const res = e.reservationId && resById.get(e.reservationId);
+const when = e.date >= CAP_KEEPS_FROM ? ((res && payoutDateFor(res)) || e.capDate || e.date) : e.date;
+const ym = when.slice(0, 7);
 const bucket = byMonth.get(ym);
 if (!bucket) return;
 const dadsShare = Number(e.amount) || 0;
@@ -227,6 +236,13 @@ ctx.beginPath(); ctx.moveTo(padLeft, y); ctx.lineTo(width - padRight, y); ctx.st
 ctx.fillText(money0(max * t), padLeft - 6, y);
 });
 const bw = plotW / months.length;
+const capFor = (ym) => {
+if (`${ym}-31` < CAP_KEEPS_FROM) return null;
+const [yy, mm] = ym.split('-').map(Number);
+const end = new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
+for (const l of listingsFor(key)) { const c = shareRuleAt(l, end).capAmount; if (c != null) return c; }
+return null;
+};
 values.forEach((v, i) => {
 const x = padLeft + i * bw + bw * 0.15, w = bw * 0.7;
 const yoursH = (v.yours / max) * plotH;
@@ -243,6 +259,15 @@ if (yoursH >= 14 && v.yours > 0) ctx.fillText(money0(v.yours), x + w / 2, padTop
 if (dadsH >= 14 && v.dads > 0) ctx.fillText(money0(v.dads), x + w / 2, padTop + plotH - yoursH - dadsH / 2);
 const total = v.yours + v.dads;
 if (total > 0) { ctx.fillStyle = '#333'; ctx.textBaseline = 'bottom'; ctx.fillText(money0(total), x + w / 2, padTop + plotH - yoursH - dadsH - 2); }
+// The month's cap on what the owner keeps, as a dashed line across the bar.
+const cap = capFor(months[i]);
+if (cap != null && cap < max && total > 0) {
+const cy = padTop + plotH - (cap / max) * plotH;
+ctx.save(); ctx.strokeStyle = '#222'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.2;
+ctx.beginPath(); ctx.moveTo(x - 3, cy); ctx.lineTo(x + w + 3, cy); ctx.stroke(); ctx.restore();
+ctx.fillStyle = '#222'; ctx.font = '9px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+ctx.fillText(`cap ${money0(cap)}`, x + w + 4, cy); ctx.font = '10px sans-serif'; ctx.textAlign = 'center';
+}
 });
 ctx.fillStyle = '#555';
 ctx.textAlign = 'center';
@@ -564,7 +589,10 @@ const canvas1 = document.createElement('canvas');
 canvas1.width = chartW; canvas1.height = chartH;
 drawIncomeBarChart(canvas1, key, months);
 doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
-doc.text('Income by month', left, y); y += 10;
+doc.text('Income by month', left, y); y += 12;
+doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100);
+doc.text(`From ${CAP_KEEPS_FROM}, each stay counts in the month its payout reached you (the day after check-in): the month the cap on what you keep applies to. The dashed line is that cap.`, left, y, { maxWidth: pageW - left * 2 });
+doc.setTextColor(0); y += 16;
 doc.addImage(canvas1.toDataURL('image/png'), 'PNG', left, y, (pageW - left * 2), chartImgH);
 y += chartImgH + 20;
 
@@ -669,4 +697,4 @@ sendBtn.disabled = false;
 });
 return box;
 }
-export { buildReportPdf, downloadBlob, reportFilename, openEmailDraft, openGmailSendConfirm, reportMailFor, defaultPeriod, periodSummary, statementFor, isoDate };
+export { drawIncomeBarChart, drawRateLineChart, buildReportPdf, downloadBlob, reportFilename, openEmailDraft, openGmailSendConfirm, reportMailFor, defaultPeriod, periodSummary, statementFor, isoDate };
