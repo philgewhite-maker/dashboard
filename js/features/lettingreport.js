@@ -18,7 +18,7 @@ import { sendMessage } from '../googlemail.js';
 import { connectionChipHtml, bindConnectionChips } from './connections.js';
 import {
 ownerKeyFor, ownerNameFor, entriesFor, nightRateFor, balanceFor, money, money0, monthRange, monthLabel, addMonths, today, isMyOwnListing, resolveColor, listingColorVar,
-CAP_KEEPS_FROM, payoutDateFor, shareRuleAt,
+CAP_KEEPS_FROM, payoutDateFor, shareRuleAt, nightRateContributions,
 } from './letting.js';
 import { loanReportFor } from './loans.js';
 
@@ -293,18 +293,21 @@ function drawRateLineChart(canvas, key, months) {
 const width = canvas.width, height = canvas.height;
 const ctx = canvas.getContext('2d');
 ctx.clearRect(0, 0, width, height);
+// The same per-stay rates and month split the dashboard's own night-rate
+// chart uses (nightRateContributions in letting.js): ledger stays plus
+// bookings not yet accrued, each stay's nights spread over the months they
+// fall in. Averaged across this owner's listings, weighted by nights.
 const listingIds = new Set(listingsFor(key).map((l) => l.id));
-const entries = (data.lettingLedger || []).filter((e) => listingIds.has(e.listingId));
 const byMonth = new Map();
 months.forEach((ym) => byMonth.set(ym, { net: 0, nights: 0 }));
-entries.forEach((e) => {
-const rate = nightRateFor(e);
-if (rate == null || !e.date) return;
-const ym = e.date.slice(0, 7);
+nightRateContributions().forEach(({ listingId, rate, counts }) => {
+if (!listingIds.has(listingId)) return;
+counts.forEach((nights, ym) => {
 const bucket = byMonth.get(ym);
 if (!bucket) return;
-bucket.net += rate * (e.nights || 0);
-bucket.nights += e.nights || 0;
+bucket.net += rate * nights;
+bucket.nights += nights;
+});
 });
 const values = months.map((ym) => { const b = byMonth.get(ym); return b.nights > 0 ? b.net / b.nights : null; });
 const real = values.filter((v) => v != null);
@@ -354,6 +357,21 @@ months.forEach((ym, i) => ctx.fillText(monthLabel(ym), padLeft + (i + 0.5) * bw,
 // entire HTML page. Addressed to the owner throughout ("you" = them,
 // "Dad" = Phil) -- this document is theirs to read, not a copy of
 // Phil's own dashboard view of the same numbers.
+// Latin spelling for Cyrillic and Greek names, since the PDF's built-in font
+// can't draw them (they came out as "?????"). Russian/Ukrainian-style.
+const TRANSLIT = {
+а:'a',б:'b',в:'v',г:'g',ґ:'g',д:'d',е:'e',ё:'yo',є:'ye',ж:'zh',з:'z',и:'i',і:'i',ї:'yi',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'kh',ц:'ts',ч:'ch',ш:'sh',щ:'shch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya',
+α:'a',β:'v',γ:'g',δ:'d',ε:'e',ζ:'z',η:'i',θ:'th',ι:'i',κ:'k',λ:'l',μ:'m',ν:'n',ξ:'x',ο:'o',π:'p',ρ:'r',σ:'s',ς:'s',τ:'t',υ:'y',φ:'f',χ:'ch',ψ:'ps',ω:'o',
+};
+function translit(str) {
+return str.replace(/[\u0370-\u03ff\u0400-\u04ff]/g, (ch) => {
+const lower = ch.toLowerCase();
+const t = TRANSLIT[lower] ?? TRANSLIT[lower.normalize('NFD').replace(/[\u0300-\u036f]/g, '')];
+if (t == null) return ch;
+return ch !== lower && t ? t[0].toUpperCase() + t.slice(1) : t;
+});
+}
+
 async function buildReportPdf(key, { start, end } = defaultPeriod()) {
 const { jsPDF } = await loadJsPdf();
 const doc = new jsPDF({ unit: 'pt', format: 'a4' });
@@ -515,7 +533,7 @@ const tableRight = pageW - left;
 const col = { date: left, desc: left + 54, airbnb: left + 262, yours: left + 322, dads: left + 384, held: tableRight };
 // jsPDF's built-in font only has Latin-1: accents are folded, anything else
 // (e.g. a Cyrillic or emoji guest name) becomes '?' instead of garbage.
-const pdfSafe = (str) => String(str || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\u2192/g, '->').replace(/[^\x20-\xff]/g, '?');
+const pdfSafe = (str) => translit(String(str || '')).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\u2192/g, '->').replace(/[^\x20-\xff]/g, '?');
 const printTableHeader = () => {
 doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(100);
 doc.text('Date', col.date, y);
@@ -697,4 +715,4 @@ sendBtn.disabled = false;
 });
 return box;
 }
-export { drawIncomeBarChart, drawRateLineChart, buildReportPdf, downloadBlob, reportFilename, openEmailDraft, openGmailSendConfirm, reportMailFor, defaultPeriod, periodSummary, statementFor, isoDate };
+export { translit, drawIncomeBarChart, drawRateLineChart, buildReportPdf, downloadBlob, reportFilename, openEmailDraft, openGmailSendConfirm, reportMailFor, defaultPeriod, periodSummary, statementFor, isoDate };

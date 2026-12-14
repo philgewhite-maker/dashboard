@@ -3231,5 +3231,5 @@ if (keepListing) listingSel.value = keepListing;
 
 export {
 CAP_KEEPS_FROM, payoutDateFor, accrueLettings, reconcileAccrual, accrualIdFor, reconcileMonthlyCaps, renderLetting, initLetting, totalOwed, totalGross, balanceFor, grossFor, owners, ownerNameFor, ownerKeyFor, sharePctFor, shareRuleAt, splitAmountFor, money, isMyOwnKey, isMyOwnListing,
-lettingChartMonthTotal, lettingIncomeItems, nightRateRooms, entriesFor, nightRateFor, cleanCostOn, money0, monthRange, monthLabel, addMonths, today, resolveColor, listingColorVar, nightsByMonthForEntry,
+lettingChartMonthTotal, lettingIncomeItems, nightRateRooms, nightRateContributions, entriesFor, nightRateFor, cleanCostOn, money0, monthRange, monthLabel, addMonths, today, resolveColor, listingColorVar, nightsByMonthForEntry,
 };
