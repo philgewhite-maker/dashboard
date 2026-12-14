@@ -1026,8 +1026,18 @@ photoCoverage(c), ...photoLinkLabels(c),
 // not to display, with no visible reason why it matched.
 ...visibleTagFields().flatMap((f) => c[f.field] || []),
 ].filter(Boolean).join(' ').toLowerCase());
-return haystack.includes(term);
+// A one- or two-letter search ("Jo", "Al") would match inside countless other words and bury the person
+// it names, so a short term must start a word; longer terms still match anywhere.
+return term.length <= 2 ? new RegExp(`(^|[^\\p{L}\\p{N}])${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'u').test(haystack) : haystack.includes(term);
 }) : base;
+// Whose name IS the term, or starts with it, comes first: otherwise a short name sorts behind everyone it merely appears in.
+const nameRank = (c) => {
+if (!term) return 0;
+const names = [c.name, c.profileName, ...(c.aliases || [])].filter(Boolean).map((n) => foldDiacritics(String(n).toLowerCase()));
+if (names.some((n) => n === term || n.split(/\s+/)[0] === term)) return 2;
+if (names.some((n) => n.split(/\s+/).some((w) => w.startsWith(term)))) return 1;
+return 0;
+};
 
 if (filtered.length === 0) {
 list.innerHTML = term
@@ -1040,6 +1050,8 @@ const fields = sortFields();
 const primary = fields[connectionSortPrimary] || fields.default;
 const secondary = fields[connectionSortSecondary];
 const sorted = [...filtered].sort((a, b) => {
+const rank = nameRank(b) - nameRank(a);
+if (rank) return rank;
 const diff = primary.getValue(b) - primary.getValue(a);
 if (diff !== 0 || !secondary) return diff;
 return secondary.getValue(b) - secondary.getValue(a);
