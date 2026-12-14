@@ -87,7 +87,7 @@ function reconcileHomeTrips(windows, { childName = '', homeCity = '' } = {}) {
     // already has a trip of its own (a home trip you made, or a trip away instead).
     const needed = dates && w.planStatus !== 'skipped' && !(w.tripId && w.tripId !== id) && dates.end >= today;
     if (!needed) { if (trip) changed = retire(trip, today) || changed; return; }
-    const title = `${w.title} at home${childName ? ` with ${childName}` : ''}`;
+    const title = `${w.title} at home${childName ? ` with ${childName}` : ''}${w.yearly ? ' (incl. yearly visit)' : ''}`;
     if (!trip) {
       if (!defaults.length) return; // no rooms of your own to plan
       data.trips.push(blankTrip({

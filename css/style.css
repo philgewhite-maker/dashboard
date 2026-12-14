@@ -5393,3 +5393,7 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .hs-control .settings-note{flex-basis:100%;}
 .hs-rooms{display:inline-flex;flex-wrap:wrap;gap:4px 10px;}
 .hs-room,.hs-toggle{display:inline-flex;align-items:center;gap:4px;}
+
+/* Yearly visit folded into a holiday visit */
+.ca-yearly{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:3px 0;}
+.ca-yearly-badge{background:color-mix(in srgb,var(--plum) 20%,transparent);}

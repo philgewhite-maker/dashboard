@@ -32,6 +32,7 @@ import { data, queueSave, SCHOOL_CALENDAR_SITES } from '../state.js';
 import { uid, escapeHtml, todayStr, dateStrAdd, daysUntil, scrollAndFlash, MISSING_KEY_LINK_HTML } from '../utils.js';
 // --- visit ideas hook (js/data/visitideas.js) ---
 import { tripRangeFor } from './planner.js';
+import { isHomeWindow } from './homestays.js';
 import { effectiveLeaveDays } from './leave.js';
 import { ideasFor, hubFor, fmtMins, CHECKED as IDEAS_CHECKED } from '../data/visitideas.js';
 // --- end visit ideas hook ---
@@ -346,7 +347,7 @@ function childArrangementWindows(fromDate = todayStr(), toDate = addMonths(today
     if (!fn) return;
     for (let y = y0; y <= y1; y++) all.push(...fn(rule, y, periods, today));
   });
-  return all.map((w) => {
+  return foldYearlyVisits(all.map((w) => {
     const plan = store().plans[w.id] || {};
     const eff = effectiveDates(w);
     let deadline = w.deadline;
@@ -363,13 +364,61 @@ function childArrangementWindows(fromDate = todayStr(), toDate = addMonths(today
       clauses: [...new Set([...w.refs, ...(isReminderOnly(w) ? [] : stay)])].map(clause).filter(Boolean),
       tripId: tripFor(w) ? plan.tripId : '',
     };
-  }).filter((w) => {
+  }), today).filter((w) => {
     const end = w.dates.end || (w.range && w.range.end) || '';
     const start = w.dates.start || (w.range && w.range.start) || '';
     if (end && end < fromDate) return false;
     const earliestMark = [start, w.deadline && w.deadline.date].filter(Boolean).sort()[0] || start;
     return earliestMark && earliestMark <= toDate;
   }).sort((a, b) => (a.dates.start || a.range.start).localeCompare(b.dates.start || b.range.start));
+}
+
+// ---------- the yearly visit to you rides on a holiday visit ----------
+// A 'per-calendar-year-visit' (the child brought to you once a calendar year)
+// is not a visit of its own: it happens during one of that year's holiday
+// visits at your home (Christmas, Easter, summer). Each year's yearly window
+// is folded into ONE of them, the host: plans[<yearlyId>].hostWindowId when
+// you've picked one, else the first that hasn't ended yet ("suggested"). The
+// host shows a badge and a picker, carries the yearly rule's clauses, and
+// takes the earlier of the two notice deadlines. A year with no such holiday
+// visit keeps the yearly window as a row of its own.
+const HOST_KINDS = new Set(['christmas-alternating', 'easter-alternating', 'summer-block']);
+const startOf = (w) => w.dates.start || (w.range && w.range.start) || '';
+const endOf = (w) => w.dates.end || (w.range && w.range.end) || startOf(w);
+function foldYearlyVisits(list, today) {
+  const homeCity = settings().homeCity || '';
+  const yearly = list.filter((w) => w.kind === 'per-calendar-year-visit');
+  if (!yearly.length) return list;
+  const drop = new Set();
+  yearly.forEach((y) => {
+    const year = String((y.range && y.range.start) || '').slice(0, 4);
+    const candidates = list.filter((w) => w !== y && HOST_KINDS.has(w.kind) && startOf(w).slice(0, 4) === year
+      && w.planStatus !== 'skipped' && !w.yearly && isHomeWindow(w, homeCity))
+      .sort((a, b) => startOf(a).localeCompare(startOf(b)));
+    if (!candidates.length) return;
+    const picked = candidates.find((c) => c.id === (y.plan || {}).hostWindowId);
+    const host = picked || candidates.find((c) => endOf(c) >= today) || candidates[candidates.length - 1];
+    const p = y.rule.params || {};
+    const yd = noticeDeadline(startOf(host), p);
+    const refs = new Set(host.clauses.map((c) => c.ref));
+    host.clauses = [...host.clauses, ...y.clauses.filter((c) => !refs.has(c.ref))];
+    host.yearly = {
+      id: y.id, title: y.title, label: y.kindLabel, entitlement: y.entitlement, suggested: !picked,
+      candidates: candidates.map((c) => ({ id: c.id, title: c.title, past: endOf(c) < today })), deadline: yd,
+    };
+    if (yd && (!host.deadline || yd.date < host.deadline.date)) host.deadline = { ...yd, text: `${yd.text}, incl. the yearly visit` };
+    drop.add(y);
+  });
+  return drop.size ? list.filter((w) => !drop.has(w)) : list;
+}
+function yearlyHtml(w, compact) {
+  const y = w.yearly;
+  if (!y) return '';
+  const badge = `<span class="ca-chip ca-yearly-badge" title="${escapeHtml(y.title)}${y.suggested ? ' (suggested: pick the visit it happens in)' : ''}">+ ${escapeHtml(y.label || 'yearly visit')}${y.suggested ? ' · suggested' : ''}</span>`;
+  if (compact) return `<span class="ca-yearly" data-ca-window="${escapeHtml(y.id)}">${badge}</span>`;
+  const opts = y.candidates.filter((c) => c.id === w.id || !c.past).map((c) => `<option value="${escapeHtml(c.id)}"${c.id === w.id ? ' selected' : ''}>${c.id === w.id ? 'this visit' : `move to ${escapeHtml(c.title)}`}</option>`).join('');
+  const pick = y.candidates.filter((c) => c.id === w.id || !c.past).length > 1 ? `<select class="mini" data-ca-yearly-host="${escapeHtml(y.id)}" title="Which of this year's holiday visits the yearly visit happens in">${opts}</select>` : '';
+  return `<div class="ca-yearly" data-ca-window="${escapeHtml(y.id)}">${badge} ${pick}${y.entitlement ? ` <span class="ca-sub">${escapeHtml(y.entitlement)}</span>` : ''}</div>`;
 }
 
 // ---------- leave ----------
@@ -480,7 +529,7 @@ function deadlineBadgeHtml(w) {
 }
 
 function clausesHtml(w) {
-  return `<details class="ca-clauses"${openWindow === w.id ? ' open' : ''}><summary>What the order says (${w.clauses.map((c) => escapeHtml(c.ref)).join(', ') || 'not covered'})</summary>
+  return `<details class="ca-clauses"${openWindow === w.id || (w.yearly && openWindow === w.yearly.id) ? ' open' : ''}><summary>What the order says (${w.clauses.map((c) => escapeHtml(c.ref)).join(', ') || 'not covered'})</summary>
 ${w.clauses.map((c) => `<blockquote class="ca-clause"><span class="ca-ref">${escapeHtml(c.ref)}</span> <strong>${escapeHtml(c.title || '')}.</strong> ${escapeHtml(c.text || '')}</blockquote>`).join('') || '<div class="settings-note">The order does not mention this.</div>'}
 </details>`;
 }
@@ -542,6 +591,7 @@ function windowRowHtml(w, compact) {
 <div class="ca-what">
 <div class="ca-title-row">${compact ? windowLinkHtml(w) : `<span class="ca-title">${w.icon} ${escapeHtml(w.title)}</span>`} ${statusChipHtml(w)} ${deadlineBadgeHtml(w)}</div>
 <div class="ca-ent">${escapeHtml(w.entitlement)}${w.note ? ` <span class="ca-sub">${escapeHtml(w.note)}</span>` : ''}</div>
+${yearlyHtml(w, compact)}
 ${compact ? '' : `<div class="ca-row-tools">${datesEditor}${statusSel}</div>`}
 <div class="ca-row-tools">${tripHtml}${homeTripHtml(w)}${deadlineTaskHtml(w)}${compact ? '' : actions}${compact ? '' : rangeNote}</div>
 ${compact ? '' : clausesHtml(w)}
@@ -658,7 +708,7 @@ ${settingsHtml()}
 // visits or your rooms changed since the last run.
 let homeTripsKey = '';
 function syncHomeTrips(windows) {
-  const key = JSON.stringify([windows.map((w) => [w.id, w.dates.start, w.dates.end, w.dates.source, w.planStatus, w.tripId, w.range && w.range.start, w.range && w.range.end]),
+  const key = JSON.stringify([windows.map((w) => [w.id, w.dates.start, w.dates.end, w.dates.source, w.planStatus, w.tripId, w.range && w.range.start, w.range && w.range.end, w.yearly && w.yearly.id]),
     (data.airbnbListings || []).map((l) => [l.id, l.ownerConnectionId, l.ownerLabel, l.needsCleaning]), (data.trips || []).filter((t) => t.homeStay).map((t) => [t.id, t.startDate, t.endDate, t.title, t.homeStay.listingIds])]);
   if (key === homeTripsKey) return;
   homeTripsKey = key;
@@ -718,7 +768,7 @@ function planningPrompt(w) {
   return lines.join('\n');
 }
 
-const findWindow = (id) => childArrangementWindows(dateStrAdd(todayStr(), -400), addMonths(todayStr(), 30)).find((x) => x.id === id);
+const findWindow = (id) => childArrangementWindows(dateStrAdd(todayStr(), -400), addMonths(todayStr(), 30)).find((x) => x.id === id || (x.yearly && x.yearly.id === id));
 
 async function runAiPlan(id) {
   const w = findWindow(id);
@@ -846,6 +896,11 @@ function bindBody(el) {
       const [id, field] = t.dataset.caField.split(':');
       return setField(id, field, t.value);
     }
+    if (t.dataset.caYearlyHost) {
+      planFor(t.dataset.caYearlyHost).hostWindowId = t.value;
+      queueSave();
+      return renderChildArrangements();
+    }
     if (t.dataset.caSetting) {
       store().settings[t.dataset.caSetting] = t.dataset.caSetting === 'summerDays' ? Number(t.value) : t.value;
       queueSave();
@@ -874,8 +929,8 @@ const TASK_KIND = 'child arrangement';
 const taskKeyOf = (w) => `ca:${w.id}:${w.deadline.date}`;
 function deadlineTask(w) {
   if (!w.deadline) return null;
-  const key = taskKeyOf(w);
-  return (data.tasks || []).find((t) => t.source && t.source.kind === TASK_KIND && t.source.key === key) || null;
+  const keys = new Set([taskKeyOf(w), ...(w.yearly ? [`ca:${w.yearly.id}:${w.deadline.date}`] : [])]);
+  return (data.tasks || []).find((t) => t.source && t.source.kind === TASK_KIND && keys.has(t.source.key)) || null;
 }
 function wantsTask(w) { return !!deadlineState(w) && !deadlineTask(w); }
 function makeDeadlineTask(w) {
