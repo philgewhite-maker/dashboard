@@ -26,7 +26,7 @@
 // URL. So renaming an album later doesn't break an already-linked person.
 import { safeHref } from '../utils.js';
 import { data, queueSave, TAG_FIELDS, recordImportRun, importStatusLine, blankConnection } from '../state.js';
-import { escapeHtml, todayStr, hydratePhotoBackgrounds, MISSING_KEY_LINK_HTML } from '../utils.js';
+import { escapeHtml, todayStr, hydratePhotoBackgrounds, openLightbox, MISSING_KEY_LINK_HTML } from '../utils.js';
 import { nameKey, editDistance } from '../googlecontacts.js';
 import { photoGet } from '../db.js';
 import { fetchProxiedImage, storePhoto } from '../files.js';
@@ -176,7 +176,7 @@ if (!connId) return '';
 const conn = data.connections.find((c) => c.id === connId);
 if (!conn || !conn.photoId) return '';
 return `<span class="album-compare" title="${escapeHtml(conn.name)}'s existing photo — compare before confirming">
-<span class="thumb-img sm" data-photo-bg="${escapeHtml(conn.photoId)}"></span>
+<span class="thumb-img sm album-zoom" role="button" tabindex="0" data-album-zoom data-photo-bg="${escapeHtml(conn.photoId)}" title="Show ${escapeHtml(conn.name)}'s photo full size"></span>
 <span class="compare-arrow">&harr;</span>
 </span>`;
 }
@@ -340,6 +340,15 @@ row.applied = false;
 row.aiVerdict = null;
 render();
 });
+});
+// The existing photo is a 48px circle: too small to tell who it is, so a click shows it full size.
+el.querySelectorAll('[data-album-zoom]').forEach((ph) => {
+const open = () => {
+const m = /url\(["']?(.+?)["']?\)/.exec(getComputedStyle(ph).backgroundImage || '');
+if (m) openLightbox(m[1]);
+};
+ph.addEventListener('click', open);
+ph.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
 });
 el.querySelectorAll('[data-album-ai-compare]').forEach((btn) => {
 btn.addEventListener('click', () => {

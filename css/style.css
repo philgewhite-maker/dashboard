@@ -658,6 +658,7 @@ background-size:cover;
 background-position:center;
 }
 .compare-arrow{color:var(--muted);font-size:13px;}
+.album-compare .album-zoom{cursor:zoom-in;}
 /* photoquality.js's Scan results -- one row per flagged connection,
    reusing .album-compare's own circular before/after thumbnails above. */
 .quality-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;}
