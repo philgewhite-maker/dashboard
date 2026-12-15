@@ -608,7 +608,7 @@ function upcomingTableHtml(key) {
 const rows = upcomingReservationsFor(key);
 if (!rows.length) return '';
 return `<div class="letting-upcoming">
-<div class="settings-note" style="margin:8px 0 2px;"><strong>Upcoming / awaiting payout</strong> — not yet earned, a preview only. A past-checkout row with no amount is just waiting on its income figure -- add it on <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#airbnb-panel">Airbnb</span>'s own reservation row and it'll flow through here and onto the chart above automatically.</div>
+<div class="settings-note" style="margin:8px 0 2px;"><strong>Upcoming / awaiting payout</strong> — not yet earned, a preview only. A past-checkout row with no amount is just waiting on its income figure -- add it on <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-panel">Airbnb</span>'s own reservation row and it'll flow through here and onto the chart above automatically.</div>
 <div class="letting-recs">${rows.map((r) => {
 const listing = (data.airbnbListings || []).find((l) => l.id === r.listingId);
 // Resolved as of the stay's own checkout, even if that's still in the
@@ -2234,7 +2234,7 @@ incomeWindow.onChange(() => { lettingChartHoverIndex = null; renderLettingChart(
 // A canvas measured while its tab is hidden gets 0x0 -- re-render once the
 // Finances tab is actually shown, same fix updateTabBarHeightVar (app.js)
 // already uses for its own hidden-on-load measurement.
-document.addEventListener('tabshown', (e) => { if (e.detail?.tab === 'finances' && lettingChartGate.stale()) renderLettingChart(); });
+document.addEventListener('tabshown', (e) => { if (e.detail?.tab === 'property' && lettingChartGate.stale()) renderLettingChart(); });
 // PERF C7: debounced, and skipped while Finances is hidden (the tabshown redraw above covers that).
 let lettingChartResizeTimer = null;
 window.addEventListener('resize', () => {
@@ -3198,7 +3198,7 @@ nightRateChartHoverIndex = null;
 renderNightRateChart();
 });
 });
-document.addEventListener('tabshown', (e) => { if (e.detail?.tab === 'finances' && nightRateChartGate.stale()) renderNightRateChart(); });
+document.addEventListener('tabshown', (e) => { if (e.detail?.tab === 'property' && nightRateChartGate.stale()) renderNightRateChart(); });
 let nightRateResizeTimer = null;
 window.addEventListener('resize', () => {
 clearTimeout(nightRateResizeTimer);

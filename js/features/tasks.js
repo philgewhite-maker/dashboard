@@ -564,7 +564,7 @@ return `<span class="inline-goto-link" data-goto-tab="media" data-goto-target="[
 if (t.source.kind === 'dead void') {
 const voids = document.getElementById('occ-dead-voids');
 const target = voids && !voids.hidden ? '#occ-dead-voids' : '#letting-occupancy-section';
-return `<span class="inline-goto-link" data-goto-tab="finances" data-goto-target="${target}" title="Open the dead voids on Finances">Dead void</span>`;
+return `<span class="inline-goto-link" data-goto-tab="property" data-goto-target="${target}" title="Open the dead voids on Property">Dead void</span>`;
 }
 return '';
 }

@@ -6,15 +6,15 @@
 
 const TABS = {
   overview: 'overview', tasks: 'tasks', 'job hunt': 'jobhunt', contacts: 'dating', connections: 'dating',
-  finances: 'finances', shopping: 'shopping', menu: 'menu', business: 'business', health: 'health',
+  finances: 'finances', property: 'property', shopping: 'shopping', menu: 'menu', business: 'business', health: 'health',
   travel: 'travel', planner: 'planner', media: 'media', family: 'family', settings: 'settings', guide: 'guide',
 };
 // A named panel -> where it lives. Longest phrases first so they win over a bare tab name.
 const PANELS = [
-  { re: /\bLetting income panel\b/g, tab: 'finances', target: '#letting-panel' },
+  { re: /\bLetting income panel\b/g, tab: 'property', target: '#letting-panel' },
   { re: /\bLoyalty balances panel\b/g, tab: 'finances', target: '#loyalty-balances-panel' },
   { re: /\bVouchers(?: (?:&|and) Credits)? panel\b/g, tab: 'finances', target: '#vouchers-panel' },
-  { re: /\bAirbnb panel\b/g, tab: 'overview', target: '#airbnb-panel' },
+  { re: /\bAirbnb panel\b/g, tab: 'property', target: '#airbnb-panel' },
   { re: /\bMail panel\b/g, tab: 'overview', target: '#mail-panel' },
   { re: /\bConnections panel\b/g, tab: 'dating', target: '#connections-panel' },
   { re: /\bCapture Inbox\b/g, tab: 'tasks', target: '#capture-inbox-panel' },

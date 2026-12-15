@@ -369,7 +369,7 @@ import('./features/whatsappimport.js'), import('./features/manualimport.js'), im
 runInits([['initContacts', contacts.initContacts], ['initPhotoScan', photoscan.initPhotoScan], ['initTinderImport', tinder.initTinderImport],
 ['initWhatsAppImport', whatsapp.initWhatsAppImport], ['initDatingImport', manual.initDatingImport], ['initTelegramImport', telegram.initTelegramImport]]);
 });
-initOnFirstShow('finances', async () => {
+initOnFirstShow('property', async () => {
 const m = await import('./features/airbnbearnings.js');
 runInits([['initAirbnbEarningsImport', m.initAirbnbEarningsImport]]);
 });

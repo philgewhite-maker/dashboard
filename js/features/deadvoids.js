@@ -75,7 +75,7 @@ function panelHtml() {
 <label class="settings-note" style="margin:0;">Gaps of up to <select class="mini" data-dv-pref="maxGap">${[1, 2, 3].map((n) => `<option value="${n}"${n === Number(s.maxGap) ? ' selected' : ''}>${n} night${n === 1 ? '' : 's'}</option>`).join('')}</select></label>
 </div>
 ${rows ? `<ul class="dv-list">${rows}</ul>` : '<div class="settings-note">No short gaps between stays in the next 90 days.</div>'}
-<div class="settings-note" style="margin:4px 0 0;">The booking model's own view, free nights expected to fill under one night, is under <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-occupancy-section">the occupancy chart</span>.</div>
+<div class="settings-note" style="margin:4px 0 0;">The booking model's own view, free nights expected to fill under one night, is under <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-occupancy-section">the occupancy chart</span>.</div>
 </details>`;
 }
 

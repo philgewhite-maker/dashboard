@@ -212,10 +212,12 @@ flippedKeys().forEach((k) => { if (k in data) kept[k] = data[k]; });
 // replaceData() swaps `data` synchronously, before its first await: the baseline is taken from that adopted
 // document right away, so a local edit made while the write and setKnownRev() run is not folded into the
 // baseline (which would make the push it triggers look like "nothing changed" and skip it).
-const replacing = replaceData(withLocalCollections(remote.data), { fromRemote: true });
-const adopted = baselineOf(Object.assign({}, data, kept));
+// `kept` goes in with the document, so what is written to disk has it too: put back afterwards, an edit made during
+// the write was overwritten by the older copy, and a page closed before the next save came back with the server
+// document's stale rows and sent them to the store.
+const replacing = replaceData({ ...withLocalCollections(remote.data), ...kept }, { fromRemote: true });
+const adopted = baselineOf(data);
 await replacing;
-Object.assign(data, kept);
 await setKnownRev(remote.rev);
 await saveBase(adopted.text, adopted.sigs);
 redrawAfterRemote();
@@ -252,13 +254,14 @@ if (allConflicts.length > conflicts.length) syncLog('machine-written values chan
 // Read from the record store, so this device's copy stands (mergeDocuments
 // would otherwise take the server document's older one).
 fromStore.forEach((k) => { if (k in ours) merged[k] = ours[k]; });
+// First, with nothing awaited since `ours` was copied: an edit made in between would be lost.
+await replaceData(merged, { fromRemote: true });
 let backup = null;
 if (conflicts.length) {
 // Same field changed on both sides: this device's version is offered as a
 // file (or not, per this device's setting) before the server's value wins.
 backup = await offerBackup(`Two devices changed the same thing (${conflicts.slice(0, 3).join(', ')}) and the other device's version was kept.`, ours);
 }
-await replaceData(merged, { fromRemote: true });
 await setKnownRev(remote.rev);
 redrawAfterRemote();
 settingsAfterRemote();

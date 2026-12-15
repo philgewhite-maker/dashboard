@@ -416,7 +416,7 @@ const el = document.getElementById('climate-settings-body');
 if (!el) return;
 const a = document.activeElement;
 if (a && el.contains(a) && a.tagName === 'SELECT') return;
-el.innerHTML = mappingHtml() || '<div class="empty">No sensors read yet: press Refresh on the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#heating-panel">Climate panel</span>.</div>';
+el.innerHTML = mappingHtml() || '<div class="empty">No sensors read yet: press Refresh on the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#heating-panel">Climate panel</span>.</div>';
 }
 
 function onZonePick(e) {

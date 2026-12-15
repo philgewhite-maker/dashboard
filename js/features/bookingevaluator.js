@@ -24,7 +24,7 @@ function sectionHtml() {
 return `<div class="letting-chart-wrap" id="booking-evaluator">
 <div class="panel-head" style="margin:18px 0 6px;"><h2 style="font-size:13px;">Should I accept this booking?</h2>
 <span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#booking-evaluator-settings" title="Booking evaluator settings">&#9881;</span></div>
-<div class="settings-note" style="margin:0 0 6px;">Weighs accepting a request against keeping its dates open, over the nights around it. Press Evaluate on a request in the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#booking-requests">Airbnb panel</span>, or enter one here.</div>
+<div class="settings-note" style="margin:0 0 6px;">Weighs accepting a request against keeping its dates open, over the nights around it. Press Evaluate on a request in the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#booking-requests">Airbnb panel</span>, or enter one here.</div>
 <div class="sync-row be-form" style="align-items:flex-end;">
 <label class="be-field">Listing<select id="be-listing" class="settings-input"></select></label>
 <label class="be-field">Check-in<input type="date" id="be-checkin" class="settings-input"></label>
@@ -100,7 +100,7 @@ if (!src) {
 if (requestId || reservationId) return;
 state.prefill = null; state.overrides = {};
 const { switchTab } = await import('../tabs.js');
-switchTab('finances');
+switchTab('property');
 fillListingSelect();
 requestAnimationFrame(() => { scrollAndFlash('#booking-evaluator'); const f = document.getElementById('be-checkin'); if (f) f.focus({ preventScroll: true }); });
 return;
@@ -109,7 +109,7 @@ const payout = q ? (q.payout ?? await estimatePayout({ listingId: q.listingId, c
 state.prefill = { requestId: q ? q.id : '', reservationId: q ? (q.reservationId || '') : r.id, estimated: q ? q.payout == null : r.income == null, estimate: payout, guests: q ? q.guests : r.guests, askedOn: q ? q.receivedAt : null };
 state.overrides = {};
 const { switchTab } = await import('../tabs.js');
-switchTab('finances');
+switchTab('property');
 fillListingSelect();
 document.getElementById('be-listing').value = src.listingId;
 document.getElementById('be-checkin').value = src.checkin;
@@ -362,7 +362,7 @@ return `<details class="settings-subgroup" open><summary>Three of the simulated 
 function logHtml() {
 const q = state.prefill && state.prefill.requestId ? (data.bookingRequests || []).find((x) => x.id === state.prefill.requestId) : null;
 const saved = q && q.evaluation ? `Saved ${escapeHtml(String(q.evaluation.at).slice(0, 10))} (${escapeHtml(q.evaluation.recommendation)}).` : '';
-const links = q ? `${q.messageId ? `<button class="sync-btn sm inline" type="button" data-be-open-mail="${escapeHtml(q.messageId)}">Open the request email</button>` : ''}<span class="inline-goto-link" data-goto-tab="overview" data-goto-target="[data-bkreq='${escapeHtml(q.id)}']">Back to the request</span>` : '';
+const links = q ? `${q.messageId ? `<button class="sync-btn sm inline" type="button" data-be-open-mail="${escapeHtml(q.messageId)}">Open the request email</button>` : ''}<span class="inline-goto-link" data-goto-tab="property" data-goto-target="[data-bkreq='${escapeHtml(q.id)}']">Back to the request</span>` : '';
 return `<div class="sync-row" style="margin-top:8px;align-items:center;">
 <button class="sync-btn sm inline" type="button" id="be-sensitivity">What would change the answer?</button>
 <button class="sync-btn sm inline" type="button" id="be-save">${q ? 'Save this verdict on the request' : 'Save to the request log'}</button>
@@ -454,11 +454,11 @@ const s = document.getElementById('be-save-status');
 if (decide.dataset.beDecide === 'accepted') {
 // An accepted request becomes a stay in the Airbnb feed and its confirmation email: sync now so it lands.
 const sync = document.getElementById('airbnb-sync-btn');
-if (sync && !sync.disabled) { sync.click(); if (s) s.innerHTML = 'Recorded as accepted. Running the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#airbnb-panel">Airbnb sync</span>…'; }
-else if (s) s.innerHTML = 'Recorded as accepted. The <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#airbnb-panel">Airbnb sync</span> is already running or not available, so it was not started.';
+if (sync && !sync.disabled) { sync.click(); if (s) s.innerHTML = 'Recorded as accepted. Running the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-panel">Airbnb sync</span>…'; }
+else if (s) s.innerHTML = 'Recorded as accepted. The <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-panel">Airbnb sync</span> is already running or not available, so it was not started.';
 } else if (s) {
 const rid = state.prefill && state.prefill.requestId;
-s.innerHTML = `Recorded as ${escapeHtml(decide.dataset.beDecide)}.${rid ? ` <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="[data-bkreq='${escapeHtml(rid)}']">Back to the request</span>` : ''}`;
+s.innerHTML = `Recorded as ${escapeHtml(decide.dataset.beDecide)}.${rid ? ` <span class="inline-goto-link" data-goto-tab="property" data-goto-target="[data-bkreq='${escapeHtml(rid)}']">Back to the request</span>` : ''}`;
 }
 return;
 }

@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1033</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1034</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -37,6 +37,7 @@
 <button class="tab-btn active" type="button" data-tab-btn="overview">Overview</button>
 <button class="tab-btn" type="button" data-tab-btn="tasks">Tasks</button>
 <button class="tab-btn" type="button" data-tab-btn="finances">Finances</button>
+<button class="tab-btn" type="button" data-tab-btn="property">Property</button>
 <button class="tab-btn" type="button" data-tab-btn="planner">Planner</button>
 <button class="tab-btn" type="button" data-tab-btn="travel">Travel</button>
 <button class="tab-btn" type="button" data-tab-btn="jobhunt">Job Hunt</button>
@@ -119,66 +120,6 @@
 <div id="calendars-list"></div>
 </section>
 
-<section class="panel wide" id="airbnb-panel" data-tab="overview">
-<div class="panel-head">
-<h2><span class="dot blue"></span>Airbnb</h2>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-overview-airbnb" title="Guide: how to use this panel">&#128214;</span>
-<span class="count-badge" id="airbnb-count"></span>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#airbnb-listings" title="Airbnb listings">&#9881;</span>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#keys-settings" title="Keys">&#128273;</span>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="finances" data-goto-target="#letting-panel" title="Letting income">&#128200;</span>
-</div>
-<div class="sync-row">
-<button class="sync-btn" id="airbnb-sync-btn" type="button">&#8635; Sync</button>
-<select id="airbnb-push-calendar" title="Which Google Calendar &quot;Push to Google Calendar&quot; sends to"><option value="">Push to&hellip;</option></select>
-<button class="sync-btn sm inline" id="airbnb-push-all-btn" type="button" hidden title="Pushes every upcoming stay that is not on the calendar yet, one at a time, to the calendar chosen here. Each stay is still checked for a matching event first, exactly as the per-stay Push does.">Push all unpushed</button>
-<span class="sync-status" id="airbnb-sync-status"></span>
-</div>
-<div class="sync-row" style="margin-top:8px;">
-<button class="sync-btn sm inline" id="airbnb-rate-review-btn" type="button" title="Searches for real upcoming London events (concerts, England matches, Wimbledon, NYE...) over the next 13 months and proposes rate-uplift date ranges -- one task with a subtask per proposal, roughly quarterly.">&#128181; Rate review now</button>
-<span class="sync-status" id="airbnb-rate-review-status"></span>
-<span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#tasks-panel" title="See proposals in Tasks">Tasks</span>
-</div>
-<details class="settings-subgroup" id="booking-requests" style="margin:0 0 12px;"></details>
-<div id="airbnb-list"></div>
-<div class="sync-row" id="airbnb-add-booking" style="margin-top:8px;">
-<select id="airbnb-add-listing" title="Which listing this booking is for"></select>
-<input type="text" autocomplete="off" class="tag-add-input" id="airbnb-add-name" placeholder="Who, e.g. Plumber" style="max-width:150px;">
-<input type="date" id="airbnb-add-from" title="First day">
-<input type="date" id="airbnb-add-to" title="Last day — leave blank for a single day">
-<button class="sync-btn sm inline" type="button" id="airbnb-add-btn">Add booking</button>
-<span class="sync-status" id="airbnb-add-status"></span>
-</div>
-<h3 style="margin:18px 0 6px;font-size:14px;">&#128273; Keys</h3>
-<div id="airbnb-keys-list"></div>
-<h3 style="margin:18px 0 6px;font-size:14px;">&#129529; Cleaners</h3>
-<div id="airbnb-cleaners-list" class="airbnb-cleaners"></div>
-</section>
-
-<section class="panel wide" id="wifi-panel" data-tab="overview">
-<div class="panel-head">
-<h2><span class="dot blue"></span>Wi-Fi arrivals</h2>
-<span class="count-badge" id="wifi-count"></span>
-</div>
-<div class="sync-row wifi-bar">
-<button class="sync-btn sm inline" id="wifi-refresh-btn" type="button" title="Asks the home agent for what the router has seen since the last pull.">Refresh</button>
-<button class="sync-btn sm inline" id="wifi-pause-btn" type="button" title="The router allows one admin login at a time, and the agent logs in every few minutes to read the device list, which signs you out of its admin page or the Tether app. Pause stops the agent logging in for an hour.">Pause for an hour</button>
-<button class="sync-btn sm inline" id="wifi-resume-btn" type="button" hidden>Resume now</button>
-<button class="sync-btn sm inline" id="wifi-guest-off-btn" type="button" title="Switches the router's guest Wi-Fi off (both bands). Works even while reading is paused.">Turn guest Wi-Fi off</button>
-<button class="sync-btn sm inline" id="wifi-guest-on-btn" type="button" title="Switches the router's guest Wi-Fi back on (both bands).">Turn guest Wi-Fi on</button>
-<button class="sync-btn sm inline" id="wifi-reboot-btn" type="button" title="Restarts the router. Internet and Wi-Fi drop for the whole house for a few minutes.">Reboot router</button>
-<span class="sync-status" id="wifi-status"></span>
-</div>
-<div class="settings-note wifi-confirm" id="wifi-confirm" hidden></div>
-<div id="wifi-stays"></div>
-<h3 style="margin:14px 0 6px;font-size:14px;">&#129529; Cleaner visits</h3>
-<div id="wifi-cleaners"></div>
-<details class="settings-subgroup wifi-devices-details" style="margin-top:12px;">
-<summary class="settings-note" style="margin:0;cursor:pointer;" id="wifi-devices-summary">Devices</summary>
-<div id="wifi-devices"></div>
-</details>
-</section>
-
 <section class="panel wide" id="mail-panel" data-tab="overview">
 <div class="panel-head">
 <h2><span class="dot rose"></span>Mail</h2>
@@ -207,36 +148,6 @@
 <div class="add-form" id="habit-form">
 <input type="text" autocomplete="off" id="habit-input" placeholder="New habit, e.g. Stretch">
 <button class="add-btn" type="button">Add</button>
-</div>
-</section>
-
-<section class="panel" id="heating-panel" data-tab="overview">
-<div class="panel-head">
-<h2><span class="dot amber"></span>Climate</h2>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#climate-settings" title="Climate settings: which room each sensor is in">&#9881;</span>
-<span class="count-badge" id="heating-count"></span>
-</div>
-<div id="heating-list"></div>
-<div class="sync-row heat-foot">
-<span class="sync-status" id="heating-status"></span>
-<button class="sync-btn sm inline" id="climate-history-btn" type="button">History</button>
-<button class="sync-btn sm inline" id="heating-refresh-btn" type="button">Refresh</button>
-</div>
-<dialog class="climate-dialog" id="climate-history" aria-labelledby="climate-history-title">
-<div class="climate-dialog-head"><h2 id="climate-history-title">Temperature and humidity</h2><button type="button" class="climate-close" data-climate-close aria-label="Close">×</button></div>
-<div id="climate-history-body"></div>
-</dialog>
-</section>
-
-<section class="panel" id="blinds-panel" data-tab="overview">
-<div class="panel-head">
-<h2><span class="dot sage"></span>Blinds</h2>
-<span class="count-badge" id="blinds-count"></span>
-</div>
-<div id="blinds-list"></div>
-<div class="sync-row heat-foot">
-<span class="sync-status" id="blinds-status"></span>
-<button class="sync-btn sm inline" id="blinds-refresh-btn" type="button">Refresh</button>
 </div>
 </section>
 
@@ -538,128 +449,6 @@
 <div id="money-plan-body"></div>
 </section>
 
-<section class="panel wide" id="letting-panel" data-tab="finances">
-<div class="panel-head">
-<h2><span class="dot sage"></span>Letting income</h2>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-finances-letting" title="Guide: how to use this panel">&#128214;</span>
-<span class="count-badge" id="letting-total"></span>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#letting-tax-settings" title="Letting tax — per-owner rate &amp; allowance">&#9881;</span>
-</div>
-<div class="settings-note" style="margin:0 0 10px;">Capture payment amounts on each booking, and they accrue here on the departure day.</div>
-<div id="letting-list"></div>
-<div class="sync-row" style="margin-top:12px;">
-<select id="letting-add-owner" class="mini"></select>
-<select id="letting-add-kind" class="mini" title="A payment is money that actually reached you. An adjustment moves the balance without any money changing hands — writing some off, or correcting a figure. A cancellation is a payout for a stay that never happened — like a payment or adjustment, typed in directly, either sign.">
-<option value="payment">Payment</option>
-<option value="adjustment">Adjustment</option>
-<option value="cancellation">Cancellation</option>
-<option value="earned">Earned (historic)</option>
-</select>
-<input type="number" step="0.01" id="letting-add-amount" class="settings-input" style="max-width:130px;" placeholder="Amount" title="For Payment, Adjustment and Cancellation this is what the balance moves by, either sign. For Earned (historic) it is the GROSS takings, and their share is applied.">
-<input type="date" id="letting-add-date" class="settings-input" style="max-width:130px;" title="The payout/accrual date -- defaults to today, edit directly rather than fixing it up on the row afterward. Used for statements and tax-year grouping only, not for occupancy or the nightly rate -- those come from check-in/nights below instead.">
-<span id="letting-add-earned-fields" style="display:none;">
-<select id="letting-add-listing" class="mini" title="Which listing (room) the stay was in. Picking one also picks its owner and uses that listing's share, so the stay lands on the right room in occupancy and the night-rate chart."></select>
-<input type="number" min="0" step="1" id="letting-add-nights" class="settings-input" style="max-width:70px;" placeholder="Nights" title="Nights this stay covered, if known now -- used for the average night rate and to split the gross across months on the chart. Can still be edited on the row afterward.">
-<input type="date" id="letting-add-start-date" class="settings-input" style="max-width:130px;" title="The real check-in date -- recommended whenever you know it, since it's what occupancy and the average night rate are actually based on. Leave it blank and nights get guessed backward from the payout date above instead, which is wrong whenever the payout didn't land on the real checkout.">
-</span>
-<span id="letting-add-platform-field" style="display:none;">
-<select id="letting-add-platform" class="mini" title="Which platform this actually happened through -- the chart above draws Other as a striped fill instead of solid.">
-<option value="airbnb">Airbnb</option>
-<option value="other">Other</option>
-</select>
-<input type="text" id="letting-add-guest" class="settings-input" style="max-width:150px;" placeholder="Guest name" title="Who stayed: the name shown on the row.">
-</span>
-<input type="text" id="letting-add-note" class="settings-input" style="max-width:220px;" placeholder="Description (what it was for)">
-<button class="sync-btn sm inline" id="letting-add-btn" type="button">Add</button>
-<span class="sync-status" id="letting-add-status"></span>
-</div>
-<div class="settings-note" style="margin:6px 0 0;"><strong>Earned (historic)</strong> is for what a listing took before you started tracking it here: enter the <em>gross</em> figure and their share is applied, the same way a stay would. For the other three, a <strong>negative</strong> amount reduces what they owe and a positive increases it &mdash; to wipe a balance, add the negative of it. The choice is only about what happened: a <strong>payment</strong> is money that reached you, an <strong>adjustment</strong> moves the balance without any, a <strong>cancellation</strong> is a payout for a stay that never happened. Months later that difference is the whole story, and the amount alone cannot tell you.</div>
-</section>
-
-<section class="panel wide" id="letting-analytics-panel" data-tab="finances">
-<div class="panel-head">
-<h2><span class="dot teal"></span>Letting analytics</h2>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="finances" data-goto-target="#letting-panel" title="The ledger by owner">&#128200;</span>
-</div>
-<div class="settings-note" style="margin:0 0 10px;">How the lettings are doing: income by month, nightly rates, occupancy and booking pace. Read-only charts of what has happened (the ledger itself is in <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Letting income</span>, and what is expected next is in <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-forecast-panel">Letting forecast and pricing</span>).</div>
-<div class="sync-row" style="margin-top:8px;align-items:center;">
-<label style="font-size:12px;" title="What one clean costs -- charged at checkout against every stay's gross, plus another for every full 7 days (a longer stay needs a mid-stay clean too), before dividing by nights for the average night rate below. When two rooms are turned over the same day, the second room costs the extra-room figure in Settings, Booking evaluator, and the day's total is shared.">Cleaning cost £<input type="number" min="0" step="1" id="letting-cleaning-cost" class="settings-input" style="max-width:70px;"></label>
-</div>
-<div class="letting-chart-wrap">
-<div class="panel-subhead" style="margin:14px 0 6px;">
-<h2 style="font-size:13px;">Income by month</h2>
-</div>
-<details class="settings-subgroup panel-about"><summary>About this</summary>
-<div class="settings-note" style="margin:0 0 6px;">Opens on 15 months back and 6 forward. Drag the chart sideways (or swipe, or use &lsaquo; &rsaquo;) to move through the months, back years or up to 12 months ahead, where the hatched caps are the booking projection; 6m / 12m / 24m / 36m (or a pinch) zoom, and Now goes back. A stay spanning a month end has its income split across both by nights, so no month looks lumpy just because a booking happened to straddle it. Tick/untick below to choose which owners' groups, Mine included (or any combination), show in the stack -- each listing's own Owner/Share % decides which bucket its income lands in, not a blanket percentage. Each one's own Aggressive/Normal target adds up across whichever are ticked.</div>
-</details>
-<div class="letting-chart-legend" id="letting-chart-legend"></div>
-<div id="letting-chart-window"></div>
-<div class="chart-canvas-wrap">
-<canvas id="letting-chart-canvas"></canvas>
-</div>
-</div>
-<div class="letting-chart-wrap">
-<div class="panel-subhead" style="margin:14px 0 6px;">
-<h2 style="font-size:13px;">Average night rate by listing</h2>
-</div>
-<details class="settings-subgroup panel-about"><summary>About this</summary>
-<div class="settings-note" style="margin:0 0 6px;">Gross minus the cleaning cost above (charged once, plus again per full week of the stay), divided by nights, spread across every month a longer stay actually covers. Average: one line per listing. High/Low/Avg: one candle per ROOM per month (a room shared by two listings, like the En-Suite, counts as one) -- the vertical wick spans the cheapest to priciest stay that month, the tick marks the weighted average. The bottom third is occupancy by room -- nights actually booked (including upcoming stays and historic rows with no exact dates) as a share of the month, never more than 100% for a shared room, with each room's average stay length labelled above its bars where there's room to show it. Tick/untick below to choose which rate lines/candles show.</div>
-</details>
-<div class="chart-mode-toggle" id="night-rate-mode-toggle">
-<button type="button" class="chart-mode-btn active" data-night-rate-mode="average">Average</button>
-<button type="button" class="chart-mode-btn" data-night-rate-mode="candles">High / Low / Avg</button>
-</div>
-<div class="letting-chart-legend" id="night-rate-chart-legend"></div>
-<div id="night-rate-chart-window"></div>
-<div class="chart-canvas-wrap tall">
-<canvas id="night-rate-chart-canvas"></canvas>
-</div>
-<div class="letting-chart-legend" id="night-rate-occupancy-legend" style="flex-direction:row;flex-wrap:wrap;margin-top:4px;"></div>
-</div>
-</section>
-
-<section class="panel wide" id="letting-forecast-panel" data-tab="finances">
-<div class="panel-head">
-<h2><span class="dot amber"></span>Letting forecast and pricing</h2>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#booking-evaluator-settings" title="Booking evaluator settings (what the model assumes)">&#9881;</span>
-</div>
-<div class="settings-note" style="margin:0 0 10px;">What the booking model expects the free nights to earn, and what to change on Airbnb to fill them. Run the projection, then record any price cut or minimum stay you set on a void so the next run uses it. How well past projections held up is in the <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#model-review">model review</span>, and each owner's Superhost outlook is in <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Letting income</span>.</div>
-<div id="dead-void-check"></div>
-</section>
-
-<section class="panel wide" id="price-breakdown-panel" data-tab="finances">
-<div class="panel-head">
-<h2><span class="dot blue"></span>Price breakdown by night</h2>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#booking-evaluator-settings" title="Booking evaluator settings (what the model assumes)">&#9881;</span>
-</div>
-<div class="settings-note" style="margin:0 0 10px;">Each of the next nights, step by step: the room's base rate, then season, weekday, rating stage, any event uplift, the booking discounts and, for an empty gap, the cut the booking model would make to fill it. The projection and void plans these come from are in <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-forecast-panel">Letting forecast and pricing</span>.</div>
-<details class="settings-subgroup" id="pb-details"><summary>Show the breakdown (runs the model)</summary>
-<div id="pb-root"></div>
-</details>
-</section>
-
-<section class="panel wide" id="loans-panel" data-tab="finances">
-<div class="panel-head">
-<h2><span class="dot amber"></span>Loans from owners</h2>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-finances-loans" title="Guide: how to use this panel">&#128214;</span>
-<span class="count-badge" id="loans-total"></span>
-</div>
-<div class="settings-note" style="margin:0 0 10px;">Money borrowed from a listing owner, in tranches. Interest runs daily on what's lent minus what they owe you on the <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Airbnb ledger</span>, and each month's total is posted there on the 1st as a deduction.</div>
-<div id="loans-list"></div>
-<div class="sync-row" style="margin-top:12px;flex-wrap:wrap;align-items:flex-end;">
-<select id="loan-add-owner" class="mini" title="Whoever lent the money -- the same owners the Airbnb ledger already has"></select>
-<input type="number" min="0" step="0.01" id="loan-add-amount" class="settings-input" style="max-width:110px;" placeholder="Amount £">
-<label class="settings-note" style="margin:0;display:flex;flex-direction:column;gap:2px;">From<input type="date" id="loan-add-start" class="settings-input" style="max-width:140px;"></label>
-<label class="settings-note" style="margin:0;display:flex;flex-direction:column;gap:2px;">Repay<input type="date" id="loan-add-repay" class="settings-input" style="max-width:140px;"></label>
-<label class="settings-note" style="margin:0;display:flex;flex-direction:column;gap:2px;">% a year<input type="number" min="0" step="0.1" id="loan-add-rate" class="settings-input" style="max-width:80px;" value="10"></label>
-<button class="sync-btn sm inline" id="loan-add-btn" type="button">Add tranche</button>
-<span class="sync-status" id="loan-add-status"></span>
-</div>
-<div class="sync-row" style="margin-top:8px;">
-<button class="sync-btn sm inline" id="loan-recalc-btn" type="button" title="After editing a loan, clears the automatic interest rows and works them out again">Recalculate interest</button>
-</div>
-</section>
-
 <section class="panel wide" id="switch-offers-panel" data-tab="finances">
 <div class="panel-head">
 <h2><span class="dot plum"></span>Switch opportunities</h2>
@@ -778,6 +567,218 @@
 <input type="date" id="subscription-renewal-input" title="Next renewal date — not when you first got it">
 <input type="text" autocomplete="off" id="subscription-notes-input" placeholder="Notes (optional)">
 <button class="add-btn" type="button">Add</button>
+</div>
+</section>
+
+<section class="panel wide" id="airbnb-panel" data-tab="property">
+<div class="panel-head">
+<h2><span class="dot blue"></span>Airbnb</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-overview-airbnb" title="Guide: how to use this panel">&#128214;</span>
+<span class="count-badge" id="airbnb-count"></span>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#airbnb-listings" title="Airbnb listings">&#9881;</span>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#keys-settings" title="Keys">&#128273;</span>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="property" data-goto-target="#letting-panel" title="Letting income">&#128200;</span>
+</div>
+<div class="sync-row">
+<button class="sync-btn" id="airbnb-sync-btn" type="button">&#8635; Sync</button>
+<select id="airbnb-push-calendar" title="Which Google Calendar &quot;Push to Google Calendar&quot; sends to"><option value="">Push to&hellip;</option></select>
+<button class="sync-btn sm inline" id="airbnb-push-all-btn" type="button" hidden title="Pushes every upcoming stay that is not on the calendar yet, one at a time, to the calendar chosen here. Each stay is still checked for a matching event first, exactly as the per-stay Push does.">Push all unpushed</button>
+<span class="sync-status" id="airbnb-sync-status"></span>
+</div>
+<div class="sync-row" style="margin-top:8px;">
+<button class="sync-btn sm inline" id="airbnb-rate-review-btn" type="button" title="Searches for real upcoming London events (concerts, England matches, Wimbledon, NYE...) over the next 13 months and proposes rate-uplift date ranges -- one task with a subtask per proposal, roughly quarterly.">&#128181; Rate review now</button>
+<span class="sync-status" id="airbnb-rate-review-status"></span>
+<span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#tasks-panel" title="See proposals in Tasks">Tasks</span>
+</div>
+<details class="settings-subgroup" id="booking-requests" style="margin:0 0 12px;"></details>
+<div id="airbnb-list"></div>
+<div class="sync-row" id="airbnb-add-booking" style="margin-top:8px;">
+<select id="airbnb-add-listing" title="Which listing this booking is for"></select>
+<input type="text" autocomplete="off" class="tag-add-input" id="airbnb-add-name" placeholder="Who, e.g. Plumber" style="max-width:150px;">
+<input type="date" id="airbnb-add-from" title="First day">
+<input type="date" id="airbnb-add-to" title="Last day — leave blank for a single day">
+<button class="sync-btn sm inline" type="button" id="airbnb-add-btn">Add booking</button>
+<span class="sync-status" id="airbnb-add-status"></span>
+</div>
+<h3 style="margin:18px 0 6px;font-size:14px;">&#128273; Keys</h3>
+<div id="airbnb-keys-list"></div>
+<h3 style="margin:18px 0 6px;font-size:14px;">&#129529; Cleaners</h3>
+<div id="airbnb-cleaners-list" class="airbnb-cleaners"></div>
+</section>
+
+<section class="panel" id="heating-panel" data-tab="property">
+<div class="panel-head">
+<h2><span class="dot amber"></span>Climate</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#climate-settings" title="Climate settings: which room each sensor is in">&#9881;</span>
+<span class="count-badge" id="heating-count"></span>
+</div>
+<div id="heating-list"></div>
+<div class="sync-row heat-foot">
+<span class="sync-status" id="heating-status"></span>
+<button class="sync-btn sm inline" id="climate-history-btn" type="button">History</button>
+<button class="sync-btn sm inline" id="heating-refresh-btn" type="button">Refresh</button>
+</div>
+<dialog class="climate-dialog" id="climate-history" aria-labelledby="climate-history-title">
+<div class="climate-dialog-head"><h2 id="climate-history-title">Temperature and humidity</h2><button type="button" class="climate-close" data-climate-close aria-label="Close">×</button></div>
+<div id="climate-history-body"></div>
+</dialog>
+</section>
+
+<section class="panel" id="blinds-panel" data-tab="property">
+<div class="panel-head">
+<h2><span class="dot sage"></span>Blinds</h2>
+<span class="count-badge" id="blinds-count"></span>
+</div>
+<div id="blinds-list"></div>
+<div class="sync-row heat-foot">
+<span class="sync-status" id="blinds-status"></span>
+<button class="sync-btn sm inline" id="blinds-refresh-btn" type="button">Refresh</button>
+</div>
+</section>
+
+<section class="panel wide" id="wifi-panel" data-tab="property">
+<div class="panel-head">
+<h2><span class="dot blue"></span>Wi-Fi arrivals</h2>
+<span class="count-badge" id="wifi-count"></span>
+</div>
+<div class="sync-row wifi-bar">
+<button class="sync-btn sm inline" id="wifi-refresh-btn" type="button" title="Asks the home agent for what the router has seen since the last pull.">Refresh</button>
+<button class="sync-btn sm inline" id="wifi-pause-btn" type="button" title="The router allows one admin login at a time, and the agent logs in every few minutes to read the device list, which signs you out of its admin page or the Tether app. Pause stops the agent logging in for an hour.">Pause for an hour</button>
+<button class="sync-btn sm inline" id="wifi-resume-btn" type="button" hidden>Resume now</button>
+<button class="sync-btn sm inline" id="wifi-guest-off-btn" type="button" title="Switches the router's guest Wi-Fi off (both bands). Works even while reading is paused.">Turn guest Wi-Fi off</button>
+<button class="sync-btn sm inline" id="wifi-guest-on-btn" type="button" title="Switches the router's guest Wi-Fi back on (both bands).">Turn guest Wi-Fi on</button>
+<button class="sync-btn sm inline" id="wifi-reboot-btn" type="button" title="Restarts the router. Internet and Wi-Fi drop for the whole house for a few minutes.">Reboot router</button>
+<span class="sync-status" id="wifi-status"></span>
+</div>
+<div class="settings-note wifi-confirm" id="wifi-confirm" hidden></div>
+<div id="wifi-stays"></div>
+<h3 style="margin:14px 0 6px;font-size:14px;">&#129529; Cleaner visits</h3>
+<div id="wifi-cleaners"></div>
+<details class="settings-subgroup wifi-devices-details" style="margin-top:12px;">
+<summary class="settings-note" style="margin:0;cursor:pointer;" id="wifi-devices-summary">Devices</summary>
+<div id="wifi-devices"></div>
+</details>
+</section>
+
+<section class="panel wide" id="letting-panel" data-tab="property">
+<div class="panel-head">
+<h2><span class="dot sage"></span>Letting income</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-finances-letting" title="Guide: how to use this panel">&#128214;</span>
+<span class="count-badge" id="letting-total"></span>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#letting-tax-settings" title="Letting tax — per-owner rate &amp; allowance">&#9881;</span>
+</div>
+<div class="settings-note" style="margin:0 0 10px;">Capture payment amounts on each booking, and they accrue here on the departure day.</div>
+<div id="letting-list"></div>
+<div class="sync-row" style="margin-top:12px;">
+<select id="letting-add-owner" class="mini"></select>
+<select id="letting-add-kind" class="mini" title="A payment is money that actually reached you. An adjustment moves the balance without any money changing hands — writing some off, or correcting a figure. A cancellation is a payout for a stay that never happened — like a payment or adjustment, typed in directly, either sign.">
+<option value="payment">Payment</option>
+<option value="adjustment">Adjustment</option>
+<option value="cancellation">Cancellation</option>
+<option value="earned">Earned (historic)</option>
+</select>
+<input type="number" step="0.01" id="letting-add-amount" class="settings-input" style="max-width:130px;" placeholder="Amount" title="For Payment, Adjustment and Cancellation this is what the balance moves by, either sign. For Earned (historic) it is the GROSS takings, and their share is applied.">
+<input type="date" id="letting-add-date" class="settings-input" style="max-width:130px;" title="The payout/accrual date -- defaults to today, edit directly rather than fixing it up on the row afterward. Used for statements and tax-year grouping only, not for occupancy or the nightly rate -- those come from check-in/nights below instead.">
+<span id="letting-add-earned-fields" style="display:none;">
+<select id="letting-add-listing" class="mini" title="Which listing (room) the stay was in. Picking one also picks its owner and uses that listing's share, so the stay lands on the right room in occupancy and the night-rate chart."></select>
+<input type="number" min="0" step="1" id="letting-add-nights" class="settings-input" style="max-width:70px;" placeholder="Nights" title="Nights this stay covered, if known now -- used for the average night rate and to split the gross across months on the chart. Can still be edited on the row afterward.">
+<input type="date" id="letting-add-start-date" class="settings-input" style="max-width:130px;" title="The real check-in date -- recommended whenever you know it, since it's what occupancy and the average night rate are actually based on. Leave it blank and nights get guessed backward from the payout date above instead, which is wrong whenever the payout didn't land on the real checkout.">
+</span>
+<span id="letting-add-platform-field" style="display:none;">
+<select id="letting-add-platform" class="mini" title="Which platform this actually happened through -- the chart above draws Other as a striped fill instead of solid.">
+<option value="airbnb">Airbnb</option>
+<option value="other">Other</option>
+</select>
+<input type="text" id="letting-add-guest" class="settings-input" style="max-width:150px;" placeholder="Guest name" title="Who stayed: the name shown on the row.">
+</span>
+<input type="text" id="letting-add-note" class="settings-input" style="max-width:220px;" placeholder="Description (what it was for)">
+<button class="sync-btn sm inline" id="letting-add-btn" type="button">Add</button>
+<span class="sync-status" id="letting-add-status"></span>
+</div>
+<div class="settings-note" style="margin:6px 0 0;"><strong>Earned (historic)</strong> is for what a listing took before you started tracking it here: enter the <em>gross</em> figure and their share is applied, the same way a stay would. For the other three, a <strong>negative</strong> amount reduces what they owe and a positive increases it &mdash; to wipe a balance, add the negative of it. The choice is only about what happened: a <strong>payment</strong> is money that reached you, an <strong>adjustment</strong> moves the balance without any, a <strong>cancellation</strong> is a payout for a stay that never happened. Months later that difference is the whole story, and the amount alone cannot tell you.</div>
+</section>
+
+<section class="panel wide" id="letting-analytics-panel" data-tab="property">
+<div class="panel-head">
+<h2><span class="dot teal"></span>Letting analytics</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="property" data-goto-target="#letting-panel" title="The ledger by owner">&#128200;</span>
+</div>
+<div class="settings-note" style="margin:0 0 10px;">How the lettings are doing: income by month, nightly rates, occupancy and booking pace. Read-only charts of what has happened (the ledger itself is in <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Letting income</span>, and what is expected next is in <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-forecast-panel">Letting forecast and pricing</span>).</div>
+<div class="sync-row" style="margin-top:8px;align-items:center;">
+<label style="font-size:12px;" title="What one clean costs -- charged at checkout against every stay's gross, plus another for every full 7 days (a longer stay needs a mid-stay clean too), before dividing by nights for the average night rate below. When two rooms are turned over the same day, the second room costs the extra-room figure in Settings, Booking evaluator, and the day's total is shared.">Cleaning cost £<input type="number" min="0" step="1" id="letting-cleaning-cost" class="settings-input" style="max-width:70px;"></label>
+</div>
+<div class="letting-chart-wrap">
+<div class="panel-subhead" style="margin:14px 0 6px;">
+<h2 style="font-size:13px;">Income by month</h2>
+</div>
+<details class="settings-subgroup panel-about"><summary>About this</summary>
+<div class="settings-note" style="margin:0 0 6px;">Opens on 15 months back and 6 forward. Drag the chart sideways (or swipe, or use &lsaquo; &rsaquo;) to move through the months, back years or up to 12 months ahead, where the hatched caps are the booking projection; 6m / 12m / 24m / 36m (or a pinch) zoom, and Now goes back. A stay spanning a month end has its income split across both by nights, so no month looks lumpy just because a booking happened to straddle it. Tick/untick below to choose which owners' groups, Mine included (or any combination), show in the stack -- each listing's own Owner/Share % decides which bucket its income lands in, not a blanket percentage. Each one's own Aggressive/Normal target adds up across whichever are ticked.</div>
+</details>
+<div class="letting-chart-legend" id="letting-chart-legend"></div>
+<div id="letting-chart-window"></div>
+<div class="chart-canvas-wrap">
+<canvas id="letting-chart-canvas"></canvas>
+</div>
+</div>
+<div class="letting-chart-wrap">
+<div class="panel-subhead" style="margin:14px 0 6px;">
+<h2 style="font-size:13px;">Average night rate by listing</h2>
+</div>
+<details class="settings-subgroup panel-about"><summary>About this</summary>
+<div class="settings-note" style="margin:0 0 6px;">Gross minus the cleaning cost above (charged once, plus again per full week of the stay), divided by nights, spread across every month a longer stay actually covers. Average: one line per listing. High/Low/Avg: one candle per ROOM per month (a room shared by two listings, like the En-Suite, counts as one) -- the vertical wick spans the cheapest to priciest stay that month, the tick marks the weighted average. The bottom third is occupancy by room -- nights actually booked (including upcoming stays and historic rows with no exact dates) as a share of the month, never more than 100% for a shared room, with each room's average stay length labelled above its bars where there's room to show it. Tick/untick below to choose which rate lines/candles show.</div>
+</details>
+<div class="chart-mode-toggle" id="night-rate-mode-toggle">
+<button type="button" class="chart-mode-btn active" data-night-rate-mode="average">Average</button>
+<button type="button" class="chart-mode-btn" data-night-rate-mode="candles">High / Low / Avg</button>
+</div>
+<div class="letting-chart-legend" id="night-rate-chart-legend"></div>
+<div id="night-rate-chart-window"></div>
+<div class="chart-canvas-wrap tall">
+<canvas id="night-rate-chart-canvas"></canvas>
+</div>
+<div class="letting-chart-legend" id="night-rate-occupancy-legend" style="flex-direction:row;flex-wrap:wrap;margin-top:4px;"></div>
+</div>
+</section>
+
+<section class="panel wide" id="letting-forecast-panel" data-tab="property">
+<div class="panel-head">
+<h2><span class="dot amber"></span>Letting forecast and pricing</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#booking-evaluator-settings" title="Booking evaluator settings (what the model assumes)">&#9881;</span>
+</div>
+<div class="settings-note" style="margin:0 0 10px;">What the booking model expects the free nights to earn, and what to change on Airbnb to fill them. Run the projection, then record any price cut or minimum stay you set on a void so the next run uses it. How well past projections held up is in the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#model-review">model review</span>, and each owner's Superhost outlook is in <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Letting income</span>.</div>
+<div id="dead-void-check"></div>
+</section>
+
+<section class="panel wide" id="price-breakdown-panel" data-tab="property">
+<div class="panel-head">
+<h2><span class="dot blue"></span>Price breakdown by night</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#booking-evaluator-settings" title="Booking evaluator settings (what the model assumes)">&#9881;</span>
+</div>
+<div class="settings-note" style="margin:0 0 10px;">Each of the next nights, step by step: the room's base rate, then season, weekday, rating stage, any event uplift, the booking discounts and, for an empty gap, the cut the booking model would make to fill it. The projection and void plans these come from are in <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-forecast-panel">Letting forecast and pricing</span>.</div>
+<details class="settings-subgroup" id="pb-details"><summary>Show the breakdown (runs the model)</summary>
+<div id="pb-root"></div>
+</details>
+</section>
+
+<section class="panel wide" id="loans-panel" data-tab="property">
+<div class="panel-head">
+<h2><span class="dot amber"></span>Loans from owners</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-finances-loans" title="Guide: how to use this panel">&#128214;</span>
+<span class="count-badge" id="loans-total"></span>
+</div>
+<div class="settings-note" style="margin:0 0 10px;">Money borrowed from a listing owner, in tranches. Interest runs daily on what's lent minus what they owe you on the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Airbnb ledger</span>, and each month's total is posted there on the 1st as a deduction.</div>
+<div id="loans-list"></div>
+<div class="sync-row" style="margin-top:12px;flex-wrap:wrap;align-items:flex-end;">
+<select id="loan-add-owner" class="mini" title="Whoever lent the money -- the same owners the Airbnb ledger already has"></select>
+<input type="number" min="0" step="0.01" id="loan-add-amount" class="settings-input" style="max-width:110px;" placeholder="Amount £">
+<label class="settings-note" style="margin:0;display:flex;flex-direction:column;gap:2px;">From<input type="date" id="loan-add-start" class="settings-input" style="max-width:140px;"></label>
+<label class="settings-note" style="margin:0;display:flex;flex-direction:column;gap:2px;">Repay<input type="date" id="loan-add-repay" class="settings-input" style="max-width:140px;"></label>
+<label class="settings-note" style="margin:0;display:flex;flex-direction:column;gap:2px;">% a year<input type="number" min="0" step="0.1" id="loan-add-rate" class="settings-input" style="max-width:80px;" value="10"></label>
+<button class="sync-btn sm inline" id="loan-add-btn" type="button">Add tranche</button>
+<span class="sync-status" id="loan-add-status"></span>
+</div>
+<div class="sync-row" style="margin-top:8px;">
+<button class="sync-btn sm inline" id="loan-recalc-btn" type="button" title="After editing a loan, clears the automatic interest rows and works them out again">Recalculate interest</button>
 </div>
 </section>
 
@@ -3379,7 +3380,7 @@ Allow deleting from Google Tasks once captured here
 <details class="settings-item" id="gmail-send-settings">
 <summary><h3>Gmail sending</h3></summary>
 <div class="settings-block">
-<div class="settings-note" style="margin:0 0 8px;">Gmail is read to find your emails. Sending mail from your account (the letting report's "Send via Gmail", on Finances) is a separate permission, off unless you turn it on here. Nothing is ever sent without you pressing Send on a confirm step that shows who it goes to.</div>
+<div class="settings-note" style="margin:0 0 8px;">Gmail is read to find your emails. Sending mail from your account (the letting report's "Send via Gmail", on Property) is a separate permission, off unless you turn it on here. Nothing is ever sent without you pressing Send on a confirm step that shows who it goes to.</div>
 <label class="settings-note" style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;">
 <input type="checkbox" id="gmail-send-toggle">
 Allow sending email from my Gmail (letting report)
@@ -3578,7 +3579,7 @@ Photos added before task attachments existed live only on the device that added 
 <details class="settings-item" id="climate-settings">
 <summary><h3>Climate sensors</h3></summary>
 <div class="settings-block">
-<div class="settings-note" style="margin:0 0 8px;">Which heating zone each Govee sensor sits in, so its humidity and temperature show on that zone's row on the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#heating-panel">Climate panel</span> and its line is paired with the thermostat's in History. A sensor with no zone gets its own row. With nothing chosen, a sensor is matched to a zone whose name contains its own, or the other way round.</div>
+<div class="settings-note" style="margin:0 0 8px;">Which heating zone each Govee sensor sits in, so its humidity and temperature show on that zone's row on the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#heating-panel">Climate panel</span> and its line is paired with the thermostat's in History. A sensor with no zone gets its own row. With nothing chosen, a sensor is matched to a zone whose name contains its own, or the other way round.</div>
 <div id="climate-settings-body"><div class="empty">Not read yet: press Refresh on the Climate panel.</div></div>
 </div>
 </details>
@@ -3845,7 +3846,7 @@ Same idea as Connections' ratings, a separate list (Taste/Health/Prep by default
 <details class="settings-item">
 <summary><h3>Keys</h3></summary>
 <div class="settings-block">
-<div class="settings-note" style="margin:0 0 10px;">One row per physical keyring &mdash; who currently has it, and who it's for, are set on the Airbnb panel (Overview tab); set what it is and which listing(s) it opens here.</div>
+<div class="settings-note" style="margin:0 0 10px;">One row per physical keyring &mdash; who currently has it, and who it's for, are set on the Airbnb panel (Property tab); set what it is and which listing(s) it opens here.</div>
 <div id="keys-settings"></div>
 <button class="add-btn" id="add-key-settings-btn" type="button" style="margin-top:8px;">Add keyring</button>
 </div>
@@ -4142,6 +4143,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-overview">Overview</span>
 <span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-planner">Planner</span>
 <span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-finances">Finances</span>
+<span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-property">Property</span>
 <span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-travel">Travel</span>
 <span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-shopping">Shopping</span>
 <span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-jobhunt">Job Hunt</span>
@@ -4531,7 +4533,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <details class="settings-item" id="guide-overview">
 <summary><h3>Overview</h3></summary>
 <div class="settings-block">
-<p class="settings-note" style="margin:0 0 10px;">The Overview tab is your morning view: the <strong>ticker</strong> strip above the tabs, then <strong>Nudges</strong>, <strong>Next Up</strong> (your calendars), <strong>Airbnb</strong>, <strong>Mail</strong>, <strong>Habits</strong> and <strong>Goals</strong>. A <strong>Questions from Claude</strong> panel appears at the top while Claude has questions on file for you. Mail has its own section: <span class="inline-goto-link" data-goto-tab="guide" data-goto-target="#guide-mail">Guide &rarr; Mail</span>.</p>
+<p class="settings-note" style="margin:0 0 10px;">The Overview tab is your morning view: the <strong>ticker</strong> strip above the tabs, then <strong>Nudges</strong>, <strong>Next Up</strong> (your calendars), <strong>Mail</strong>, <strong>Habits</strong> and <strong>Goals</strong>. A <strong>Questions from Claude</strong> panel appears at the top while Claude has questions on file for you. Mail has its own section: <span class="inline-goto-link" data-goto-tab="guide" data-goto-target="#guide-mail">Guide &rarr; Mail</span>.</p>
 <p class="settings-note" style="margin:0 0 10px;">You rarely need to press the Sync buttons. When you open the app it runs the Airbnb, Calendars and Mail syncs for you if they haven't run in the last 6 hours (the Calendars and Mail syncs also need you signed in to Google). Change how often, switch a sync off, or press <strong>Run due tasks now</strong> under <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#scheduled-tasks">Settings &rarr; Scheduled syncs</span>.</p>
 
 <details class="settings-subgroup" id="guide-overview-ticker">
@@ -4592,142 +4594,6 @@ Finds connections whose cover photo is missing or is really just the small place
 <li>Adding, moving or removing an item in Settings also refreshes the strip straight away.</li>
 </ol>
 <div class="guide-tip">There is no refresh button, and a phone left open all day keeps showing the morning's numbers. Each tile's tooltip gives the date of its figure.</div>
-</div>
-</details>
-
-<details class="settings-subgroup" id="guide-overview-airbnb">
-<summary>Airbnb bookings &amp; income</summary>
-
-<div class="guide-task">
-<div class="guide-q">How do I set up a listing?</div>
-<ol class="guide-steps">
-<li>Open <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#airbnb-listings">Settings &rarr; Airbnb listings</span> and press <strong>Add listing</strong>.</li>
-<li><strong>Label</strong>: what you call it. <strong>Calendar export URL</strong>: on Airbnb go to Calendar &rarr; Availability &rarr; Connect calendars &rarr; Export calendar and paste the link. Leave this blank for anything that isn't on Airbnb (a plumber, a cat sitter, a catch-all "Flat").</li>
-<li><strong>Prefix</strong> names the physical room (for example <code>ES-L</code>); give two listings for the same room the same prefix and the same <strong>Colour</strong>. The prefix is what lets Push to Google Calendar find an event you typed by hand instead of duplicating it.</li>
-<li><strong>External prefix</strong> (optional) is a second tag for bookings from outside Airbnb that you type into your Google Calendar (see below).</li>
-<li><strong>Owner</strong>: pick a contact, or type a name in the box under it if they aren't a contact. <strong>Share %</strong> is the part of each stay's income that owner owes you. Use <strong>+ schedule a change</strong> to set a new percentage (and an optional monthly cap in pounds) from a future date.</li>
-<li>Untick <strong>Needs cleaning</strong> for a space that isn't a guest let. That hides its cleaner chips and its checkout-clean reminders.</li>
-</ol>
-<div class="guide-tip">The &times; on a listing removes it and every booking stored for it, with no confirmation. Money already posted in Letting income stays where it is. A listing with no <strong>Owner</strong> still shows bookings, but its income never reaches Letting income.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I load my bookings?</div>
-<ol class="guide-steps">
-<li>Press <strong>&#8635; Sync</strong> in the Airbnb panel. Each listing's calendar is read and every stay that hasn't ended appears as a row: listing, dates and length.</li>
-<li>If a listing's feed fails, its error is shown at the top of the panel and in the status next to the button.</li>
-</ol>
-<div class="guide-tip">Airbnb's calendar gives dates only, never guest names or money. The next sections cover how names and income arrive. A cancelled stay drops off the list at the next Sync, and a finished one once its income has been posted (or 30 days after it ended). Reading the calendar needs <code>ics-proxy.php</code> uploaded next to <code>sync.php</code> on your web host, using the same secret; an error that mentions it, or "rejected the secret", means it isn't set up or doesn't match.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do guest names and payouts get filled in?</div>
-<ol class="guide-steps">
-<li>Sign in to Google (the button at the top of the page) and press <strong>&#8635; Sync</strong>.</li>
-<li>Sync reads your Airbnb "Reservation confirmed &ndash; <em>Name</em> arrives <em>date</em>" emails and puts the name on the one upcoming, unnamed booking arriving that day and month.</li>
-<li>If the email has a payout, the <strong>Income &pound;</strong> box is filled with the "You earn" figure too (only when it was blank). The status line says how many names and payouts were filled.</li>
-<li>A name in another script is converted to Latin letters and the original is kept in <strong>Notes</strong>. That needs your Anthropic key on <em>this</em> device: <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#anthropic-key-input">add it in Settings</span>.</li>
-</ol>
-<div class="guide-tip">Names are never overwritten, so type one yourself any time. If two bookings arrive on the same day and month, neither is filled. Only your most recent confirmation emails (the latest few dozen) are checked.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I record what a stay earned?</div>
-<ol class="guide-steps">
-<li>If the payout didn't arrive by email, type it into the <strong>Income &pound;</strong> box on the booking's row. Choose <strong>Airbnb</strong> or <strong>Other</strong> in the box beside it.</li>
-<li>On the checkout day the owner's share (Share %) is added to what they owe you in <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Finances &rarr; Letting income</span>. Entering income on or after the checkout day posts it straight away.</li>
-</ol>
-<div class="guide-tip">A stay stays in the list for up to 30 days after it ends, until its income has been posted, so you can still type the figure in. After that, use <strong>Earned (historic)</strong> at the bottom of Letting income. The owner must be set on the listing, or nothing is posted.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do cancellations and refunds get recorded?</div>
-<ol class="guide-steps">
-<li>Sign in to Google and press <strong>&#8635; Sync</strong>. Sync reads Airbnb's "Cancelled: Reservation&hellip;" emails and posts the revised payout to Letting income as a <em>cancellation</em> entry (the owner's share, dated the day after check-in).</li>
-<li>It also reads "You've sent &pound;X GBP to <em>Name</em>" refund emails and posts a negative <em>refund</em> entry, dated the day the email was sent.</li>
-<li>The status line after Sync says how many were posted and, for any it couldn't place, the guest and the reason.</li>
-</ol>
-<div class="guide-tip">Each email is only posted once. Cancellation payouts and refunds both go to the listing's owner. If a listing has no owner, the status line says so and the email is tried again at the next Sync once you have set one under <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#airbnb-listings">Settings &rarr; Airbnb listings</span>. If you are signed out of Google, the status line says that names, cancellations, refunds and cleaner events were not checked.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">What is "Guest refunds waiting to be assigned"?</div>
-<ol class="guide-steps">
-<li>When Sync finds a refund but can't tell which owner it belongs to, a card appears at the top of the Airbnb panel with the guest, amount, stay dates, a link to the email and the reason.</li>
-<li>Pick the owner from <strong>Charge to&hellip;</strong> (the owners already on your ledger) and press <strong>Post</strong>. The refund goes into Letting income dated the day it was sent.</li>
-<li>Press &times; to leave a refund off the ledger.</li>
-</ol>
-<div class="guide-tip">A refund is matched by its stay dates. It still finds a stay that has since finished or been cancelled, and falls back to that guest's cancellation entry. Refunds in other currencies, or in an email layout Sync doesn't recognise, are reported once in the status line and don't get a card.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I add a booking that isn't on Airbnb (a visit, a plumber)?</div>
-<ol class="guide-steps">
-<li>In the row under the booking list choose the <strong>listing</strong> (a listing with no calendar URL works as a plain diary), type <strong>Who</strong>, pick the first day, and leave the last day blank for a single day.</li>
-<li>Press <strong>Add booking</strong>. It shows in the list, on the Planner and in the reminders like any other.</li>
-<li>Press &times; on the row to delete it. Only bookings you added by hand have the &times;.</li>
-</ol>
-<div class="guide-tip">The delete has no confirmation and a deleted booking can't come back.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I show bookings in Google Calendar?</div>
-<ol class="guide-steps">
-<li>Sign in to Google, then turn on <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#calendar-write-toggle">Allow creating events in Google Calendar</span> and sign out and back in.</li>
-<li>Pick a calendar in the <strong>Push to&hellip;</strong> box next to Sync.</li>
-<li>Press <strong>Push</strong> on a booking. It becomes <strong>Pushed &#10003;</strong>. The event is titled with the listing's prefix and the guest's name, runs from 3pm on check-in to 11am on check-out, and carries the listing and your notes in its description.</li>
-<li>A one-day visit (first and last day the same) is pushed as an all-day event.</li>
-</ol>
-<div class="guide-tip">If your calendar already has an event whose title contains the listing's prefix and whose dates match exactly, Push links to it instead of creating a duplicate. If several events nearby mention the prefix, it stops and tells you to tidy them. If you delete a pushed event in Google, the next Sync marks the booking as needing a push again. A pushed event isn't updated when the booking's dates change later, and there is no way to remove it from here.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I record who is cleaning?</div>
-<ol class="guide-steps">
-<li>Choose a <strong>Push to&hellip;</strong> calendar and keep <strong>Needs cleaning</strong> ticked on the listing. Each booking then shows <strong>Check-in clean: TBC</strong> and <strong>Check-out clean: TBC</strong>.</li>
-<li>Click a TBC chip, type <strong>Who</strong>, adjust the date (it starts on the check-in or check-out day) and press <strong>Add</strong>. An event called <code>Cleaner - Name</code> is created on that calendar.</li>
-<li>Events you type into the same calendar as <code>Cleaner - Name</code> are picked up at the next Sync and fill the chip when they fall up to four days before check-in, or up to four days after check-out.</li>
-</ol>
-<div class="guide-tip">Adding a cleaner needs the same Google Calendar permission as Push. A cleaner event doesn't count if another stay on the same listing sits between it and the stay.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I bring in bookings from a friend or another platform?</div>
-<ol class="guide-steps">
-<li>Give the listing an <strong>External prefix</strong> (for example <code>ES-Lg</code>) in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#airbnb-listings">Settings &rarr; Airbnb listings</span>, and choose the calendar in the <strong>Push to&hellip;</strong> box. That is the calendar Sync searches.</li>
-<li>In Google Calendar, on the calendar you push to, create an event whose title is the prefix, a dash, colon or bar, then the name: <code>ES-Lg - Jane Doe</code>.</li>
-<li>Press <strong>&#8635; Sync</strong>. The event appears as a booking marked <strong>External &#10003;</strong>, with the name taken from the title.</li>
-</ol>
-<div class="guide-tip">Sync looks 180 days ahead. Delete or rename the event and the booking goes at the next Sync.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I keep track of keys?</div>
-<ol class="guide-steps">
-<li>Open <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#keys-settings">Settings &rarr; Keys</span>, press <strong>Add keyring</strong> and give it a label, what's on it and the listings it opens.</li>
-<li>In the Airbnb panel, a keyring that isn't earmarked for any booking sits in the <strong>Keys</strong> list at the bottom. Drag it onto a booking to earmark it. Drag the same keyring onto a later booking to earmark it there too.</li>
-<li>Click the letter on a keyring to change who has it: <strong>M</strong> you, <strong>C</strong> concierge, <strong>G</strong> guest, <strong>L</strong> cleaner, <strong>W</strong> workman, <strong>O</strong> other. L, W and O also ask <strong>Who</strong>.</li>
-<li>On a booking, only the earliest earmarked stay shows the real holder; later ones read <strong>Pending</strong>. The &times; on a keyring chip un-earmarks it.</li>
-</ol>
-<div class="guide-tip">Dragging is the only way to earmark a keyring, so it needs a mouse or a device that supports dragging. You get a reminder the day before check-in if the key isn't with the guest, and again after check-out if it still shows as with the guest. Hover a keyring for its contents and listings.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I get suggestions for raising my rates?</div>
-<ol class="guide-steps">
-<li>Press <strong>Rate review now</strong> under the Sync row (needs your Anthropic key). It searches the web for real London events over the next 13 months.</li>
-<li>One task, <em>Airbnb rate review</em>, is added to <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#tasks-panel">Tasks</span> with a subtask for each date range, listing, suggested uplift and reason.</li>
-<li>Tick each subtask once you've changed the rate on Airbnb, or decided not to. Ticked ranges aren't suggested again.</li>
-</ol>
-<div class="guide-tip">It also runs by itself roughly every three months when you open the app.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">Where else do bookings show up?</div>
-<ul class="guide-steps">
-<li>On the <span class="inline-goto-link" data-goto-tab="planner" data-goto-target="#planner-panel">Planner</span>, each occupied day carries a coloured stripe per listing (hover for the listing and guest).</li>
-<li>In <strong>Nudges</strong>: a clean to arrange up to two days before checkout, a guest arriving tomorrow or today, and the key reminders above.</li>
-</ul>
 </div>
 </details>
 
@@ -5168,7 +5034,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <details class="settings-item" id="guide-finances">
 <summary><h3>Finances</h3></summary>
 <div class="settings-block">
-<p class="settings-note" style="margin:0 0 10px;">The Finances tab holds nine panels: <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#accounts-panel">Accounts</span>, <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Letting income</span> (the ledger by owner), <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-analytics-panel">Letting analytics</span> (income, rates, occupancy and pace charts), <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-forecast-panel">Letting forecast and pricing</span> (the projection, void plans and booking evaluator), <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#loans-panel">Loans from owners</span>, <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#switch-offers-panel">Switch opportunities</span>, <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#vouchers-panel">Vouchers &amp; Credits</span>, <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#loyalty-balances-panel">Loyalty balances</span> and <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#subscriptions-panel">Subscriptions</span>. Each job below says which panel to use.</p>
+<p class="settings-note" style="margin:0 0 10px;">The Finances tab holds: <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#accounts-panel">Accounts</span>, <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#switch-offers-panel">Switch opportunities</span>, <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#vouchers-panel">Vouchers &amp; Credits</span>, <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#loyalty-balances-panel">Loyalty balances</span> and <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#subscriptions-panel">Subscriptions</span>. The lettings are on <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Property</span>. Each job below says which panel to use.</p>
 
 <details class="settings-subgroup" id="guide-finances-moneyplan">
 <summary>Money plan: income and outgoings by month</summary>
@@ -5334,157 +5200,6 @@ Finds connections whose cover photo is missing or is really just the small place
 </div>
 </details>
 
-<details class="settings-subgroup" id="guide-finances-letting">
-<summary>Letting income &amp; owner reports</summary>
-
-<div class="guide-task">
-<div class="guide-q">How do I set up someone who owes me a share of a listing?</div>
-<ol class="guide-steps">
-<li>Go to <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#airbnb-listings">Settings &rarr; Finances &rarr; Airbnb listings</span> and find the listing's row.</li>
-<li>Choose the person under <strong>Owner</strong>, or type a name in the box marked "or a name" if they aren't a connection. An owner called <strong>Phil</strong> counts as you: no balance owed and no report.</li>
-<li>Set <strong>Share %</strong>: the part of each stay's takings the owner owes you.</li>
-<li>To change the split from a future date, or to limit it, open <strong>+ schedule a change</strong>, set the date, the %, and optionally <strong>Cap £</strong>, then press <strong>Add</strong>. The cap is the most the owner keeps in one calendar month, across all their bookings — they hold the payout and owe you everything above it. (Before November 2026 it was the most they owed you.)</li>
-</ol>
-<div class="guide-tip">A stay on a listing with no owner never shows in Letting income at all. A change that has already taken effect can't be removed; a future one has an &times;.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How does a stay turn into money owed?</div>
-<ol class="guide-steps">
-<li>In the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#airbnb-panel">Airbnb panel</span> on Overview, type what the stay earned in the booking's <strong>Income &pound;</strong> box. If you're signed in to Google, <strong>Sync</strong> at the top of the panel also fills in the guest name and the payout from Airbnb's confirmation emails for bookings that don't have a guest name yet.</li>
-<li>Choose <strong>Airbnb</strong> or <strong>Other</strong> on the booking if it didn't come through Airbnb.</li>
-<li>On the checkout day, a row appears under the owner's name in <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Letting income</span>, dated that day, showing the guest, the stay's total takings and the owner's share (Share %, limited by any cap). Their balance goes up by the share.</li>
-<li>Stays still to come, or finished but waiting on an income figure, are listed in <strong>Upcoming / awaiting payout</strong> beneath the ledger as a preview. They don't count until they become rows.</li>
-</ol>
-<div class="guide-tip">Rows are created when you open the dashboard, and straight away when you type income on a stay that has already ended. If you leave the dashboard open across checkout, reload to see it. Deleting such a row with its &times; (you are asked to confirm) also clears the income on the booking so it stays deleted; type the income again to charge it again.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I record a payment, a write-off or money from before I started?</div>
-<ol class="guide-steps">
-<li>Under the ledger, pick who it's for, choose the kind, type the <strong>Amount</strong>, check the date, add a note, and press <strong>Add</strong>.</li>
-<li><strong>Payment</strong>: money that really moved. Enter a negative amount when they pay you, a positive one when you hand them money.</li>
-<li><strong>Adjustment</strong>: changes the balance with no money moving, such as writing something off. To clear a balance, add the negative of it.</li>
-<li><strong>Cancellation</strong>: a payout for a stay that never happened. The amount is exactly what the balance moves by, so apply the share yourself.</li>
-<li><strong>Earned (historic)</strong>: what a listing took before you used the dashboard. Type the <em>gross</em> takings; the share is applied for you. Nights and Check-in date are optional but make the charts accurate.</li>
-</ol>
-<div class="guide-tip">Pick the kind for what happened, not for the sign, because months later the kind is the only record of why the balance moved. Every row's date is editable, and its note shows the stay it came from.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">What are the other kinds of row in an owner's ledger?</div>
-<ol class="guide-steps">
-<li><strong>Cancellation</strong> and <strong>Refund</strong> rows also come from Airbnb's emails when you press <strong>Sync</strong> in the Airbnb panel. A cancellation payout is added with the owner's share and dated the day after check-in. A refund you sent a guest is added as a negative row dated the day Airbnb emailed it.</li>
-<li>Any refund Sync can't match to an owner is listed in the Airbnb panel under <strong>Guest refunds waiting to be assigned</strong>. Choose who it's charged to and press <strong>Post</strong>, or press &times; to leave it off the ledger. Setting the listing's owner in Settings and pressing Sync again also posts it.</li>
-<li><strong>Monthly cap</strong> rows (an adjustment) and <strong>Loan interest</strong> rows are worked out for you and can't be edited or deleted.</li>
-</ol>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How does the monthly cap work?</div>
-<ol class="guide-steps">
-<li>Set a <strong>Cap £</strong> on a listing's share rule (see the first job in this section).</li>
-<li>Each stay books its plain share. The part the owner keeps (the booking total minus that share) is added up per month, using the day the guest paid, or the checkout month if no pay date is set (the <strong>date box</strong> on each Airbnb reservation row). If it comes to more than the cap, a <strong>keeps up to &pound;N</strong> adjustment row adds the excess to what they owe you. The cap is used up in order, so a stay in a month that is already full owes its whole share, and nothing is ever reversed.</li>
-<li>This applies to stays checking out from 1 November 2026. Earlier rows keep the old rule, because those months were already settled.</li>
-<li>Bookings, cancellation payouts and historic earned rows count towards the cap. Refunds and payments don't.</li>
-</ol>
-<div class="guide-tip">The adjustment is recalculated whenever rows change, so editing a date or deleting a stay can add, change or remove it. If an owner has several listings with caps, the first listing with a cap in force that month decides it.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I fix a row's check-in date, nights, listing or platform?</div>
-<ol class="guide-steps">
-<li>Press the small <strong>&#9656;</strong> at the end of the row to open its details. The arrow appears only on rows that have something to edit.</li>
-<li>Edit <strong>Check-in</strong>, <strong>Nights</strong>, <strong>Listing</strong> (a hand-added "Earned" row can be given its listing) or <strong>Platform</strong>. The date at the start of the row is the payout date, used for statements and tax years.</li>
-</ol>
-<div class="guide-tip">Nights and check-in drive the night-rate chart and the split of income across months. The Airbnb logo on a row means the platform is Airbnb.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I fold away an owner I'm not working on?</div>
-<ol class="guide-steps">
-<li>Click the owner's name and balance line to collapse their ledger; click again to open it. Each device remembers what you folded.</li>
-</ol>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I see tax by year?</div>
-<ol class="guide-steps">
-<li>Go to <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#letting-tax-settings">Settings &rarr; Finances &rarr; Letting tax</span>, add each owner by name, and set their tax <strong>Rate</strong> % and <strong>Allowance &pound;</strong>.</li>
-<li>Under each owner in Letting income, <strong>By tax year</strong> lists each UK tax year (6 April to 5 April): revenue, the part over the allowance, tax due at their rate, and what's left.</li>
-<li>A row counts in the year of its own date, so set the real payout date on a row if it fell either side of 6 April.</li>
-</ol>
-<div class="guide-tip">Revenue is the gross takings on bookings, email cancellation payouts and historic "Earned" rows. A cancellation you typed in by hand, a refund, a payment or an adjustment isn't counted, and refunds aren't taken off revenue.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I send an owner their monthly report?</div>
-<ol class="guide-steps">
-<li>Under the owner's name in Letting income, pick the month in the box beside <strong>Generate report</strong>. Leave it blank for last month. Owners who count as you have no report.</li>
-<li>Press <strong>Generate report</strong>. A PDF named <code>letting-report-&lt;name&gt;-&lt;YYYY-MM&gt;.pdf</code> downloads.</li>
-<li>To send it, press <strong>Open email draft</strong> (it opens a prefilled message; attach the downloaded PDF yourself), or <strong>Send via Telegram</strong>, which appears only when the owner is a connection with a linked Telegram chat.</li>
-</ol>
-<div class="guide-tip">The report is written for the owner to read: "you" is them and "Dad" is you. It holds a summary of the period, the share rules in force, <strong>Your loans to Dad</strong> when they've lent you money (see Loans), a statement with a running balance, and the income and night-rate charts.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How do I read the two charts?</div>
-<ol class="guide-steps">
-<li><strong>Income by month</strong> covers 15 months back and 6 forward. A stay across a month end is split by nights. Tick or untick each person to include them in the stack; each person's <strong>Agg &pound;</strong> and <strong>Normal &pound;</strong> boxes set their monthly targets, which add up across whoever is ticked. Stripes mean "Other" platform income.</li>
-<li><strong>Average night rate by listing</strong> is gross minus the cleaning cost, divided by nights. Set what one clean costs in <strong>Cleaning cost &pound;</strong> (it's charged once per stay, plus once more per full 7 nights). <strong>Average</strong> draws a line per listing; <strong>High / Low / Avg</strong> draws a candle per room per month, with occupancy below.</li>
-</ol>
-</div>
-</details>
-
-<details class="settings-subgroup" id="guide-finances-loans">
-<summary>Loans from owners</summary>
-
-<div class="guide-task">
-<div class="guide-q">How do I record money I've borrowed from an owner?</div>
-<ol class="guide-steps">
-<li>In <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#loans-panel">Loans from owners</span>, choose the lender in the first box. It lists people who have a listing or ledger entry in Letting income; to borrow from anyone else, add them to a listing first.</li>
-<li>Type the <strong>Amount &pound;</strong>, set <strong>From</strong> (the day you receive it) and <strong>Repay</strong> (the day you pay it back), and check <strong>% a year</strong> (it starts at 10).</li>
-<li>Press <strong>Add tranche</strong>. Add one tranche for each separate sum and repayment date.</li>
-</ol>
-<div class="guide-tip">Each tranche shows <strong>upcoming</strong>, <strong>active</strong> or <strong>repaid</strong>. Amount, dates and rate can be edited in place; &times; removes a tranche. The panel heading shows the total currently borrowed.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How is interest worked out?</div>
-<ol class="guide-steps">
-<li>Each day, interest runs on what's lent to you minus what that owner owes you on the Airbnb ledger that day (never below zero). The rate is a yearly % divided by 365. A tranche stops earning on its <strong>Repay</strong> date.</li>
-<li>The Airbnb balance is set against the tranche due back soonest first, so the longer-dated loans are what stay outstanding. Each tranche earns its own rate on its own remaining part.</li>
-<li>If you already owe the owner through the ledger (their balance is negative), that amount is charged interest as well, at the average rate.</li>
-<li>Under the lender's name the panel shows what's lent today, what they owe you on the Airbnb ledger, what's interest-bearing right now, interest so far this month and interest posted to date.</li>
-</ol>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">When does the interest reach the ledger?</div>
-<ol class="guide-steps">
-<li>When the dashboard opens on or after the 1st of a month, the previous month's interest is added to that owner's Letting income ledger as a negative <strong>Interest</strong> row dated the 1st, titled "Loan interest, &lt;Month Year&gt;". It reduces what they owe you.</li>
-<li>Missed months (the dashboard wasn't opened) are all posted next time, oldest first, each one counted after the one before it.</li>
-<li>Once interest is on the ledger it counts towards later months' interest too, so interest compounds monthly.</li>
-</ol>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">I changed or removed a tranche. How do I fix the interest already posted?</div>
-<ol class="guide-steps">
-<li>Press <strong>Recalculate interest</strong> and confirm. It removes every automatic interest row and works them out again from the loans as they are now.</li>
-</ol>
-<div class="guide-tip">Adding a tranche posts interest for any completed months by itself. Editing or deleting one does not, and the panel reminds you to use Recalculate (deleting asks you to confirm first). Paying a tranche back early isn't a separate action: set its <strong>Repay</strong> date to the day it was repaid, then Recalculate. The loan sums themselves aren't kept in the ledger, so if you settle by netting against Airbnb money, record that as a <strong>Payment</strong> row.</div>
-</div>
-
-<div class="guide-task">
-<div class="guide-q">How does the owner see all this?</div>
-<ol class="guide-steps">
-<li>Their monthly report (see Letting income) has a <strong>Your loans to Dad</strong> section: what's owed to them at the start and end of the period, the interest for the period, and a table per tranche showing the Airbnb offset, what's still owed at each end, and the interest.</li>
-<li>"Owed to you" is the loans (after the Airbnb offset), plus interest already taken off their balance, plus this month's interest that isn't taken off until the 1st.</li>
-</ol>
-</div>
-</details>
-
 <details class="settings-subgroup" id="guide-finances-loyalty">
 <summary>Loyalty balances</summary>
 
@@ -5576,6 +5291,301 @@ Finds connections whose cover photo is missing or is really just the small place
 <ol class="guide-steps">
 <li>In the subscription's row choose the account from the drop-down (it reads "Not linked to an account" until you do).</li>
 <li>Tick <strong>Free with it</strong> if the account includes it as a perk. The cost box is then disabled, and the account's card lists it as something you'd lose by closing the account.</li>
+</ol>
+</div>
+</details>
+
+</div>
+</details>
+
+<details class="settings-item" id="guide-property">
+<summary><h3>Property</h3></summary>
+<div class="settings-block">
+<p class="settings-note" style="margin:0 0 10px;">The Property tab holds everything about the home and the lettings: <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-panel">Airbnb</span> (stays, cleaners and keys), <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#heating-panel">Climate</span>, <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#blinds-panel">Blinds</span>, <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#wifi-panel">Wi-Fi arrivals</span>, <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Letting income</span> (the ledger by owner), <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-analytics-panel">Letting analytics</span> (income, rates, occupancy and pace charts), <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-forecast-panel">Letting forecast and pricing</span> (the projection, void plans and booking evaluator), <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#price-breakdown-panel">Price breakdown by night</span> and <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#loans-panel">Loans from owners</span>.</p>
+
+<details class="settings-subgroup" id="guide-overview-airbnb">
+<summary>Airbnb bookings &amp; income</summary>
+
+<div class="guide-task">
+<div class="guide-q">How do I set up a listing?</div>
+<ol class="guide-steps">
+<li>Open <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#airbnb-listings">Settings &rarr; Airbnb listings</span> and press <strong>Add listing</strong>.</li>
+<li><strong>Label</strong>: what you call it. <strong>Calendar export URL</strong>: on Airbnb go to Calendar &rarr; Availability &rarr; Connect calendars &rarr; Export calendar and paste the link. Leave this blank for anything that isn't on Airbnb (a plumber, a cat sitter, a catch-all "Flat").</li>
+<li><strong>Prefix</strong> names the physical room (for example <code>ES-L</code>); give two listings for the same room the same prefix and the same <strong>Colour</strong>. The prefix is what lets Push to Google Calendar find an event you typed by hand instead of duplicating it.</li>
+<li><strong>External prefix</strong> (optional) is a second tag for bookings from outside Airbnb that you type into your Google Calendar (see below).</li>
+<li><strong>Owner</strong>: pick a contact, or type a name in the box under it if they aren't a contact. <strong>Share %</strong> is the part of each stay's income that owner owes you. Use <strong>+ schedule a change</strong> to set a new percentage (and an optional monthly cap in pounds) from a future date.</li>
+<li>Untick <strong>Needs cleaning</strong> for a space that isn't a guest let. That hides its cleaner chips and its checkout-clean reminders.</li>
+</ol>
+<div class="guide-tip">The &times; on a listing removes it and every booking stored for it, with no confirmation. Money already posted in Letting income stays where it is. A listing with no <strong>Owner</strong> still shows bookings, but its income never reaches Letting income.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I load my bookings?</div>
+<ol class="guide-steps">
+<li>Press <strong>&#8635; Sync</strong> in the Airbnb panel. Each listing's calendar is read and every stay that hasn't ended appears as a row: listing, dates and length.</li>
+<li>If a listing's feed fails, its error is shown at the top of the panel and in the status next to the button.</li>
+</ol>
+<div class="guide-tip">Airbnb's calendar gives dates only, never guest names or money. The next sections cover how names and income arrive. A cancelled stay drops off the list at the next Sync, and a finished one once its income has been posted (or 30 days after it ended). Reading the calendar needs <code>ics-proxy.php</code> uploaded next to <code>sync.php</code> on your web host, using the same secret; an error that mentions it, or "rejected the secret", means it isn't set up or doesn't match.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do guest names and payouts get filled in?</div>
+<ol class="guide-steps">
+<li>Sign in to Google (the button at the top of the page) and press <strong>&#8635; Sync</strong>.</li>
+<li>Sync reads your Airbnb "Reservation confirmed &ndash; <em>Name</em> arrives <em>date</em>" emails and puts the name on the one upcoming, unnamed booking arriving that day and month.</li>
+<li>If the email has a payout, the <strong>Income &pound;</strong> box is filled with the "You earn" figure too (only when it was blank). The status line says how many names and payouts were filled.</li>
+<li>A name in another script is converted to Latin letters and the original is kept in <strong>Notes</strong>. That needs your Anthropic key on <em>this</em> device: <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#anthropic-key-input">add it in Settings</span>.</li>
+</ol>
+<div class="guide-tip">Names are never overwritten, so type one yourself any time. If two bookings arrive on the same day and month, neither is filled. Only your most recent confirmation emails (the latest few dozen) are checked.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I record what a stay earned?</div>
+<ol class="guide-steps">
+<li>If the payout didn't arrive by email, type it into the <strong>Income &pound;</strong> box on the booking's row. Choose <strong>Airbnb</strong> or <strong>Other</strong> in the box beside it.</li>
+<li>On the checkout day the owner's share (Share %) is added to what they owe you in <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Property &rarr; Letting income</span>. Entering income on or after the checkout day posts it straight away.</li>
+</ol>
+<div class="guide-tip">A stay stays in the list for up to 30 days after it ends, until its income has been posted, so you can still type the figure in. After that, use <strong>Earned (historic)</strong> at the bottom of Letting income. The owner must be set on the listing, or nothing is posted.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do cancellations and refunds get recorded?</div>
+<ol class="guide-steps">
+<li>Sign in to Google and press <strong>&#8635; Sync</strong>. Sync reads Airbnb's "Cancelled: Reservation&hellip;" emails and posts the revised payout to Letting income as a <em>cancellation</em> entry (the owner's share, dated the day after check-in).</li>
+<li>It also reads "You've sent &pound;X GBP to <em>Name</em>" refund emails and posts a negative <em>refund</em> entry, dated the day the email was sent.</li>
+<li>The status line after Sync says how many were posted and, for any it couldn't place, the guest and the reason.</li>
+</ol>
+<div class="guide-tip">Each email is only posted once. Cancellation payouts and refunds both go to the listing's owner. If a listing has no owner, the status line says so and the email is tried again at the next Sync once you have set one under <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#airbnb-listings">Settings &rarr; Airbnb listings</span>. If you are signed out of Google, the status line says that names, cancellations, refunds and cleaner events were not checked.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">What is "Guest refunds waiting to be assigned"?</div>
+<ol class="guide-steps">
+<li>When Sync finds a refund but can't tell which owner it belongs to, a card appears at the top of the Airbnb panel with the guest, amount, stay dates, a link to the email and the reason.</li>
+<li>Pick the owner from <strong>Charge to&hellip;</strong> (the owners already on your ledger) and press <strong>Post</strong>. The refund goes into Letting income dated the day it was sent.</li>
+<li>Press &times; to leave a refund off the ledger.</li>
+</ol>
+<div class="guide-tip">A refund is matched by its stay dates. It still finds a stay that has since finished or been cancelled, and falls back to that guest's cancellation entry. Refunds in other currencies, or in an email layout Sync doesn't recognise, are reported once in the status line and don't get a card.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I add a booking that isn't on Airbnb (a visit, a plumber)?</div>
+<ol class="guide-steps">
+<li>In the row under the booking list choose the <strong>listing</strong> (a listing with no calendar URL works as a plain diary), type <strong>Who</strong>, pick the first day, and leave the last day blank for a single day.</li>
+<li>Press <strong>Add booking</strong>. It shows in the list, on the Planner and in the reminders like any other.</li>
+<li>Press &times; on the row to delete it. Only bookings you added by hand have the &times;.</li>
+</ol>
+<div class="guide-tip">The delete has no confirmation and a deleted booking can't come back.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I show bookings in Google Calendar?</div>
+<ol class="guide-steps">
+<li>Sign in to Google, then turn on <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#calendar-write-toggle">Allow creating events in Google Calendar</span> and sign out and back in.</li>
+<li>Pick a calendar in the <strong>Push to&hellip;</strong> box next to Sync.</li>
+<li>Press <strong>Push</strong> on a booking. It becomes <strong>Pushed &#10003;</strong>. The event is titled with the listing's prefix and the guest's name, runs from 3pm on check-in to 11am on check-out, and carries the listing and your notes in its description.</li>
+<li>A one-day visit (first and last day the same) is pushed as an all-day event.</li>
+</ol>
+<div class="guide-tip">If your calendar already has an event whose title contains the listing's prefix and whose dates match exactly, Push links to it instead of creating a duplicate. If several events nearby mention the prefix, it stops and tells you to tidy them. If you delete a pushed event in Google, the next Sync marks the booking as needing a push again. A pushed event isn't updated when the booking's dates change later, and there is no way to remove it from here.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I record who is cleaning?</div>
+<ol class="guide-steps">
+<li>Choose a <strong>Push to&hellip;</strong> calendar and keep <strong>Needs cleaning</strong> ticked on the listing. Each booking then shows <strong>Check-in clean: TBC</strong> and <strong>Check-out clean: TBC</strong>.</li>
+<li>Click a TBC chip, type <strong>Who</strong>, adjust the date (it starts on the check-in or check-out day) and press <strong>Add</strong>. An event called <code>Cleaner - Name</code> is created on that calendar.</li>
+<li>Events you type into the same calendar as <code>Cleaner - Name</code> are picked up at the next Sync and fill the chip when they fall up to four days before check-in, or up to four days after check-out.</li>
+</ol>
+<div class="guide-tip">Adding a cleaner needs the same Google Calendar permission as Push. A cleaner event doesn't count if another stay on the same listing sits between it and the stay.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I bring in bookings from a friend or another platform?</div>
+<ol class="guide-steps">
+<li>Give the listing an <strong>External prefix</strong> (for example <code>ES-Lg</code>) in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#airbnb-listings">Settings &rarr; Airbnb listings</span>, and choose the calendar in the <strong>Push to&hellip;</strong> box. That is the calendar Sync searches.</li>
+<li>In Google Calendar, on the calendar you push to, create an event whose title is the prefix, a dash, colon or bar, then the name: <code>ES-Lg - Jane Doe</code>.</li>
+<li>Press <strong>&#8635; Sync</strong>. The event appears as a booking marked <strong>External &#10003;</strong>, with the name taken from the title.</li>
+</ol>
+<div class="guide-tip">Sync looks 180 days ahead. Delete or rename the event and the booking goes at the next Sync.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I keep track of keys?</div>
+<ol class="guide-steps">
+<li>Open <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#keys-settings">Settings &rarr; Keys</span>, press <strong>Add keyring</strong> and give it a label, what's on it and the listings it opens.</li>
+<li>In the Airbnb panel, a keyring that isn't earmarked for any booking sits in the <strong>Keys</strong> list at the bottom. Drag it onto a booking to earmark it. Drag the same keyring onto a later booking to earmark it there too.</li>
+<li>Click the letter on a keyring to change who has it: <strong>M</strong> you, <strong>C</strong> concierge, <strong>G</strong> guest, <strong>L</strong> cleaner, <strong>W</strong> workman, <strong>O</strong> other. L, W and O also ask <strong>Who</strong>.</li>
+<li>On a booking, only the earliest earmarked stay shows the real holder; later ones read <strong>Pending</strong>. The &times; on a keyring chip un-earmarks it.</li>
+</ol>
+<div class="guide-tip">Dragging is the only way to earmark a keyring, so it needs a mouse or a device that supports dragging. You get a reminder the day before check-in if the key isn't with the guest, and again after check-out if it still shows as with the guest. Hover a keyring for its contents and listings.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I get suggestions for raising my rates?</div>
+<ol class="guide-steps">
+<li>Press <strong>Rate review now</strong> under the Sync row (needs your Anthropic key). It searches the web for real London events over the next 13 months.</li>
+<li>One task, <em>Airbnb rate review</em>, is added to <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#tasks-panel">Tasks</span> with a subtask for each date range, listing, suggested uplift and reason.</li>
+<li>Tick each subtask once you've changed the rate on Airbnb, or decided not to. Ticked ranges aren't suggested again.</li>
+</ol>
+<div class="guide-tip">It also runs by itself roughly every three months when you open the app.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">Where else do bookings show up?</div>
+<ul class="guide-steps">
+<li>On the <span class="inline-goto-link" data-goto-tab="planner" data-goto-target="#planner-panel">Planner</span>, each occupied day carries a coloured stripe per listing (hover for the listing and guest).</li>
+<li>In <strong>Nudges</strong>: a clean to arrange up to two days before checkout, a guest arriving tomorrow or today, and the key reminders above.</li>
+</ul>
+</div>
+</details>
+
+<details class="settings-subgroup" id="guide-finances-letting">
+<summary>Letting income &amp; owner reports</summary>
+
+<div class="guide-task">
+<div class="guide-q">How do I set up someone who owes me a share of a listing?</div>
+<ol class="guide-steps">
+<li>Go to <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#airbnb-listings">Settings &rarr; Finances &rarr; Airbnb listings</span> and find the listing's row.</li>
+<li>Choose the person under <strong>Owner</strong>, or type a name in the box marked "or a name" if they aren't a connection. An owner called <strong>Phil</strong> counts as you: no balance owed and no report.</li>
+<li>Set <strong>Share %</strong>: the part of each stay's takings the owner owes you.</li>
+<li>To change the split from a future date, or to limit it, open <strong>+ schedule a change</strong>, set the date, the %, and optionally <strong>Cap £</strong>, then press <strong>Add</strong>. The cap is the most the owner keeps in one calendar month, across all their bookings — they hold the payout and owe you everything above it. (Before November 2026 it was the most they owed you.)</li>
+</ol>
+<div class="guide-tip">A stay on a listing with no owner never shows in Letting income at all. A change that has already taken effect can't be removed; a future one has an &times;.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How does a stay turn into money owed?</div>
+<ol class="guide-steps">
+<li>In the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-panel">Airbnb panel</span> on Property, type what the stay earned in the booking's <strong>Income &pound;</strong> box. If you're signed in to Google, <strong>Sync</strong> at the top of the panel also fills in the guest name and the payout from Airbnb's confirmation emails for bookings that don't have a guest name yet.</li>
+<li>Choose <strong>Airbnb</strong> or <strong>Other</strong> on the booking if it didn't come through Airbnb.</li>
+<li>On the checkout day, a row appears under the owner's name in <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Letting income</span>, dated that day, showing the guest, the stay's total takings and the owner's share (Share %, limited by any cap). Their balance goes up by the share.</li>
+<li>Stays still to come, or finished but waiting on an income figure, are listed in <strong>Upcoming / awaiting payout</strong> beneath the ledger as a preview. They don't count until they become rows.</li>
+</ol>
+<div class="guide-tip">Rows are created when you open the dashboard, and straight away when you type income on a stay that has already ended. If you leave the dashboard open across checkout, reload to see it. Deleting such a row with its &times; (you are asked to confirm) also clears the income on the booking so it stays deleted; type the income again to charge it again.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I record a payment, a write-off or money from before I started?</div>
+<ol class="guide-steps">
+<li>Under the ledger, pick who it's for, choose the kind, type the <strong>Amount</strong>, check the date, add a note, and press <strong>Add</strong>.</li>
+<li><strong>Payment</strong>: money that really moved. Enter a negative amount when they pay you, a positive one when you hand them money.</li>
+<li><strong>Adjustment</strong>: changes the balance with no money moving, such as writing something off. To clear a balance, add the negative of it.</li>
+<li><strong>Cancellation</strong>: a payout for a stay that never happened. The amount is exactly what the balance moves by, so apply the share yourself.</li>
+<li><strong>Earned (historic)</strong>: what a listing took before you used the dashboard. Type the <em>gross</em> takings; the share is applied for you. Nights and Check-in date are optional but make the charts accurate.</li>
+</ol>
+<div class="guide-tip">Pick the kind for what happened, not for the sign, because months later the kind is the only record of why the balance moved. Every row's date is editable, and its note shows the stay it came from.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">What are the other kinds of row in an owner's ledger?</div>
+<ol class="guide-steps">
+<li><strong>Cancellation</strong> and <strong>Refund</strong> rows also come from Airbnb's emails when you press <strong>Sync</strong> in the Airbnb panel. A cancellation payout is added with the owner's share and dated the day after check-in. A refund you sent a guest is added as a negative row dated the day Airbnb emailed it.</li>
+<li>Any refund Sync can't match to an owner is listed in the Airbnb panel under <strong>Guest refunds waiting to be assigned</strong>. Choose who it's charged to and press <strong>Post</strong>, or press &times; to leave it off the ledger. Setting the listing's owner in Settings and pressing Sync again also posts it.</li>
+<li><strong>Monthly cap</strong> rows (an adjustment) and <strong>Loan interest</strong> rows are worked out for you and can't be edited or deleted.</li>
+</ol>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How does the monthly cap work?</div>
+<ol class="guide-steps">
+<li>Set a <strong>Cap £</strong> on a listing's share rule (see the first job in this section).</li>
+<li>Each stay books its plain share. The part the owner keeps (the booking total minus that share) is added up per month, using the day the guest paid, or the checkout month if no pay date is set (the <strong>date box</strong> on each Airbnb reservation row). If it comes to more than the cap, a <strong>keeps up to &pound;N</strong> adjustment row adds the excess to what they owe you. The cap is used up in order, so a stay in a month that is already full owes its whole share, and nothing is ever reversed.</li>
+<li>This applies to stays checking out from 1 November 2026. Earlier rows keep the old rule, because those months were already settled.</li>
+<li>Bookings, cancellation payouts and historic earned rows count towards the cap. Refunds and payments don't.</li>
+</ol>
+<div class="guide-tip">The adjustment is recalculated whenever rows change, so editing a date or deleting a stay can add, change or remove it. If an owner has several listings with caps, the first listing with a cap in force that month decides it.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I fix a row's check-in date, nights, listing or platform?</div>
+<ol class="guide-steps">
+<li>Press the small <strong>&#9656;</strong> at the end of the row to open its details. The arrow appears only on rows that have something to edit.</li>
+<li>Edit <strong>Check-in</strong>, <strong>Nights</strong>, <strong>Listing</strong> (a hand-added "Earned" row can be given its listing) or <strong>Platform</strong>. The date at the start of the row is the payout date, used for statements and tax years.</li>
+</ol>
+<div class="guide-tip">Nights and check-in drive the night-rate chart and the split of income across months. The Airbnb logo on a row means the platform is Airbnb.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I fold away an owner I'm not working on?</div>
+<ol class="guide-steps">
+<li>Click the owner's name and balance line to collapse their ledger; click again to open it. Each device remembers what you folded.</li>
+</ol>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I see tax by year?</div>
+<ol class="guide-steps">
+<li>Go to <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#letting-tax-settings">Settings &rarr; Finances &rarr; Letting tax</span>, add each owner by name, and set their tax <strong>Rate</strong> % and <strong>Allowance &pound;</strong>.</li>
+<li>Under each owner in Letting income, <strong>By tax year</strong> lists each UK tax year (6 April to 5 April): revenue, the part over the allowance, tax due at their rate, and what's left.</li>
+<li>A row counts in the year of its own date, so set the real payout date on a row if it fell either side of 6 April.</li>
+</ol>
+<div class="guide-tip">Revenue is the gross takings on bookings, email cancellation payouts and historic "Earned" rows. A cancellation you typed in by hand, a refund, a payment or an adjustment isn't counted, and refunds aren't taken off revenue.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I send an owner their monthly report?</div>
+<ol class="guide-steps">
+<li>Under the owner's name in Letting income, pick the month in the box beside <strong>Generate report</strong>. Leave it blank for last month. Owners who count as you have no report.</li>
+<li>Press <strong>Generate report</strong>. A PDF named <code>letting-report-&lt;name&gt;-&lt;YYYY-MM&gt;.pdf</code> downloads.</li>
+<li>To send it, press <strong>Open email draft</strong> (it opens a prefilled message; attach the downloaded PDF yourself), or <strong>Send via Telegram</strong>, which appears only when the owner is a connection with a linked Telegram chat.</li>
+</ol>
+<div class="guide-tip">The report is written for the owner to read: "you" is them and "Dad" is you. It holds a summary of the period, the share rules in force, <strong>Your loans to Dad</strong> when they've lent you money (see Loans), a statement with a running balance, and the income and night-rate charts.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I read the two charts?</div>
+<ol class="guide-steps">
+<li><strong>Income by month</strong> covers 15 months back and 6 forward. A stay across a month end is split by nights. Tick or untick each person to include them in the stack; each person's <strong>Agg &pound;</strong> and <strong>Normal &pound;</strong> boxes set their monthly targets, which add up across whoever is ticked. Stripes mean "Other" platform income.</li>
+<li><strong>Average night rate by listing</strong> is gross minus the cleaning cost, divided by nights. Set what one clean costs in <strong>Cleaning cost &pound;</strong> (it's charged once per stay, plus once more per full 7 nights). <strong>Average</strong> draws a line per listing; <strong>High / Low / Avg</strong> draws a candle per room per month, with occupancy below.</li>
+</ol>
+</div>
+</details>
+
+<details class="settings-subgroup" id="guide-finances-loans">
+<summary>Loans from owners</summary>
+
+<div class="guide-task">
+<div class="guide-q">How do I record money I've borrowed from an owner?</div>
+<ol class="guide-steps">
+<li>In <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#loans-panel">Loans from owners</span>, choose the lender in the first box. It lists people who have a listing or ledger entry in Letting income; to borrow from anyone else, add them to a listing first.</li>
+<li>Type the <strong>Amount &pound;</strong>, set <strong>From</strong> (the day you receive it) and <strong>Repay</strong> (the day you pay it back), and check <strong>% a year</strong> (it starts at 10).</li>
+<li>Press <strong>Add tranche</strong>. Add one tranche for each separate sum and repayment date.</li>
+</ol>
+<div class="guide-tip">Each tranche shows <strong>upcoming</strong>, <strong>active</strong> or <strong>repaid</strong>. Amount, dates and rate can be edited in place; &times; removes a tranche. The panel heading shows the total currently borrowed.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How is interest worked out?</div>
+<ol class="guide-steps">
+<li>Each day, interest runs on what's lent to you minus what that owner owes you on the Airbnb ledger that day (never below zero). The rate is a yearly % divided by 365. A tranche stops earning on its <strong>Repay</strong> date.</li>
+<li>The Airbnb balance is set against the tranche due back soonest first, so the longer-dated loans are what stay outstanding. Each tranche earns its own rate on its own remaining part.</li>
+<li>If you already owe the owner through the ledger (their balance is negative), that amount is charged interest as well, at the average rate.</li>
+<li>Under the lender's name the panel shows what's lent today, what they owe you on the Airbnb ledger, what's interest-bearing right now, interest so far this month and interest posted to date.</li>
+</ol>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">When does the interest reach the ledger?</div>
+<ol class="guide-steps">
+<li>When the dashboard opens on or after the 1st of a month, the previous month's interest is added to that owner's Letting income ledger as a negative <strong>Interest</strong> row dated the 1st, titled "Loan interest, &lt;Month Year&gt;". It reduces what they owe you.</li>
+<li>Missed months (the dashboard wasn't opened) are all posted next time, oldest first, each one counted after the one before it.</li>
+<li>Once interest is on the ledger it counts towards later months' interest too, so interest compounds monthly.</li>
+</ol>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">I changed or removed a tranche. How do I fix the interest already posted?</div>
+<ol class="guide-steps">
+<li>Press <strong>Recalculate interest</strong> and confirm. It removes every automatic interest row and works them out again from the loans as they are now.</li>
+</ol>
+<div class="guide-tip">Adding a tranche posts interest for any completed months by itself. Editing or deleting one does not, and the panel reminds you to use Recalculate (deleting asks you to confirm first). Paying a tranche back early isn't a separate action: set its <strong>Repay</strong> date to the day it was repaid, then Recalculate. The loan sums themselves aren't kept in the ledger, so if you settle by netting against Airbnb money, record that as a <strong>Payment</strong> row.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How does the owner see all this?</div>
+<ol class="guide-steps">
+<li>Their monthly report (see Letting income) has a <strong>Your loans to Dad</strong> section: what's owed to them at the start and end of the period, the interest for the period, and a table per tranche showing the Airbnb offset, what's still owed at each end, and the interest.</li>
+<li>"Owed to you" is the loans (after the Airbnb offset), plus interest already taken off their balance, plus this month's interest that isn't taken off until the 1st.</li>
 </ol>
 </div>
 </details>

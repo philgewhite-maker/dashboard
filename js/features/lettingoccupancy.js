@@ -1148,7 +1148,7 @@ const rows = (stays.trace || [])
 .filter(({ it }) => (it.start ? it.start < next && it.end > first : inPeriod(state.ym, it.date || '')))
 .sort((a, b) => (a.it.start || a.it.date).localeCompare(b.it.start || b.it.date));
 const roomName = (id) => ((data.airbnbListings || []).find((l) => l.id === id) || {}).label || 'a room';
-const goto = '<span class="inline-goto-link" role="button" tabindex="0" data-goto-tab="finances" data-goto-target="#letting-list">Letting income</span>';
+const goto = '<span class="inline-goto-link" role="button" tabindex="0" data-goto-tab="property" data-goto-target="#letting-list">Letting income</span>';
 // The room holds one guest a night: name every other stay whose nights overlap this one.
 const clash = (r) => ((r.clashes || []).length
 ? ` <strong>Clashes with ${r.clashes.map((c) => `${escapeHtml(c.guest || 'another stay')} (${shortDate(c.checkin)} to ${shortDate(c.checkout)})`).join(', ')}</strong> in the same room, so one of them has the wrong dates.`
@@ -1158,7 +1158,7 @@ const { it } = r;
 if (r.fate === 'drawn') return `Drawn on the ${escapeHtml(roomName(r.room))} row${it.source === 'ledger' && !it.explicit ? ' (room chosen from its owner)' : ''}.${clash(r)}`;
 if (r.fate === 'covered') return 'Nothing to fix: this is the accrual posted for a booking that is still on file, so the money is already counted once through that booking (its row above).';
 if (r.fate === 'skipped') return `Not counted anywhere. ${escapeHtml(r.reason)} Fix it on its ${goto} row.`;
-if (r.fate === 'longlet') return `One payment of a <span class="inline-goto-link" role="button" tabindex="0" data-goto-tab="overview" data-goto-target="[data-airbnb-row='${escapeHtml(r.stayId)}']">long let</span>, drawn once as that stay on ${escapeHtml(roomName(r.room))}.`;
+if (r.fate === 'longlet') return `One payment of a <span class="inline-goto-link" role="button" tabindex="0" data-goto-tab="property" data-goto-target="[data-airbnb-row='${escapeHtml(r.stayId)}']">long let</span>, drawn once as that stay on ${escapeHtml(roomName(r.room))}.`;
 if (r.fate === 'merged') return `Exactly the same room and dates as another record, so drawn once on ${escapeHtml(roomName(r.room))}.${clash(r)}`;
 if (r.fate === 'payout') return `Cancellation payout, counted on ${shortDate(it.date)}.`;
 if (r.fate === 'lump') return `No check-in date or nights, so it can't be drawn. Counted in revenue on ${shortDate(it.date)} only. Add them on its ${goto} row.`;
@@ -1216,8 +1216,8 @@ const where = months.map((m) => ({ m, n: nightsInMonth(s, m) })).filter((x) => x
 const entryOnly = String(s.id).startsWith('led:');
 const kind = s.status === 'cancelled' ? 'cancelled' : entryOnly ? 'income entry only' : 'stay';
 const link = entryOnly
-? '<span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Letting income</span>'
-: '<span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#airbnb-panel">Airbnb</span>';
+? '<span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Letting income</span>'
+: '<span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-panel">Airbnb</span>';
 return `<div class="occ-undated-row">
 <span class="occ-undated-who">${escapeHtml(s.guest || 'No name')}</span>
 <span class="settings-note" style="margin:0;">${escapeHtml(room ? (room.label || room.prefix || 'Room') : 'Room?')} &middot; ${escapeHtml(shortDate(s.checkin))} &rarr; ${escapeHtml(shortDate(s.checkout))} ${where ? `&middot; ${where} ` : ''}&middot; ${escapeHtml(kind)}${s.approx ? ' (length unknown, one night drawn)' : ''} &middot; ${link}</span>
@@ -1483,7 +1483,7 @@ const pc = document.getElementById('pace-canvas');
 pc.addEventListener('pointermove', paceTip);
 pc.addEventListener('pointerleave', () => { state.hoverDay = null; document.getElementById('pace-tip').hidden = true; drawPace(stayView()); });
 // A canvas on a hidden tab measures 0x0: draw again once Finances is shown, on resize and on a theme change.
-document.addEventListener('tabshown', (e) => { if (e.detail?.tab === 'finances' && occupancyGate.stale()) renderLettingOccupancy(); });
+document.addEventListener('tabshown', (e) => { if (e.detail?.tab === 'property' && occupancyGate.stale()) renderLettingOccupancy(); });
 let occResizeTimer = null;
 window.addEventListener('resize', () => {
 clearTimeout(occResizeTimer);

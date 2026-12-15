@@ -366,7 +366,7 @@ ${auto ? '' : '<button class="sync-btn sm inline" type="button" id="be-own-auto"
 
 function earningsDataHtml() {
 const rows = data.airbnbEarnings || [];
-if (!rows.length) return `<div class="settings-note" style="margin:0;">No Airbnb earnings stored yet. <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#airbnb-earnings-import">Import an earnings CSV</span> in Letting income: its rows are kept in full, and the raw nightly rates and cleaning fees below are worked out from them.</div>`;
+if (!rows.length) return `<div class="settings-note" style="margin:0;">No Airbnb earnings stored yet. <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-earnings-import">Import an earnings CSV</span> in Letting income: its rows are kept in full, and the raw nightly rates and cleaning fees below are worked out from them.</div>`;
 const stays = rows.filter((r) => String(r.type).toLowerCase() === 'reservation').length;
 const dates = rows.map((r) => r.date).filter(Boolean).sort();
 const accounts = [...new Set(rows.map((r) => r.ownerKey))].length;
@@ -374,7 +374,7 @@ const res = rows.filter((r) => String(r.type).toLowerCase() === 'reservation');
 const codes = new Map((data.airbnbReservations || []).filter((r) => r.confirmationCode && r.guests != null).map((r) => [r.confirmationCode, r.guests]));
 const party = res.filter((r) => r.guests != null || codes.has(r.confirmationCode)).length;
 const searched = res.filter((r) => r.guests == null && !codes.has(r.confirmationCode) && r.guestsCheckedOn).length;
-return `<div class="settings-note" style="margin:0;">${rows.length} rows stored in full (${stays} stays, ${accounts} account${accounts === 1 ? '' : 's'}), ${escapeHtml(dates[0] || '')} to ${escapeHtml(dates[dates.length - 1] || '')}. Party size known for ${party} of ${res.length} stays${searched ? ` (${searched} searched with no confirmation email found: possibly in another account's inbox)` : ''}${res.length - party - searched > 0 ? `; the next Airbnb Sync looks for the rest` : ''}. <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#airbnb-earnings-import">Import another export</span>.</div>`;
+return `<div class="settings-note" style="margin:0;">${rows.length} rows stored in full (${stays} stays, ${accounts} account${accounts === 1 ? '' : 's'}), ${escapeHtml(dates[0] || '')} to ${escapeHtml(dates[dates.length - 1] || '')}. Party size known for ${party} of ${res.length} stays${searched ? ` (${searched} searched with no confirmation email found: possibly in another account's inbox)` : ''}${res.length - party - searched > 0 ? `; the next Airbnb Sync looks for the rest` : ''}. <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-earnings-import">Import another export</span>.</div>`;
 }
 
 // The table of what the model worked out for each room, so the rates can be sanity-checked before relying on them.

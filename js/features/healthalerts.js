@@ -153,7 +153,7 @@ try {
 const dv = await import('./deadvoids.js');
 dv.renderDeadVoidCheck();
 const s = dv.deadVoidStats();
-if (s.over && s.voids.length) out.push({ id: 'dead-voids', level: 'warn', ignorable: true, tab: 'finances', title: `${s.voids.length} dead void${s.voids.length === 1 ? '' : 's'} in the next 90 days`, why: `${s.unit === 'week' ? `${s.perWeek.toFixed(2)} a week` : `${s.perDay.toFixed(2)} a day`}, above your target of under ${s.target} a ${s.unit}: gaps between stays too short to sell.`, target: '#dead-void-check', path: 'Finances → Letting forecast and pricing → Dead-void check' });
+if (s.over && s.voids.length) out.push({ id: 'dead-voids', level: 'warn', ignorable: true, tab: 'property', title: `${s.voids.length} dead void${s.voids.length === 1 ? '' : 's'} in the next 90 days`, why: `${s.unit === 'week' ? `${s.perWeek.toFixed(2)} a week` : `${s.perDay.toFixed(2)} a day`}, above your target of under ${s.target} a ${s.unit}: gaps between stays too short to sell.`, target: '#dead-void-check', path: 'Finances → Letting forecast and pricing → Dead-void check' });
 } catch { /* no Airbnb data here */ }
 
 const ignored = readJson(IGNORED_LS, {});

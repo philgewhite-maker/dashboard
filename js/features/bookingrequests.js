@@ -429,8 +429,8 @@ if (dOpen) {
 const [kind, id] = [dOpen.dataset.bkreqDirectOpen.slice(0, 3), dOpen.dataset.bkreqDirectOpen.slice(4)];
 const { switchTab } = await import('../tabs.js');
 const { scrollAndFlash } = await import('../utils.js');
-if (kind === 'led') { switchTab('finances'); requestAnimationFrame(() => scrollAndFlash(`[data-letting-date="${CSS.escape(id)}"]`)); }
-else { switchTab('overview'); requestAnimationFrame(() => scrollAndFlash(`[data-airbnb-row="${CSS.escape(id)}"]`)); }
+if (kind === 'led') { switchTab('property'); requestAnimationFrame(() => scrollAndFlash(`[data-letting-date="${CSS.escape(id)}"]`)); }
+else { switchTab('property'); requestAnimationFrame(() => scrollAndFlash(`[data-airbnb-row="${CSS.escape(id)}"]`)); }
 return;
 }
 const ev = e.target.closest('[data-bkreq-eval]');

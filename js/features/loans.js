@@ -218,7 +218,7 @@ const soFar = interestForMonth(key, ym, Number(today.slice(8, 10)));
 const paidToDate = entriesFor(key).filter((e) => e.autoInterest).reduce((n, e) => n - (Number(e.amount) || 0), 0);
 return `<div class="letting-owner">
 <div class="letting-head"><span class="letting-name">${escapeHtml(ownerNameFor(key))}</span>
-<span class="settings-note" style="margin:0;">${escapeHtml(money(principal))} lent today &middot; they owe you ${escapeHtml(money(owed))} on the <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Airbnb ledger</span></span></div>
+<span class="settings-note" style="margin:0;">${escapeHtml(money(principal))} lent today &middot; they owe you ${escapeHtml(money(owed))} on the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Airbnb ledger</span></span></div>
 <div class="settings-note" style="margin:2px 0 4px;">Interest-bearing today: <strong>${escapeHtml(money(base))}</strong>${principal ? ` at ${(rate * 100).toFixed(2).replace(/\.?0+$/, '')}%` : ''} &middot; ${escapeHtml(money(soFar))} so far this month &middot; ${escapeHtml(money(paidToDate))} posted to date</div>
 ${mine.map((l) => `<div class="loan-tranche" data-loan-row="${escapeHtml(l.id)}">
 <span class="letting-kind ${statusOf(l, today) === 'repaid' ? '' : statusOf(l, today) === 'upcoming' ? 'upcoming' : 'earned'}">${statusOf(l, today)}</span>

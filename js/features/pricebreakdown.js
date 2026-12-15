@@ -341,7 +341,7 @@ else if (a.best) what = `${[a.best.minNights < a.curMin ? `allow ${a.best.minNig
 else what = 'no cut beats leaving it';
 const st = gi.status;
 const stHtml = st ? `<span class="pb-status pb-st-${st}">${STATUS_TEXT[st]}</span>` : '';
-const planLink = gi.plan ? ' <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-forecast-panel">void plans</span>' : '';
+const planLink = gi.plan ? ' <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-forecast-panel">void plans</span>' : '';
 const est = gapName(v).length + what.length + 2 + (st ? STATUS_TEXT[st].length + 3 : 0) + (task ? task.title.length + 4 : 0) + (gi.plan ? 12 : 0);
 return { left, width, est, html: `<div class="pb-band pb-band-gap${STATUS_CLASS(st)}" data-pb-band>${stHtml}<strong>${escapeHtml(gapName(v))}</strong> <span>${escapeHtml(what)}</span>${task ? ` ${chips.taskChipHtml(task)}` : ''}${planLink}</div>` };
 }));
@@ -517,7 +517,7 @@ if (e.target.closest('#pb-refresh')) { run({ force: true }); return; }
 const led = e.target.closest('[data-pb-open-ledger]');
 if (led) {
 const id = led.dataset.pbOpenLedger;
-import('../tabs.js').then(({ switchTab }) => { switchTab('finances'); requestAnimationFrame(() => scrollAndFlash(`[data-letting-date="${CSS.escape(id)}"]`)); });
+import('../tabs.js').then(({ switchTab }) => { switchTab('property'); requestAnimationFrame(() => scrollAndFlash(`[data-letting-date="${CSS.escape(id)}"]`)); });
 return;
 }
 const col = e.target.closest('.pb-col');

@@ -596,7 +596,7 @@ matched.forEach((it) => it.devices.forEach((d) => { if (!staysByMac.has(d.mac)) 
 // Each stay's guest devices are shown on its row in the Airbnb panel (name outlined, details in its expander), so
 // this panel only says where to look, naming the stays that have devices connected now.
 const live = matched.filter((it) => it.devices.length && isLive(it, now)).sort((a, b) => b.start - a.start);
-const goAirbnb = '<span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#airbnb-panel">Airbnb</span>';
+const goAirbnb = '<span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-panel">Airbnb</span>';
 stays.innerHTML = `<div class="settings-note" style="margin:0;">${live.length ? `Connected now: ${live.map((it) => chipFor(it.stay)).join(' ')}. ` : ''}Guest devices show on each stay in ${goAirbnb}: a green outline on the guest's name means devices were seen (stronger while connected), and the stay's &#9662; lists them.</div>`;
 
 const cleaners = document.getElementById('wifi-cleaners');

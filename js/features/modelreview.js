@@ -457,7 +457,7 @@ return;
 const open = e.target.closest('[data-mr-open-request]');
 if (open) {
 const { switchTab } = await import('../tabs.js');
-switchTab('overview');
+switchTab('property');
 const det = document.getElementById('booking-requests'); if (det) det.open = true;
 requestAnimationFrame(() => scrollAndFlash(`[data-bkreq="${CSS.escape(open.dataset.mrOpenRequest)}"]`));
 }

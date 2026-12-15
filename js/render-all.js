@@ -65,9 +65,9 @@ const RENDERERS = [
   [renderDayQueue, 'dating'],
   [renderPendingImports, 'dating'],
   [renderCalendars, 'overview'],
-  [renderAirbnb, 'overview'],
-  [renderAirbnbKeys, 'overview'],
-  [renderWifiPresence, 'overview'],
+  [renderAirbnb, 'property'],
+  [renderAirbnbKeys, 'property'],
+  [renderWifiPresence, 'property'],
   [renderVouchers, 'finances'],
   [renderSubscriptions, 'finances'],
   [renderFinanceAccounts, 'finances'],
@@ -95,8 +95,8 @@ const RENDERERS = [
   [renderNudges, 'overview'],
   [renderTagCleanup, 'settings'],
   [renderTelegramFamily, 'settings'],
-  [renderLetting, 'finances'],
-  [renderLoans, 'finances'],
+  [renderLetting, 'property'],
+  [renderLoans, 'property'],
   [renderMoneyPlan, 'finances'],
   [renderChildArrangements, 'family'],
   [renderChildArrangements, 'travel'],
@@ -132,7 +132,7 @@ const lazy = !!opts && Object.prototype.hasOwnProperty.call(opts, 'onlyTab');
 const only = lazy ? opts.onlyTab : null;
 RENDERERS.forEach(([fn, tab]) => {
 if (lazy && tab && tab !== only) return;
-if (lazy) safely(fn); else fn();
+safely(fn);
 });
 staleTabs.clear();
 if (lazy) TAB_NAMES.forEach((t) => { if (t !== only) staleTabs.add(t); });

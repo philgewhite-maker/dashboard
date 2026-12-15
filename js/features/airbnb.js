@@ -461,7 +461,7 @@ ${AIRBNB_COLOURS.map((c) => `<option value="${c}"${c === l.colour ? ' selected' 
 <td style="min-width:160px;">${connectionPickerHtml(`airbnb-owner-${l.id}`, 'Nobody', pickerExtraRowHtml('', 'Nobody'), { value: l.ownerConnectionId || '', inputAttrs: `data-airbnb-listing-field="ownerConnectionId" data-airbnb-listing-id="${escapeHtml(l.id)}"`, className: 'block' })}
 <input type="text" autocomplete="off" data-airbnb-listing-field="ownerLabel" data-airbnb-listing-id="${l.id}" value="${escapeHtml(l.ownerLabel || '')}" placeholder="or a name" style="width:100px;margin-top:3px;" title="Use this when the owner isn't a connection — a child, say. The dropdown wins if both are set."></td>
 <td>
-<input type="number" min="0" max="100" step="1" data-airbnb-listing-field="sharePct" data-airbnb-listing-id="${l.id}" value="${escapeHtml(String(l.sharePct ?? 50))}" style="width:60px;" title="The CURRENT rate, used until a scheduled rule below takes over. See Finances → Letting income's own split logic for how a scheduled rule overrides this once its date arrives.">
+<input type="number" min="0" max="100" step="1" data-airbnb-listing-field="sharePct" data-airbnb-listing-id="${l.id}" value="${escapeHtml(String(l.sharePct ?? 50))}" style="width:60px;" title="The CURRENT rate, used until a scheduled rule below takes over. See Property → Letting income's own split logic for how a scheduled rule overrides this once its date arrives.">
 ${rateHistoryHtml(l)}
 </td>
 <td style="text-align:center;"><input type="checkbox" data-airbnb-listing-field="needsCleaning" data-airbnb-listing-id="${l.id}"${l.needsCleaning ? ' checked' : ''}></td>
@@ -956,7 +956,7 @@ ${data.airbnbListings.length > 1 ? `<label>Listing <select data-airbnb-res-move=
 <label><input type="checkbox" data-airbnb-res-field="lateRequested" data-airbnb-res-id="${r.id}"${r.lateRequested ? ' checked' : ''}> Late check-out asked</label>
 <label>Booked <input type="date" class="tag-add-input" data-airbnb-res-field="confirmedOn" data-airbnb-res-id="${r.id}" value="${escapeHtml(r.confirmedOn || '')}" style="max-width:130px;" title="The day this booking was made (the confirmation email's date). Lead times in the booking model and the Nights booked chart are worked out from it. Sync fills it in when the confirmation email is in your inbox."></label>
 ${r.checkin ? `<span class="stay-paidout" title="Airbnb pays the owner out the day after check-in, so a capped owner's monthly limit counts this stay in that month.">Paid out ${escapeHtml(payoutDateFor(r))}</span>` : ''}
-<label>Channel ${channelBadgeHtml(channelById(data.prefs.lettingChannels, r.channel) || { name: r.channel || '?' })} <select data-airbnb-stay-channel="${r.id}" title="Where this stay came from (channels are edited in Settings). The Letting income chart on Finances draws Airbnb solid and every other channel striped. A channel that is a long let by default also sets the let type to long.">${channelChoices(data.prefs.lettingChannels, r.channel).map((c) => `<option value="${escapeHtml(c.id)}"${c.id === r.channel ? ' selected' : ''}>${escapeHtml(c.name)}${c.active ? '' : ' (inactive)'}</option>`).join('')}</select></label>
+<label>Channel ${channelBadgeHtml(channelById(data.prefs.lettingChannels, r.channel) || { name: r.channel || '?' })} <select data-airbnb-stay-channel="${r.id}" title="Where this stay came from (channels are edited in Settings). The Letting income chart on Property draws Airbnb solid and every other channel striped. A channel that is a long let by default also sets the let type to long.">${channelChoices(data.prefs.lettingChannels, r.channel).map((c) => `<option value="${escapeHtml(c.id)}"${c.id === r.channel ? ' selected' : ''}>${escapeHtml(c.name)}${c.active ? '' : ' (inactive)'}</option>`).join('')}</select></label>
 <label>Let <select data-airbnb-stay-lettype="${r.id}"${isLong ? ' disabled' : ''} title="${isLong ? 'Fixed while payments are linked. ' : ''}A long let takes the room off the market for the whole run and is not a short-let request. To fold a run of income entries into one long let, use Merge into one long let in Settings."><option value="short"${r.letType !== 'long' ? ' selected' : ''}>Short let</option><option value="long"${r.letType === 'long' ? ' selected' : ''}>Long let</option></select></label>
 <input type="text" autocomplete="off" class="tag-add-input stay-notes" placeholder="Notes" data-airbnb-res-field="notes" data-airbnb-res-id="${r.id}" value="${escapeHtml(r.notes)}">
 ${assignSelectsHtml(r, isLong)}
@@ -1083,7 +1083,7 @@ const r = data.airbnbReservations.find((x) => x.id === id);
 if (!r) return;
 import('../tabs.js').then(({ switchTab }) => {
 if (stayIsOnPanel(r)) {
-switchTab('overview');
+switchTab('property');
 requestAnimationFrame(() => scrollAndFlash(`[data-airbnb-row="${CSS.escape(id)}"]`));
 return;
 }
@@ -1091,7 +1091,7 @@ return;
 const entry = (data.lettingLedger || []).find((e) => e.reservationId === id)
 || (r.letType === 'long' && (r.paymentIds || []).length ? (data.lettingLedger || []).find((e) => e.id === r.paymentIds[0]) : null);
 if (!entry) return;
-switchTab('finances');
+switchTab('property');
 requestAnimationFrame(() => scrollAndFlash(`[data-letting-date="${CSS.escape(entry.id)}"]`));
 });
 }
@@ -1125,7 +1125,7 @@ const q = pendingRequestFor(r);
 if (q) {
 const who = [q.guestName || 'A guest', q.guestReviews != null ? `${q.guestReviews} review${q.guestReviews === 1 ? '' : 's'}` : '', q.identityVerified ? '' : 'not verified', q.guests ? `${q.guests} guest${q.guests === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
 const money = q.payout != null ? `potential payout £${Math.round(q.payout)}` : (q.nightlyRate != null ? `£${Math.round(q.nightlyRate)} a night` : '');
-return `<div class="cal-event-row"><span class="settings-note" style="margin:0;"><b>Pending ${q.kind === 'enquiry' ? 'enquiry' : 'request'}</b> from <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="[data-bkreq='${escapeHtml(q.id)}']" title="Open it in Requests and enquiries">${escapeHtml(who)}</span>${money ? `, ${escapeHtml(money)}` : ''}. Not a booking yet: the name and income are filled in from the confirmation email once you accept it on Airbnb.</span> <button class="sync-btn sm inline" type="button" data-airbnb-eval="${escapeHtml(r.id)}" title="Weigh accepting this against keeping the dates open">Evaluate</button></div>`;
+return `<div class="cal-event-row"><span class="settings-note" style="margin:0;"><b>Pending ${q.kind === 'enquiry' ? 'enquiry' : 'request'}</b> from <span class="inline-goto-link" data-goto-tab="property" data-goto-target="[data-bkreq='${escapeHtml(q.id)}']" title="Open it in Requests and enquiries">${escapeHtml(who)}</span>${money ? `, ${escapeHtml(money)}` : ''}. Not a booking yet: the name and income are filled in from the confirmation email once you accept it on Airbnb.</span> <button class="sync-btn sm inline" type="button" data-airbnb-eval="${escapeHtml(r.id)}" title="Weigh accepting this against keeping the dates open">Evaluate</button></div>`;
 }
 return `<div class="cal-event-row"><span class="settings-note" style="margin:0;"><b>Unconfirmed.</b> On your Airbnb calendar, but no confirmation email, name or income yet. Airbnb also marks dates "Reserved" while it holds them for an enquiry, so this may not be a booking.</span> <button class="sync-btn sm inline" type="button" data-airbnb-eval="${escapeHtml(r.id)}" title="Weigh accepting this against keeping the dates open">Evaluate</button></div>`;
 }
@@ -2654,7 +2654,9 @@ async function pushReservation(reservation, statusEl) {
 const out = pushStatusFor(reservation.id, statusEl);
 const listing = data.airbnbListings.find((l) => l.id === reservation.listingId);
 if (!listing) return;
-if (reservation.googleEventId) { out.textContent = 'Already pushed.'; return; }
+// The stay already has its event (pushed here or on another device) but this row was drawn before that
+// arrived: redraw it, or the Push button sits there for good.
+if (reservation.googleEventId) { pushNotes.delete(reservation.id); renderAirbnb(); return; }
 // An expired token can only be renewed through a popup, and browsers
 // only allow that straight after a click -- so ask for it here, first
 // thing, rather than deep inside the first Calendar call (where the
@@ -2739,6 +2741,8 @@ out.textContent = near.length
 ? `Pushed as a new event. ${near.length} nearby event${near.length === 1 ? '' : 's'} mention "${listing.prefix}" but ${near.length === 1 ? "its dates don't" : "their dates don't"} match this stay exactly (${near.slice(0, 3).map((e) => { const r = eventDayRange(e); return `${r.checkin} → ${r.checkout}`; }).join(', ')}), so none was adopted.`
 : 'Pushed.';
 }
+// The row itself now shows it is on the calendar; a kept note would reappear beside Push if the link is later cleared.
+pushNotes.delete(reservation.id);
 queueSave();
 renderAirbnb();
 // A stay now on the calendar changes what the free nights ahead are worth: re-run the two-month projection.
@@ -2896,7 +2900,7 @@ const t = track({
 id: 'airbnb-sync', label: 'Airbnb sync', hint: '30-90 seconds', leave: 'stops', mirror: 'airbnb-sync-status',
 retry: () => btn.click(),
 where: [
-{ tab: 'overview', target: '#airbnb-panel', label: 'Airbnb bookings' },
+{ tab: 'property', target: '#airbnb-panel', label: 'Airbnb bookings' },
 { tab: 'planner', target: '#planner-panel', label: 'Planner stripes' },
 ],
 });
@@ -2963,14 +2967,14 @@ const guestNote = guestResult.filled
 ? ` Filled in ${guestResult.filled} guest name${guestResult.filled === 1 ? '' : 's'} from email${guestResult.romanizeFailed ? ` (${guestResult.romanizeFailed} left in the original script — add an Anthropic key on THIS device in ${MISSING_KEY_LINK_HTML} to romanize ${guestResult.romanizeFailed === 1 ? 'it' : 'them'})` : ''}${guestResult.incomeFilled ? `, ${guestResult.incomeFilled} with the payout too` : ''}.`
 : '';
 const reviewNote = reviewResult.rated || reviewResult.written
-? ` Read ${reviewResult.rated ? `${reviewResult.rated} guest rating${reviewResult.rated === 1 ? '' : 's'}` : ''}${reviewResult.rated && reviewResult.written ? ' and ' : ''}${reviewResult.written ? `${reviewResult.written} review${reviewResult.written === 1 ? '' : 's'} with no rating shown` : ''} from email (<span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Superhost assessment</span>).`
+? ` Read ${reviewResult.rated ? `${reviewResult.rated} guest rating${reviewResult.rated === 1 ? '' : 's'}` : ''}${reviewResult.rated && reviewResult.written ? ' and ' : ''}${reviewResult.written ? `${reviewResult.written} review${reviewResult.written === 1 ? '' : 's'} with no rating shown` : ''} from email (<span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Superhost assessment</span>).`
 : '';
 const dateNote = dateResult.dates ? ` Dated ${dateResult.dates} older booking${dateResult.dates === 1 ? '' : 's'} from their confirmation emails (the Nights booked chart uses it).` : '';
 const cancelNote = cancelResult.posted
-? ` Posted ${cancelResult.posted} cancellation payout${cancelResult.posted === 1 ? '' : 's'} to <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Letting income</span>.`
+? ` Posted ${cancelResult.posted} cancellation payout${cancelResult.posted === 1 ? '' : 's'} to <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Letting income</span>.`
 : '';
 const refundNote = refundResult.posted
-? ` Posted ${refundResult.posted} guest refund${refundResult.posted === 1 ? '' : 's'} to <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#letting-panel">Letting income</span>.`
+? ` Posted ${refundResult.posted} guest refund${refundResult.posted === 1 ? '' : 's'} to <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#letting-panel">Letting income</span>.`
 : '';
 const refundProblems = refundResult.problems || [];
 const refundProblemNote = refundProblems.length
@@ -3001,13 +3005,13 @@ if (feedTotals.updated) feedParts.push(`${feedTotals.updated} changed`);
 if (feedTotals.removed) feedParts.push(`${feedTotals.removed} gone (cancelled or finished)`);
 const feedNote = feedParts.length ? feedParts.join(', ') + '.' : 'No change to bookings.';
 const message = `${feedNote}${guestNote}${reviewNote}${dateNote}${cancelNote}${unownedNote}${refundNote}${refundProblemNote}${verifyNote}${driftNote}${namedNote}${stepErrorNote}${signedOutNote}`;
-const letting = [{ tab: 'finances', target: '#letting-panel', label: 'Letting income' }];
+const letting = [{ tab: 'property', target: '#letting-panel', label: 'Letting income' }];
 const payouts = (cancelResult.posted || 0) + (refundResult.posted || 0);
 // Payouts were posted to the ledger: refresh the Letting panel (and the loans that read it) now, not on reload.
 if (payouts) import('./letting.js').then((m) => m.renderLetting()).catch(() => {});
-if (stepErrors.length || !canAttempt) t.fail(message, { html: true, where: [{ tab: 'overview', target: '#airbnb-panel', label: 'Airbnb bookings' }] });
+if (stepErrors.length || !canAttempt) t.fail(message, { html: true, where: [{ tab: 'property', target: '#airbnb-panel', label: 'Airbnb bookings' }] });
 else if (!feedParts.length && !guestResult.filled && !payouts && !reviewResult.rated && !reviewResult.written) t.zero(message, { html: true });
-else t.done(message, { html: true, where: [{ tab: 'overview', target: '#airbnb-panel', label: 'Airbnb bookings' }, { tab: 'planner', target: '#planner-panel', label: 'Planner stripes' }, ...(payouts ? letting : [])] });
+else t.done(message, { html: true, where: [{ tab: 'property', target: '#airbnb-panel', label: 'Airbnb bookings' }, { tab: 'planner', target: '#planner-panel', label: 'Planner stripes' }, ...(payouts ? letting : [])] });
 } else {
 // The actual error, right here -- not just a count pointing at devtools
 // most people never open. Every failed listing likely has the SAME

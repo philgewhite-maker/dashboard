@@ -753,7 +753,7 @@ const owed = owners().filter((k) => !isMyOwnKey(k));
 if (!owed.length) return '';
 return tile('Owed', escapeHtml(money(total)), '',
 `${owed.map((k) => `${ownerNameFor(k)} ${money(balanceFor(k))}`).join(' · ')}. Letting income owed to you — click to open Lettings.`,
-{ gotoTab: 'finances', gotoTarget: '#letting-panel' });
+{ gotoTab: 'property', gotoTarget: '#letting-panel' });
 }
 if (item.kind === 'loyalty') {
 // One tile, rotating through whichever programs are flagged
@@ -808,7 +808,7 @@ lines.push(`${m.name}: ${m.text}`);
 });
 return tile('Climate', parts.join('<span class="tick-flat"> · </span>'), '',
 `${lines.join('. ')}. Click to open the Climate panel.`,
-{ auto: true, gotoTab: 'overview', gotoTarget: '#heating-panel' });
+{ auto: true, gotoTab: 'property', gotoTarget: '#heating-panel' });
 }
 if (item.kind === 'inv-incomplete') {
 const names = item.sets.map((s) => [s.brand, s.style, s.colour].filter(Boolean).join(' ') || 'Unnamed set');
@@ -840,7 +840,7 @@ const fmt = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 
 const lines = item.voids.map((v) => `${v.roomLabel} ${fmt(v.from)}2013${fmt(v.to)} (${v.expectedNights.toFixed(1)} of ${v.nights} nights expected)`);
 return tile('Voids', escapeHtml(item.count === 1 ? '1 dead' : `${item.count} dead`), '',
 `Dead voids: ${lines.join(' · ')}. Free stretches the projection expects to stay empty. Click to see what to change.`,
-{ auto: true, gotoTab: 'finances', gotoTarget: '#occ-dead-voids' });
+{ auto: true, gotoTab: 'property', gotoTarget: '#occ-dead-voids' });
 }
 if (item.kind === 'modelcheck') {
 const { top } = item;
