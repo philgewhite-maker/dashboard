@@ -24,12 +24,14 @@ import { data, queueSave, SHOPPING_CONTEXTS, unheldInventory, whoFits, inventory
 import { escapeHtml, affiliateLink, daysUntil, daysSince, todayStr, MISSING_KEY_LINK_HTML, looksLikeUrl, bindBackdropClose, pickChipHtml, hydratePhotoBackgrounds, resizeImageToBlob, openLightbox, logoBadgeHtml, bindLogoFallbacks } from '../utils.js';
 import { matchBrandLogo } from '../brandLogos.js';
 import { gearAttrs, gearValues } from '../gearvalues.js';
+import { SIZE_GROUPS, sizeGroupFor } from '../state.js';
+import { RETAILER as AP_RETAILER, rangeFromName } from '../retailers/agentprovocateur.js';
 import { pickerExtraRowHtml } from '../recordpicker.js';
 import { captureTask, revealTask } from './tasks.js';
 import { connectionChipHtml, bindConnectionChips, connectionPickerHtml, bindConnPickers, setConnPickerValue, sensitiveFieldsShown } from './connections.js';
 import { runStockCheck, stockCheckHtml, adapterFor, seedWatchSpec, pasteStockFor, cashbackHtml, fetchPages, registerCashbackTracked, refreshCashbackRates, money } from './stockwatch.js';
 import { MissingKeyError, searchShoppingItem, cleanEstimateText } from '../ai.js';
-import { orderForNumber, apOrderLineOptionsHtml, apOrderNumberDatalistHtml, apOrderChipHtml, bindApOrderChips, renderApOrders, syncApRefundTasks, skuOf } from './aporders.js';
+import { orderForNumber, apOrderLineOptionsHtml, apOrderNumberDatalistHtml, apOrderChipHtml, bindApOrderChips, returningLinesFor, renderApOrders, syncApRefundTasks, skuOf } from './aporders.js';
 import { initMicCapture } from './voicecapture.js';
 import { banner } from './sharetarget.js';
 
@@ -1274,6 +1276,107 @@ const section = (title, list) => list.length
 return section('Complete sets', complete) + section(focusId ? 'Near fits: part sets that fit her' : 'Part sets', incomplete);
 }
 
+// ---- Search ----------------------------------------------------------------
+// Filters across every item, not just the unassigned ones: brand, style, type (the size group), size, colour, who
+// has it, and free text over all of those plus notes, order number and SKU. Lines sent back from an AP order (on
+// the order, never kept as an item) can be included. The search is a per-device convenience, like the Fits pick.
+const INV_SEARCH_KEY = 'inv-search';
+const INV_SEARCH_BLANK = { text: '', brand: '', style: '', type: '', size: '', colour: '', person: '', held: true, returned: false };
+function loadInvSearch() { try { return { ...INV_SEARCH_BLANK, ...JSON.parse(localStorage.getItem(INV_SEARCH_KEY) || '{}') }; } catch (e) { return { ...INV_SEARCH_BLANK }; } }
+function saveInvSearch(s) { try { localStorage.setItem(INV_SEARCH_KEY, JSON.stringify(s)); } catch (e) { /* convenience only */ } }
+const invSearchActive = (s) => ['text', 'brand', 'style', 'type', 'size', 'colour', 'person'].some((k) => s[k]);
+const lc = (v) => String(v || '').trim().toLowerCase();
+
+function invSearchBarHtml(s) {
+const holders = new Set(data.inventory.map((o) => o.holderId).filter(Boolean));
+const box = (field, label, width) => `<input type="text" autocomplete="off" placeholder="${label}" ${gearAttrs(field)} data-inv-q="${field}" value="${escapeHtml(s[field])}" style="max-width:${width};">`;
+return `<div class="inv-search" data-gear-row>
+<div class="sync-row" style="flex-wrap:wrap;align-items:center;gap:6px;">
+<input type="search" autocomplete="off" placeholder="Search inventory" data-inv-q="text" value="${escapeHtml(s.text)}" style="flex:1 1 160px;min-width:0;">
+${box('brand', 'Brand', '160px')}${box('style', 'Style', '120px')}
+<select data-inv-q="type" title="Type: the size group, so Knickers covers thongs, briefs and the rest"><option value="">Any type</option>${SIZE_GROUPS.map((g) => `<option${g.group === s.type ? ' selected' : ''}>${escapeHtml(g.group)}</option>`).join('')}</select>
+${box('size', 'Size', '80px')}${box('colour', 'Colour', '110px')}
+</div>
+<div class="sync-row" style="flex-wrap:wrap;align-items:center;gap:10px;margin-top:6px;">
+<label style="font-size:12px;">With ${connectionPickerHtml('inv-q-person', 'Anyone', pickerExtraRowHtml('', 'Anyone') + pickerExtraRowHtml('none', 'Nobody (unassigned)'), { value: s.person, filter: (c) => holders.has(c.id), attrs: 'data-inv-q-person' })}</label>
+<label style="font-size:12px;"><input type="checkbox" data-inv-q="held"${s.held ? ' checked' : ''}> Include items people have</label>
+<label style="font-size:12px;" title="Lines of a captured AP order that were not kept as an item: sent back, or still to go back"><input type="checkbox" data-inv-q="returned"${s.returned ? ' checked' : ''}> Include returned order lines</label>
+${invSearchActive(s) ? '<button class="sync-btn sm inline" type="button" data-inv-q-clear>Clear search</button>' : ''}
+</div>
+</div>`;
+}
+
+function invRecordMatches(r, s) {
+const has = (v, q) => !q || lc(v).includes(lc(q));
+if (!has(r.brand, s.brand) || !has(r.style, s.style) || !has(r.colour, s.colour)) return false;
+if (s.size && lc(r.size) !== lc(s.size)) return false;
+if (s.type && sizeGroupFor(r.piece) !== s.type) return false;
+const words = lc(s.text).split(/\s+/).filter(Boolean);
+if (!words.length) return true;
+const hay = lc([r.brand, r.style, r.piece, r.size, r.colour, r.notes, r.orderNumber, r.sku, r.holderName, r.name].join(' '));
+return words.every((w) => hay.includes(w));
+}
+
+function invSearchResultsHtml(s, fitFocus) {
+const nameOf = (id) => (data.connections.find((c) => c.id === id) || {}).name || '';
+const items = data.inventory.filter((o) => {
+if (s.person === 'none' ? o.holderId : s.person ? o.holderId !== s.person : (o.holderId && !s.held)) return false;
+return invRecordMatches({ ...o, holderName: nameOf(o.holderId) }, s);
+});
+const loose = items.filter((o) => !o.holderId);
+const held = items.filter((o) => o.holderId);
+const returned = [];
+if (s.returned && !s.person) {
+(data.apOrders || []).forEach((order) => returningLinesFor(order).forEach((line) => {
+const name = String(line.name || '').trim();
+const style = rangeFromName(name);
+const rec = { brand: AP_RETAILER, style, piece: name.slice(style.length).trim(), size: line.size, colour: line.colour, orderNumber: order.orderNumber, name };
+if (invRecordMatches(rec, s)) returned.push({ order, line, rec });
+}));
+}
+const total = loose.length + held.length + returned.length;
+if (!total) return `<div class="empty">Nothing matches.${!s.returned ? ' Try including returned order lines.' : ''}${!s.held && !s.person ? ' Try including items people have.' : ''}</div>`;
+const label = (r) => escapeHtml([r.brand, r.style, r.piece, r.colour, r.size].filter(Boolean).join(' · ') || 'Item');
+const head = (t, n) => (n ? `<div class="inv-section-head">${t} (${n})</div>` : '');
+const heldHtml = held.map((o) => {
+const conn = data.connections.find((c) => c.id === o.holderId);
+return `<div class="shop-row inv-row" data-inv-item="${escapeHtml(o.id)}">${invPhotoHtml(o)}<span style="flex:1;min-width:0;">${label(o)}</span>${conn ? connectionChipHtml(conn) : ''}</div>`;
+}).join('');
+const returnedHtml = returned.map(({ order, line, rec }) => `<div class="shop-row inv-row">${apOrderChipHtml(order)}<span style="flex:1;min-width:0;">${label(rec)}</span>${line.price != null ? `<span class="settings-note" style="margin:0;">${escapeHtml(money(line.price))}</span>` : ''}</div>`).join('');
+return `<div class="inv-section-head">${total} match${total === 1 ? '' : 'es'}</div>`
++ head('Unassigned', loose.length) + inventoryHtml(fitFocus, loose)
++ head('With someone', held.length) + heldHtml
++ head('Returned order lines', returned.length) + returnedHtml;
+}
+
+let invSearchTyping = null;
+function bindInvSearch(el, s) {
+const update = (patch) => { saveInvSearch({ ...s, ...patch }); renderInventory(); };
+el.querySelectorAll('[data-inv-q]').forEach((input) => {
+const k = input.dataset.invQ;
+if (input.type === 'checkbox') { input.addEventListener('change', () => update({ [k]: input.checked })); return; }
+if (k === 'text') {
+// Redrawn as you type, with the cursor put back where it was.
+input.addEventListener('input', () => {
+clearTimeout(invSearchTyping);
+invSearchTyping = setTimeout(() => {
+const pos = input.selectionStart;
+update({ text: input.value });
+const again = document.querySelector('[data-inv-q="text"]');
+if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) { /* search box */ } }
+}, 250);
+});
+return;
+}
+input.addEventListener('change', () => update({ [k]: input.value.trim() }));
+});
+const person = el.querySelector('[data-inv-q-person]');
+if (person) person.addEventListener('change', (e) => update({ person: e.target.value }));
+const clear = el.querySelector('[data-inv-q-clear]');
+if (clear) clear.addEventListener('click', () => update({ text: '', brand: '', style: '', type: '', size: '', colour: '', person: '' }));
+bindApOrderChips();
+}
+
 // ---- "Fits" filter ----------------------------------------------------------
 // Matched people = every connection whoFits() returns for at least one
 // unassigned item (a recorded size on file that matches something in the
@@ -1419,8 +1522,9 @@ return `${apOrderChipHtml(order)}<span class="settings-note" style="margin:0;fon
 return `<select data-inv-ap-line="${escapeHtml(o.id)}" style="max-width:150px;">${apOrderLineOptionsHtml(order, '', { style: o.style, size: o.size })}</select>`;
 }
 
-function inventoryHtml(focusId = '') {
-const unsorted = unheldInventory().filter((o) => !focusId || whoFits(o).some((f) => f.conn.id === focusId));
+function inventoryHtml(focusId = '', only = null) {
+const unsorted = only || unheldInventory().filter((o) => !focusId || whoFits(o).some((f) => f.conn.id === focusId));
+if (only && !only.length) return '';
 if (!unsorted.length) return focusId ? '<div class="empty">No single items fit her.</div>' : '<div class="empty">Nothing unassigned — everything recorded is with someone.</div>';
 const field = (o, name, placeholder, width, listId) => `<input type="text" autocomplete="off" placeholder="${placeholder}"${listId ? ` list="${listId}"` : ` ${gearAttrs(name)}`} data-inv-field="${name}" data-inv-id="${escapeHtml(o.id)}" value="${escapeHtml(o[name] || '')}" style="max-width:${width};">`;
 // Blank orderNumber sorts first (most items have none at all), then
@@ -1605,10 +1709,11 @@ return;
 }
 const fitPeople = invMatchedPeople();
 const fitFocus = currentInvFitsId(fitPeople);
+const search = loadInvSearch();
 const bounds = data.prefs.setCompletionSizeBounds || {};
 const cupOptions = ['AA', 'A', 'B', 'C', 'D', 'DD', 'E', 'F', 'FF', 'G', 'GG', 'H', 'HH', 'J', 'JJ', 'K'];
 const cupSelect = (name, value) => `<select data-set-completion-bound="${name}" style="max-width:72px;">${cupOptions.map((c) => `<option value="${c}"${c === value ? ' selected' : ''}>${c}</option>`).join('')}</select>`;
-el.innerHTML = `<div class="sync-row" style="margin-bottom:8px;flex-wrap:wrap;">
+el.innerHTML = invSearchBarHtml(search) + `<div class="sync-row" style="margin-bottom:8px;flex-wrap:wrap;">
 <button class="sync-btn sm inv-inline-btn" type="button" data-inv-add-item>+ Add item</button>
 <button class="sync-btn sm inv-inline-btn" type="button" data-find-set-for-her>Find a set for her…</button>
 <button class="sync-btn sm inv-inline-btn" type="button" data-inv-recheck-fits title="Who fits is worked out fresh every time this panel renders, but nothing re-renders it just because a connection changed elsewhere -- click after adding someone new or updating a size">&#8635; Recheck fits</button>
@@ -1628,7 +1733,10 @@ el.innerHTML = `<div class="sync-row" style="margin-bottom:8px;flex-wrap:wrap;">
 <label style="font-size:12px;">Bra band <input type="number" data-set-completion-bound="braBandMin" value="${escapeHtml(String(bounds.braBandMin ?? ''))}" style="max-width:55px;">&ndash;<input type="number" data-set-completion-bound="braBandMax" value="${escapeHtml(String(bounds.braBandMax ?? ''))}" style="max-width:55px;"></label>
 <label style="font-size:12px;">Bra cup ${cupSelect('braCupMin', bounds.braCupMin)}&ndash;${cupSelect('braCupMax', bounds.braCupMax)}</label>
 <label style="font-size:12px;">Knicker size <input type="number" data-set-completion-bound="knickersMin" value="${escapeHtml(String(bounds.knickersMin ?? ''))}" style="max-width:55px;">&ndash;<input type="number" data-set-completion-bound="knickersMax" value="${escapeHtml(String(bounds.knickersMax ?? ''))}" style="max-width:55px;"></label>
-</div>` + invFitsBarHtml(fitPeople, fitFocus) + inventorySetsHtml(fitFocus) + `<div class="inv-section-head">${fitFocus ? 'Items that fit her' : 'All items'}</div>` + inventoryHtml(fitFocus);
+</div>` + invFitsBarHtml(fitPeople, fitFocus) + (invSearchActive(search)
+? invSearchResultsHtml(search, fitFocus)
+: inventorySetsHtml(fitFocus) + `<div class="inv-section-head">${fitFocus ? 'Items that fit her' : 'All items'}</div>` + inventoryHtml(fitFocus));
+bindInvSearch(el, search);
 bindConnectionChips(el);
 hydratePhotoBackgrounds(el);
 bindLogoFallbacks(el);

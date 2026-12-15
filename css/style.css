@@ -5436,3 +5436,4 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
    one stays on top of it, invisible, so clicking the arrow opens the list. */
 input[data-gear]{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23999' stroke-width='1.6'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") !important;background-repeat:no-repeat !important;background-position:right 8px center !important;padding-right:22px !important;}
 input[data-gear]::-webkit-calendar-picker-indicator{display:block !important;opacity:0 !important;cursor:pointer;width:14px;margin-right:-16px;}
+.inv-search{margin:0 0 10px;padding:0 0 10px;border-bottom:1px solid var(--line);}

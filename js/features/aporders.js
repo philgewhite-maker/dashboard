@@ -1114,5 +1114,5 @@ if (result && result.error) recordMail({ id: entry.messageId }, 'aporders', 'fai
 export {
 runApOrderCapture, runApRefundCheck, syncApRefundTasks, renderApOrders, initApOrders,
 orderForNumber, apOrderLineOptionsHtml, apOrderNumberDatalistHtml,
-apOrderChipHtml, bindApOrderChips, revealApOrder, skuOf,
+apOrderChipHtml, bindApOrderChips, revealApOrder, skuOf, returningLinesFor,
 };
