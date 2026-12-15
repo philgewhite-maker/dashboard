@@ -135,6 +135,12 @@ two apart, e.g. a task's `dateBadgeHtml`). `pickerExtraRowHtml` adds
 fixed set whose labels are already unique (channels, stages, listings,
 calendars, finance accounts).
 
+**A brand, style, piece, size or colour box** (anything describing an item):
+never a bare text input. Put `${gearAttrs('brand')}` etc. (`js/gearvalues.js`)
+on the input and `data-gear-row` on its container: it lists what is already
+on file, follows the rest of the row (that brand's styles, her own sizes via
+`data-gear-conn`), and typing something new adds it.
+
 **A known value found inside free text**, offered as "click to add to a
 field": the shared detector `buildFlagMatcher`/`applyFlagMatcher`
 (`js/utils.js`) — if wiring up a NEW consumer of it, check whether

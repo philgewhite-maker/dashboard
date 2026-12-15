@@ -21,8 +21,9 @@
 // to re-run it later — not the old in-memory, un-dated Map this used to be.
 import { safeHref, scrollAndFlash } from '../utils.js';
 import { data, queueSave, SHOPPING_CONTEXTS, unheldInventory, whoFits, inventorySets, whoFitsSet, whatSheHas, blankInventoryItem, SET_CORE_GROUPS } from '../state.js';
-import { escapeHtml, affiliateLink, daysUntil, daysSince, todayStr, MISSING_KEY_LINK_HTML, looksLikeUrl, bindBackdropClose, pickChipHtml, knownScalarValues, hydratePhotoBackgrounds, resizeImageToBlob, openLightbox, logoBadgeHtml, bindLogoFallbacks } from '../utils.js';
+import { escapeHtml, affiliateLink, daysUntil, daysSince, todayStr, MISSING_KEY_LINK_HTML, looksLikeUrl, bindBackdropClose, pickChipHtml, hydratePhotoBackgrounds, resizeImageToBlob, openLightbox, logoBadgeHtml, bindLogoFallbacks } from '../utils.js';
 import { matchBrandLogo } from '../brandLogos.js';
+import { gearAttrs, gearValues } from '../gearvalues.js';
 import { pickerExtraRowHtml } from '../recordpicker.js';
 import { captureTask, revealTask } from './tasks.js';
 import { connectionChipHtml, bindConnectionChips, connectionPickerHtml, bindConnPickers, setConnPickerValue, sensitiveFieldsShown } from './connections.js';
@@ -194,7 +195,7 @@ function chipFieldHtml(label, field, values) {
 const chips = values.map((v) => `<span class="pick-chip" data-inv-pick-field="${escapeHtml(field)}" data-inv-pick-value="${escapeHtml(v)}">${escapeHtml(v)}</span>`).join('');
 return `<label style="font-size:12px;display:block;margin-bottom:6px;">${label}
 ${chips ? `<div class="tag-editor" style="margin:2px 0 4px;">${chips}</div>` : ''}
-<input type="text" autocomplete="off" class="tag-add-input" data-inv-new="${field}" style="width:100%;display:block;"></label>`;
+<input type="text" autocomplete="off" class="tag-add-input" ${gearAttrs(field)} data-inv-new="${field}" style="width:100%;display:block;"></label>`;
 }
 
 // Sweeps everything Agent Provocateur-related into one list -- a want's
@@ -300,7 +301,7 @@ function openAddInventoryDialog(prefill = null) {
 if (!prefill || typeof prefill !== 'object' || prefill instanceof Event) prefill = null;
 const dialog = document.createElement('div');
 dialog.className = 'mail-view-backdrop';
-dialog.innerHTML = `<div class="mail-view-card" style="max-width:420px;">
+dialog.innerHTML = `<div class="mail-view-card" data-gear-row style="max-width:420px;">
 <div class="mail-view-subject">Add to inventory</div>
 <div class="settings-note" style="margin:2px 0 8px;">Something you already own. Paste the product page if there is one &mdash; it can fill in the details, including its exact colour &mdash; or just type them by hand.</div>
 <label style="font-size:12px;display:block;margin-bottom:6px;">Product link <span class="settings-note" style="display:inline;margin:0;">(optional)</span><input type="text" autocomplete="off" class="tag-add-input" data-inv-new-link style="width:100%;display:block;" placeholder="https://www.agentprovocateur.com/..."></label>
@@ -309,11 +310,11 @@ dialog.innerHTML = `<div class="mail-view-card" style="max-width:420px;">
 <button class="sync-btn sm inline" type="button" data-inv-fetch-details>Fetch exact colour&hellip;</button>
 <span class="sync-status" data-inv-fetch-status></span>
 </div>
-${chipFieldHtml('Brand', 'brand', knownScalarValues(data.inventory, 'brand'))}
-${chipFieldHtml('Style', 'style', knownScalarValues(data.inventory, 'style'))}
-${chipFieldHtml('Piece', 'piece', knownScalarValues(data.inventory, 'piece'))}
-${chipFieldHtml('Size', 'size', knownScalarValues(data.inventory, 'size'))}
-${chipFieldHtml('Colour', 'colour', knownScalarValues(data.inventory, 'colour'))}
+${chipFieldHtml('Brand', 'brand', gearValues('brand'))}
+${chipFieldHtml('Style', 'style', gearValues('style'))}
+${chipFieldHtml('Piece', 'piece', gearValues('piece'))}
+${chipFieldHtml('Size', 'size', gearValues('size'))}
+${chipFieldHtml('Colour', 'colour', gearValues('colour'))}
 <label style="font-size:12px;display:block;margin:0 0 8px;">Order number <span class="settings-note" style="display:inline;margin:0;">(optional &mdash; lets a kept item be matched back to its order later, e.g. for a returns form)</span><input type="text" autocomplete="off" list="inv-new-ap-order-list" data-inv-new="orderNumber" style="width:100%;display:block;">${apOrderNumberDatalistHtml('inv-new-ap-order-list')}</label>
 <div data-inv-new-ap-line-wrap style="display:none;margin:0 0 8px;">
 <select data-inv-new-ap-line style="width:100%;"></select>
@@ -526,8 +527,8 @@ if (!conn) return;
 const spec = t.wantSpec || {};
 const dialog = document.createElement('div');
 dialog.className = 'mail-view-backdrop';
-const field = (name, label, value, width) => `<label style="font-size:12px;display:block;margin-bottom:6px;">${label}<input type="text" autocomplete="off" class="tag-add-input" data-owned-new="${name}" value="${escapeHtml(value || '')}" style="width:${width || '100%'};display:block;"></label>`;
-dialog.innerHTML = `<div class="mail-view-card" style="max-width:420px;">
+const field = (name, label, value, width) => `<label style="font-size:12px;display:block;margin-bottom:6px;">${label}<input type="text" autocomplete="off" class="tag-add-input" ${gearAttrs(name)} data-owned-new="${name}" value="${escapeHtml(value || '')}" style="width:${width || '100%'};display:block;"></label>`;
+dialog.innerHTML = `<div class="mail-view-card" data-gear-row data-gear-conn="${conn.id}" style="max-width:420px;">
 <div class="mail-view-subject">Record this item?</div>
 <div class="settings-note" style="margin:2px 0 8px;">Goes into your inventory. Tick the box once it's actually with ${escapeHtml(conn.name || 'her')} &mdash; until then it stays yours, and stays searchable by size.</div>
 ${field('brand', 'Brand', spec.brand)}
@@ -793,13 +794,13 @@ refresh();
 function watchEditorHtml(t) {
 const spec = seedWatchSpec(t);
 const urls = spec.urls || [];
-return `<div class="mail-view-card" style="max-width:520px;">
+return `<div class="mail-view-card" data-gear-row style="max-width:520px;">
 <div class="mail-view-subject">Pages to watch</div>
 <div class="settings-note" style="margin:2px 0 8px;">One product page per line. Each is checked for the sizes recorded on her card, with its own price and discount code &mdash; codes differ between pieces of the same set, so they're never assumed.</div>
 <textarea class="settings-input" data-watch-urls rows="5" placeholder="https://www.agentprovocateur.com/apm0017410000-jayce-thong-19692">${escapeHtml(urls.join('\n'))}</textarea>
 <div class="account-field-row" style="margin-top:8px;">
-<label>Brand<input type="text" autocomplete="off" data-watch-spec="brand" value="${escapeHtml(spec.brand || '')}"></label>
-<label>Style<input type="text" autocomplete="off" data-watch-spec="style" value="${escapeHtml(spec.style || '')}"></label>
+<label>Brand<input type="text" autocomplete="off" ${gearAttrs('brand')} data-watch-spec="brand" value="${escapeHtml(spec.brand || '')}"></label>
+<label>Style<input type="text" autocomplete="off" ${gearAttrs('style')} data-watch-spec="style" value="${escapeHtml(spec.style || '')}"></label>
 </div>
 <div class="account-field-row">
 <label>Pieces <span class="settings-note" style="display:inline;margin:0;">(comma separated, blank = any)</span><input type="text" autocomplete="off" data-watch-spec="pieces" value="${escapeHtml((spec.pieces || []).join(', '))}" placeholder="Bra, Thong"></label>
@@ -1421,7 +1422,7 @@ return `<select data-inv-ap-line="${escapeHtml(o.id)}" style="max-width:150px;">
 function inventoryHtml(focusId = '') {
 const unsorted = unheldInventory().filter((o) => !focusId || whoFits(o).some((f) => f.conn.id === focusId));
 if (!unsorted.length) return focusId ? '<div class="empty">No single items fit her.</div>' : '<div class="empty">Nothing unassigned — everything recorded is with someone.</div>';
-const field = (o, name, placeholder, width, listId) => `<input type="text" autocomplete="off" placeholder="${placeholder}"${listId ? ` list="${listId}"` : ''} data-inv-field="${name}" data-inv-id="${escapeHtml(o.id)}" value="${escapeHtml(o[name] || '')}" style="max-width:${width};">`;
+const field = (o, name, placeholder, width, listId) => `<input type="text" autocomplete="off" placeholder="${placeholder}"${listId ? ` list="${listId}"` : ` ${gearAttrs(name)}`} data-inv-field="${name}" data-inv-id="${escapeHtml(o.id)}" value="${escapeHtml(o[name] || '')}" style="max-width:${width};">`;
 // Blank orderNumber sorts first (most items have none at all), then
 // items sharing a real order number cluster together -- stable sort
 // keeps everything else in its existing relative order. Lets both a
@@ -1439,7 +1440,7 @@ const fitsHtml = fits.length
 const linkHtml = o.link
 ? `<a class="inv-link" href="${escapeHtml(safeHref(affiliateLink(o.link)))}" target="_blank" rel="noopener noreferrer" title="Open the product page this was bought from">&#128279;</a>`
 : '';
-return `<div class="shop-row inv-row" data-inv-item="${escapeHtml(o.id)}">
+return `<div class="shop-row inv-row" data-gear-row data-inv-item="${escapeHtml(o.id)}">
 ${invPhotoHtml(o)}
 ${field(o, 'brand', 'Brand', '110px')}
 ${field(o, 'style', 'Range', '100px')}

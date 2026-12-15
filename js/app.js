@@ -1,4 +1,5 @@
 // Must stay the first import: it starts remembering errors before anything else loads.
+import { bindGearInputs } from './gearvalues.js';
 import { initDiagnostics } from './diagnostics.js';
 import { initUpdateCheck } from './updatecheck.js';
 import { initHomeLinks } from './features/homelinks.js';
@@ -340,6 +341,7 @@ initHeating();
 initClimate();
 initBlinds();
 initWifiPresence();
+bindGearInputs();
 initShopping();
 initRecipes();
 initIdeaForm();

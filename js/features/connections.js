@@ -11,6 +11,7 @@ import { MissingKeyError, extractMatchesFromScreenshot, extractProfileFromScreen
 import { isSensitive, noCoverNote } from './photoalbums.js';
 import { nameKey, editDistance } from '../googlecontacts.js';
 import { switchTab } from '../tabs.js';
+import { gearAttrs, gearValues } from '../gearvalues.js';
 import { chatLinksRowHtml } from './chatlinks.js';
 import { connectionPickerHtml, connectionPickerNewRowHtml, bindConnPickers, renderConnPicker, setConnPickerValue } from '../recordpicker.js';
 
@@ -586,31 +587,12 @@ return `<div class="identity-list">${rows}</div>
 // entry. Both sit behind showSensitiveFields -- see SENSITIVE_BLOCKS in
 // state.js for why.
 
-// Every retailer already recorded against anyone, most-used first --
-// same idea as knownScalarValues(), but reading across a list-of-objects
-// field rather than a scalar one. This matters more than convenience:
-// a want is matched to a size by retailer NAME, so "Agent Provocateur"
-// typed once and "Agent provocateur" typed later would silently stop
-// matching. Picking a pill can't misspell it.
-function knownRetailers() {
-const counts = new Map();
-data.connections.forEach((c) => (c.sizes || []).forEach((s) => {
-const v = String(s.retailer || '').trim();
-if (!v) return;
-const key = v.toLowerCase();
-const e = counts.get(key) || { value: v, count: 0 };
-e.count += 1;
-counts.set(key, e);
-}));
-return [...counts.values()].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)).map((e) => e.value);
-}
-
 // Category offers the GROUPS, not individual garment names -- see
 // SIZE_GROUPS in state.js. Recording "Knickers" once covers thong,
 // brief, tanga and ouvert, which all share a size scale, and covers the
 // next design they invent without another row.
 function sizeListHtml(c) {
-const retailers = knownRetailers();
+const retailers = gearValues('brand');
 const groups = SIZE_GROUPS.map((g) => g.group);
 const rows = (c.sizes || []).map((s) => `
 <div class="size-row">
@@ -622,10 +604,10 @@ const rows = (c.sizes || []).map((s) => `
 <span class="field-label" title="A group, not a single garment — one Knickers size covers thong, brief, tanga and ouvert, which all share a scale.">Fits</span>
 <span class="tag-editor" data-size-pick="${s.id}">${pickChipHtml('category', s.category, groups)}</span>
 </div>
-<div class="size-row-values">
-<label>Usual<input type="text" autocomplete="off" data-size-field="usual" data-size-id="${s.id}" data-conn="${c.id}" value="${escapeHtml(s.usual)}" style="max-width:80px;"></label>
-<label title="What you'd order if the usual size were gone">Backup<input type="text" autocomplete="off" data-size-field="backup" data-size-id="${s.id}" data-conn="${c.id}" value="${escapeHtml(s.backup)}" style="max-width:80px;"></label>
-<label title="A second fallback, checked after Backup">Backup 2<input type="text" autocomplete="off" data-size-field="backup2" data-size-id="${s.id}" data-conn="${c.id}" value="${escapeHtml(s.backup2)}" style="max-width:80px;"></label>
+<div class="size-row-values" data-gear-row data-gear-brand="${escapeHtml(s.retailer)}" data-gear-piece="${escapeHtml(s.category)}">
+<label>Usual<input type="text" autocomplete="off" ${gearAttrs('size')} data-size-field="usual" data-size-id="${s.id}" data-conn="${c.id}" value="${escapeHtml(s.usual)}" style="max-width:80px;"></label>
+<label title="What you'd order if the usual size were gone">Backup<input type="text" autocomplete="off" ${gearAttrs('size')} data-size-field="backup" data-size-id="${s.id}" data-conn="${c.id}" value="${escapeHtml(s.backup)}" style="max-width:80px;"></label>
+<label title="A second fallback, checked after Backup">Backup 2<input type="text" autocomplete="off" ${gearAttrs('size')} data-size-field="backup2" data-size-id="${s.id}" data-conn="${c.id}" value="${escapeHtml(s.backup2)}" style="max-width:80px;"></label>
 <span class="tag-x" data-size-remove="${c.id}" data-size-id="${s.id}">&times;</span>
 </div>
 </div>`).join('');
@@ -669,12 +651,12 @@ const rows = whatSheHas(c.id).map((o) => {
 // thing you'd ask of a row you don't remember adding.
 const from = o.fromTaskId && data.tasks.find((t) => t.id === o.fromTaskId);
 return `
-<div class="identity-row">
-<input type="text" autocomplete="off" placeholder="Brand" data-owned-field="brand" data-owned-id="${o.id}" data-conn="${c.id}" value="${escapeHtml(o.brand)}" style="max-width:120px;">
-<input type="text" autocomplete="off" placeholder="Style" data-owned-field="style" data-owned-id="${o.id}" data-conn="${c.id}" value="${escapeHtml(o.style)}" style="max-width:110px;">
-<input type="text" autocomplete="off" placeholder="Piece" data-owned-field="piece" data-owned-id="${o.id}" data-conn="${c.id}" value="${escapeHtml(o.piece)}" style="max-width:100px;">
-<input type="text" autocomplete="off" placeholder="Size" data-owned-field="size" data-owned-id="${o.id}" data-conn="${c.id}" value="${escapeHtml(o.size)}" style="max-width:70px;">
-<input type="text" autocomplete="off" placeholder="Colour" data-owned-field="colour" data-owned-id="${o.id}" data-conn="${c.id}" value="${escapeHtml(o.colour)}" style="max-width:90px;">
+<div class="identity-row" data-gear-row data-gear-conn="${c.id}">
+<input type="text" autocomplete="off" placeholder="Brand" ${gearAttrs('brand')} data-owned-field="brand" data-owned-id="${o.id}" data-conn="${c.id}" value="${escapeHtml(o.brand)}" style="max-width:170px;">
+<input type="text" autocomplete="off" placeholder="Style" ${gearAttrs('style')} data-owned-field="style" data-owned-id="${o.id}" data-conn="${c.id}" value="${escapeHtml(o.style)}" style="max-width:130px;">
+<input type="text" autocomplete="off" placeholder="Piece" ${gearAttrs('piece')} data-owned-field="piece" data-owned-id="${o.id}" data-conn="${c.id}" value="${escapeHtml(o.piece)}" style="max-width:120px;">
+<input type="text" autocomplete="off" placeholder="Size" ${gearAttrs('size')} data-owned-field="size" data-owned-id="${o.id}" data-conn="${c.id}" value="${escapeHtml(o.size)}" style="max-width:85px;">
+<input type="text" autocomplete="off" placeholder="Colour" ${gearAttrs('colour')} data-owned-field="colour" data-owned-id="${o.id}" data-conn="${c.id}" value="${escapeHtml(o.colour)}" style="max-width:115px;">
 ${from ? `<span class="dd-to-account-link" data-owned-open-task="${escapeHtml(from.id)}" title="Bought through this shopping item">&larr; ${escapeHtml((from.title || 'shopping item').slice(0, 24))}</span>` : ''}
 <button type="button" class="todo-add-btn" data-owned-unassign="${o.id}" title="She no longer has this — it goes back to your inventory, unassigned. Nothing is deleted.">Take back</button>
 <span class="tag-x" data-owned-remove="${o.id}" title="Delete this item entirely">&times;</span>
