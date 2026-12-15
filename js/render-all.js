@@ -18,6 +18,7 @@ import { renderCaptureInbox } from './features/captureinbox.js';
 import { renderAgentInbox } from './features/agentinbox.js';
 import { renderReadingList } from './features/readinglist.js';
 import { renderMedia } from './features/media.js';
+import { renderKindle } from './features/kindle.js';
 import { renderFamily } from './features/family.js';
 import { renderCaptureDrafts } from './features/voicecapture.js';
 // renderHealthDaily() (below) already triggers a chart refresh itself, same
@@ -79,6 +80,7 @@ const RENDERERS = [
   [renderAgentInbox, 'tasks'],
   [renderReadingList, 'media'],
   [renderMedia, 'media'],
+  [renderKindle, 'media'],
   [renderFamily, 'family'],
   [renderCaptureDrafts, 'tasks'],
   [renderHealthDaily, 'health'],

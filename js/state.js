@@ -2720,6 +2720,8 @@ importIgnored: [],
 // default list and Connections Overview filter OUT on, so family
 // members don't clutter the dating pipeline.
 isFamily: false,
+// A family member's Send-to-Kindle address (kindle.js): where Media -> Kindle books emails their books.
+kindleEmail: '',
 telegramChatId: '', // learned the first time this person messages the bot -- see data.telegramUnclaimed
 telegramUsername: '', // optional, entered by hand -- purely a label, chat id is what actually addresses them
 ...Object.fromEntries(TAG_FIELDS.map((t) => [t.field, []])),
@@ -3401,6 +3403,9 @@ data.mediaRecSources = data.mediaRecSources.map((s) => ({ ...blankMediaRecSource
 if (!Array.isArray(data.mediaRecCandidates)) data.mediaRecCandidates = [];
 data.mediaRecCandidates = data.mediaRecCandidates.map((c) => ({ ...blankMediaRecCandidate(), ...c, id: c.id || uid(), genres: Array.isArray(c.genres) ? c.genres : [], externalIds: c.externalIds || {}, providers: Array.isArray(c.providers) ? c.providers : [], onSubscription: Array.isArray(c.onSubscription) ? c.onSubscription : [] }));
 if (!Array.isArray(data.books)) data.books = [];
+// Kindle books (kindle.js): requests and what's on a family member's Kindle.
+if (!Array.isArray(data.kindleBooks)) data.kindleBooks = [];
+data.kindleBooks = data.kindleBooks.map((k) => ({ ...k, id: k.id || uid(), deliveries: Array.isArray(k.deliveries) ? k.deliveries : [] }));
 data.books = data.books.map((b) => ({ ...blankBookItem(), ...b, id: b.id || uid(), genres: Array.isArray(b.genres) ? b.genres : [], externalIds: b.externalIds || {} }));
 if (!Array.isArray(data.captureDrafts)) data.captureDrafts = [];
 data.captureDrafts = data.captureDrafts.map((d) => ({ ...blankCaptureDraft(), ...d, id: d.id || uid(), steps: Array.isArray(d.steps) ? d.steps : [] }));

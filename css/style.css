@@ -5405,3 +5405,29 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 /* Yearly visit folded into a holiday visit */
 .ca-yearly{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:3px 0;}
 .ca-yearly-badge{background:color-mix(in srgb,var(--plum) 20%,transparent);}
+
+/* Kindle books (kindle.js) */
+.kindle-list{margin-top:8px;}
+.kindle-row{gap:8px;}
+.kindle-status{font-size:11px;}
+.kindle-status.kindle-on-kindle{background:color-mix(in srgb, var(--green, #3a8) 20%, transparent);}
+.kindle-status.kindle-ready{background:color-mix(in srgb, var(--amber, #d90) 22%, transparent);}
+.kindle-status.kindle-dropped{opacity:.6;}
+.kindle-finder{margin:6px 0 4px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;}
+.kindle-finder-head{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:4px 0 2px;}
+.kindle-match{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;padding:2px 0;}
+.kindle-match > span:first-child{min-width:0;overflow-wrap:anywhere;}
+.kindle-prepared{display:flex;gap:10px;align-items:flex-start;margin:6px 0;padding:8px;border:1px solid var(--line);border-radius:7px;}
+.kindle-cover{flex:0 0 72px;width:72px;height:108px;border-radius:4px;background:var(--paper) center/cover no-repeat;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted);text-align:center;}
+.kindle-prepared-info{flex:1 1 auto;min-width:0;font-size:13px;}
+.kindle-sample{margin:6px 0;padding:6px 8px;border-left:3px solid var(--line);font-size:12px;color:var(--muted);white-space:pre-wrap;max-height:9em;overflow:auto;}
+.kindle-ok{color:var(--green, #2a7);font-weight:600;}
+.kindle-bad{color:var(--red, #c33);}
+.kindle-check-list{margin:4px 0 0 18px;padding:0;font-size:12px;}
+.kindle-send-confirm{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:7px;}
+.kindle-lib{max-height:420px;overflow:auto;margin-top:6px;}
+.kindle-folder summary{cursor:pointer;font-size:13px;padding:2px 0;}
+.kindle-lib-row{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:12px;padding:1px 0 1px 22px;}
+.kindle-steps{margin:6px 0 0 18px;padding:0;}
+.kindle-steps li.done .kindle-step-title b{text-decoration:line-through;opacity:.7;}
+.kindle-step-title{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}

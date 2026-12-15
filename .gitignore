@@ -58,3 +58,6 @@ Files for review by Claude/
 .claude/
 __pycache__/
 *.pyc
+
+# The Kindle ebook helper's cache of converted books and downloads (NAS only).
+home-agent/ebooks/cache/

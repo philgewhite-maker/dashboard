@@ -558,6 +558,9 @@ if (offer) return `<span class="inline-goto-link" data-goto-tab="finances" data-
 if (t.source.kind === 'child arrangement' && t.source.windowId) {
 return `<span class="inline-goto-link" data-goto-tab="family" data-goto-target="[data-ca-window='${escapeHtml(t.source.windowId)}']" title="Open this visit window on Family">${escapeHtml(t.source.label || 'Visit window')}</span>`;
 }
+if (t.source.kind === 'kindle setup') {
+return `<span class="inline-goto-link" data-goto-tab="media" data-goto-target="[data-kindle-step='${escapeHtml(t.source.key || '')}']" title="Open this step on Media → Kindle books">Kindle setup</span>`;
+}
 if (t.source.kind === 'dead void') {
 const voids = document.getElementById('occ-dead-voids');
 const target = voids && !voids.hidden ? '#occ-dead-voids' : '#letting-occupancy-section';

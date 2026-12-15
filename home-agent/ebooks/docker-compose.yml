@@ -1,0 +1,27 @@
+# Ebook helper for the Kindle workflow (dashboard: Media tab -> Kindle books). Its own compose project, so the
+# main home agent's compose file is untouched:   cd <this folder> && docker compose up -d --build
+#
+# Before the first start, on the NAS over SSH, in this folder:
+#   mkdir -p cache && chown 65534:65534 cache
+# and set EBOOKS_TOKEN in .env here to the SAME value as EBOOKS_TOKEN in the home agent's .env
+# (any long random string, e.g. from: openssl rand -hex 24).
+services:
+  ebooks:
+    build: .
+    container_name: dashboard-ebooks
+    env_file: .env
+    restart: unless-stopped
+    # NAS-only: the home agent (host networking) reaches it on 127.0.0.1:8771. Nothing outside the NAS can.
+    ports:
+      - "127.0.0.1:8771:8771"
+    volumes:
+      # The ebook share, READ-ONLY: nothing here can change or delete a book. Change the left side if your
+      # share lives elsewhere (File Station shows the path; it is often /share/Media or /share/CACHEDEV1_DATA/Media).
+      - /share/Media/eBooks:/books:ro
+      # Converted EPUBs and Project Gutenberg downloads.
+      - ./cache:/cache
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"

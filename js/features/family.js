@@ -47,6 +47,7 @@ dialog.innerHTML = `<div class="mail-view-card" style="max-width:360px;">
 <label style="font-size:12px;display:block;margin-bottom:6px;">Name<input type="text" autocomplete="off" class="tag-add-input" data-kid-field="name" value="${escapeHtml(existing?.name || '')}" style="width:100%;display:block;"></label>
 <label style="font-size:12px;display:block;margin-bottom:6px;">Date of birth <span class="settings-note" style="display:inline;margin:0;">(what "next to read" matches age against)</span><input type="date" class="tag-add-input" data-kid-field="dob" value="${escapeHtml(existing?.dob || '')}" style="width:100%;display:block;"></label>
 <label style="font-size:12px;display:block;margin-bottom:6px;">Email <span class="settings-note" style="display:inline;margin:0;">(where reports like the owner statement are sent)</span><input type="email" autocomplete="off" class="tag-add-input" data-kid-field="email" value="${escapeHtml(existing?.email || '')}" style="width:100%;display:block;"></label>
+<label style="font-size:12px;display:block;margin-bottom:6px;">Send-to-Kindle email <span class="settings-note" style="display:inline;margin:0;">(ends @kindle.com; books from Media &rarr; Kindle books go here)</span><input type="email" autocomplete="off" class="tag-add-input" data-kid-field="kindleEmail" value="${escapeHtml(existing?.kindleEmail || '')}" style="width:100%;display:block;"></label>
 <div class="mail-view-actions">
 ${existing ? '<button class="sync-btn sm" type="button" data-kid-remove title="Delete this family member">Remove</button>' : ''}
 <button class="sync-btn sm" type="button" data-kid-cancel>Cancel</button>
@@ -86,16 +87,19 @@ dialog.querySelector('[data-kid-save]').addEventListener('click', () => {
 const name = dialog.querySelector('[data-kid-field="name"]').value.trim();
 const dob = dialog.querySelector('[data-kid-field="dob"]').value.trim();
 const email = dialog.querySelector('[data-kid-field="email"]').value.trim();
+const kindleEmail = dialog.querySelector('[data-kid-field="kindleEmail"]').value.trim();
 if (!name) return;
 if (existing) {
 existing.name = name;
 existing.dob = dob;
 existing.email = email;
+existing.kindleEmail = kindleEmail;
 } else {
-data.connections.push(blankConnection({ name, dob, email, isFamily: true }));
+data.connections.push({ ...blankConnection({ name, dob, email, isFamily: true }), kindleEmail });
 }
 queueSave();
 renderFamily();
+import('./kindle.js').then((m) => m.renderKindle()).catch(() => {});
 close();
 });
 }

@@ -84,6 +84,7 @@ const COLLECTIONS = [
 { key: 'readingList', kind: 'records', tab: 'media', label: 'Reading list' },
 { key: 'books', kind: 'records', tab: 'media', label: 'Books' },
 { key: 'mediaItems', kind: 'records', tab: 'media', label: 'Media items' },
+{ key: 'kindleBooks', kind: 'records', tab: 'media', label: 'Kindle books' },
 { key: 'mediaRecSources', kind: 'records', tab: 'media', label: 'Media recommendation sources' },
 { key: 'mediaRecCandidates', kind: 'records', tab: 'media', label: 'Media recommendation candidates' },
 { key: 'apOrders', kind: 'records', tab: 'shopping', label: 'Agent Provocateur orders' },

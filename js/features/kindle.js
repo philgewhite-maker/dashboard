@@ -1,0 +1,500 @@
+// Kindle books (Media tab): a child's book requests, usually taken on a phone call, through to the book
+// arriving on their Kindle.
+//
+//   1. Log the request (what, who asked, when, how).
+//   2. Find it: the ebook share on the NAS (indexed by the home agent's ebook helper), a free public-domain copy
+//      (Project Gutenberg), or a link to buy it for Kindle. No other sources.
+//   3-4. Prepare it: the NAS converts MOBI/AZW3 to EPUB (Send to Kindle by email no longer takes MOBI) and
+//      checks the result; the cover, the book's own title/author and a text sample show here to eyeball.
+//   5. Send it from your Gmail to the Kindle's Send-to-Kindle address (a field on the family member's record).
+//   6. It's recorded as on the Kindle, so it is never sent twice by accident.
+//
+// Plus a one-off setup checklist (registering, approving your Gmail, preloading by USB, collections), each step
+// becoming a real task. Records: data.kindleBooks. The NAS index is a device-local cache (it's large and
+// rebuilt on demand). Names come from data only: nothing personal is written here.
+import { data, queueSave } from '../state.js';
+import { escapeHtml, todayStr, uid, scrollAndFlash, hydratePhotoBackgrounds } from '../utils.js';
+import { connectionPickerHtml, bindConnPickers, setConnPickerValue } from '../recordpicker.js';
+import { connectionChipHtml, bindConnectionChips } from './connections.js';
+import { run as agentRun } from '../homeagent.js';
+import { fetchAttachment, formatBytes } from '../files.js';
+import { sendMessage } from '../googlemail.js';
+import { isSignedIn, signIn, canAttemptGoogleAction, hasGmailSend } from '../sync/googleauth.js';
+
+const INDEX_KEY = 'kindleNasIndex';
+const SOURCES = [['call', 'Phone call'], ['message', 'Message'], ['in person', 'In person'], ['preload', 'Preload']];
+const STATUS_LABELS = { requested: 'Requested', ready: 'Ready to send', 'on-kindle': 'On the Kindle', dropped: 'Dropped' };
+const VIA_LABELS = { email: 'emailed', usb: 'copied by USB', store: 'bought on Amazon', web: 'Send to Kindle web' };
+
+const ui = { open: new Set(), free: {}, busy: {}, err: {}, nasQuery: '', picked: new Set(), covers: {} };
+
+const books = () => (Array.isArray(data.kindleBooks) ? data.kindleBooks : (data.kindleBooks = []));
+const family = () => (data.connections || []).filter((c) => c.isFamily);
+function reader() {
+  const id = data.prefs.kindleForId;
+  return family().find((c) => c.id === id) || family().find((c) => c.kindleEmail) || family()[0] || null;
+}
+const readerName = () => reader()?.name || 'the';
+const possessive = (n) => (n === 'the' ? 'the' : `${n}'s`);
+
+function loadIndex() { try { return JSON.parse(localStorage.getItem(INDEX_KEY) || 'null'); } catch (e) { return null; } }
+function saveIndex(idx) { try { localStorage.setItem(INDEX_KEY, JSON.stringify(idx)); } catch (e) { /* too big for this device: kept in memory */ } ui.index = idx; }
+const nasIndex = () => ui.index || (ui.index = loadIndex());
+
+const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const words = (s) => norm(s).split(' ').filter((w) => w.length >= 3 && !['the', 'and', 'series', 'book', 'books', 'complete'].includes(w));
+
+// NAS files that look like this request: every title word that matches scores, an author word adds a little.
+function nasMatches(req) {
+  const idx = nasIndex();
+  if (!idx || !req.title) return [];
+  const tw = words(req.title), aw = words(req.author);
+  if (!tw.length) return [];
+  return idx.items.map((it) => {
+    const hay = ` ${norm(`${it.title} ${it.name} ${it.folder}`)} `;
+    const hits = tw.filter((w) => hay.includes(` ${w}`)).length;
+    const auth = aw.filter((w) => norm(`${it.author} ${it.folder}`).includes(w)).length;
+    return { it, score: hits / tw.length + (auth ? 0.2 : 0) };
+  }).filter((m) => m.score >= 0.5).sort((a, b) => b.score - a.score).slice(0, 8).map((m) => m.it);
+}
+
+// The deliveries that would make sending this again a duplicate: the same NAS file, or the same title, already
+// on this reader's Kindle.
+function alreadyOnKindle(req) {
+  const t = norm(req.prepared?.title || req.title);
+  return books().filter((b) => b.forId === req.forId && (b.deliveries || []).length
+    && (b.id === req.id || (req.nasPath && b.nasPath === req.nasPath) || (t && norm(b.prepared?.title || b.title) === t)));
+}
+const onKindlePaths = () => new Set(books().filter((b) => (b.deliveries || []).length && b.nasPath).map((b) => b.nasPath));
+
+// ---- rendering -----------------------------------------------------------------------------------------
+
+function readerHtml() {
+  const kids = family();
+  if (!kids.length) {
+    return `<div class="settings-note">Add the reader as a family member first, on <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#family-kids-strip">Family</span>.</div>`;
+  }
+  const r = reader();
+  const editChip = connectionChipHtml(r).replace('data-open-connection=', 'data-open-edit data-open-connection=');
+  const addr = r.kindleEmail
+    ? `Send-to-Kindle address <b>${escapeHtml(r.kindleEmail)}</b> &middot; change it on ${editChip}`
+    : `<b>No Send-to-Kindle address yet.</b> Click ${editChip} to add it (step 2 of the setup below says where to find it).`;
+  return `<div class="sync-row" style="align-items:flex-start;flex-wrap:wrap;gap:8px;">
+<span style="font-size:12px;">Books for</span>${connectionPickerHtml('kindle-for', 'Choose…', '', { value: r.id, filter: (c) => c.isFamily })}
+<span class="settings-note" style="margin:0;">${addr}</span></div>`;
+}
+
+function formHtml() {
+  const r = reader();
+  return `<div class="kindle-form sync-row" style="flex-wrap:wrap;align-items:flex-start;gap:6px;margin-top:8px;">
+<input type="text" autocomplete="off" class="tag-add-input" id="kindle-new-title" placeholder="Book title (or series)" style="flex:2 1 200px;">
+<input type="text" autocomplete="off" class="tag-add-input" id="kindle-new-author" placeholder="Author (if known)" style="flex:1 1 140px;">
+${connectionPickerHtml('kindle-new-by', 'Who asked?', '', { value: r?.id || '', suggestedIds: family().map((c) => c.id) })}
+<select id="kindle-new-source" class="mini" title="How the request came in">${SOURCES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
+<input type="date" id="kindle-new-date" value="${todayStr()}" class="mini">
+<button class="add-btn" type="button" id="kindle-new-add">Log request</button></div>`;
+}
+
+function statusBadge(b) {
+  return `<span class="task-context kindle-status kindle-${escapeHtml(b.status)}">${escapeHtml(STATUS_LABELS[b.status] || b.status)}</span>`;
+}
+
+function deliveryLine(d) {
+  return `${escapeHtml(VIA_LABELS[d.via] || d.via)} ${escapeHtml(d.at || '')}${d.format ? ` as ${escapeHtml(d.format)}` : ''}${d.to ? ` to ${escapeHtml(d.to)}` : ''}`;
+}
+
+function checkHtml(p) {
+  const c = p.check || {};
+  const head = c.ok
+    ? `<span class="kindle-ok">&#10003; Well-formed</span>`
+    : `<span class="kindle-bad">&#9888; Problems found</span>`;
+  const list = [...(c.problems || []).map((x) => `<li class="kindle-bad">${escapeHtml(x)}</li>`), ...(c.warnings || []).map((x) => `<li>${escapeHtml(x)}</li>`)].join('');
+  return `${head} <span class="settings-note" style="margin:0;">${(c.chars || 0).toLocaleString('en-GB')} characters in ${c.chapters || 0} sections &middot; ${escapeHtml(formatBytes(p.size || 0))}${p.converted ? ' &middot; converted to EPUB' : ''}</span>${list ? `<ul class="kindle-check-list">${list}</ul>` : ''}`;
+}
+
+function preparedHtml(b) {
+  const p = b.prepared;
+  if (!p) return '';
+  const dupes = alreadyOnKindle(b);
+  return `<div class="kindle-prepared">
+<div class="kindle-cover" data-kindle-cover="${escapeHtml(p.coverId || '')}">${p.coverId ? '' : '<span>No cover</span>'}</div>
+<div class="kindle-prepared-info">
+<div><b>${escapeHtml(p.title || '(no title in the book)')}</b>${p.author ? ` &mdash; ${escapeHtml(p.author)}` : ''}</div>
+<div class="settings-note" style="margin:2px 0;">${escapeHtml(p.fileName || '')}${b.nasPath ? ` &middot; from ${escapeHtml(b.nasPath)}` : ''}${b.gutenbergId ? ` &middot; <a href="https://www.gutenberg.org/ebooks/${escapeHtml(String(b.gutenbergId))}" target="_blank" rel="noopener">Project Gutenberg #${escapeHtml(String(b.gutenbergId))}</a>` : ''}</div>
+<div>${checkHtml(p)}</div>
+${p.sample ? `<blockquote class="kindle-sample">${escapeHtml(p.sample.slice(0, 500))}&hellip;</blockquote>` : ''}
+${dupes.length ? `<div class="kindle-bad" style="font-size:12px;">Already on the Kindle: ${dupes.map((d) => (d.deliveries || []).map(deliveryLine).join('; ')).join('; ')}.</div>` : ''}
+<div class="sync-row" style="align-items:flex-start;gap:6px;margin-top:4px;">
+<button class="sync-btn sm inline" type="button" data-kindle-send="${b.id}">Send to Kindle&hellip;</button>
+<button class="sync-btn sm inline" type="button" data-kindle-download="${b.id}">Download EPUB</button>
+</div>
+<div data-kindle-send-box="${b.id}"></div>
+</div></div>`;
+}
+
+function finderHtml(b) {
+  if (!ui.open.has(b.id)) return '';
+  const idx = nasIndex();
+  const matches = nasMatches(b);
+  const onK = onKindlePaths();
+  const nas = !idx
+    ? `<div class="settings-note">The NAS library hasn't been read on this device yet: <button class="sync-btn sm inline" type="button" data-kindle-index>Read the NAS library</button></div>`
+    : matches.length
+      ? matches.map((it) => `<div class="kindle-match"><span>${escapeHtml(it.path)}</span> <span class="settings-note" style="margin:0;">${escapeHtml(it.ext.toUpperCase())} &middot; ${escapeHtml(formatBytes(it.size))}${onK.has(it.path) ? ' &middot; already on the Kindle' : ''}</span> <button class="sync-btn sm inline" type="button" data-kindle-prepare="${b.id}" data-kindle-path="${escapeHtml(it.path)}">Use this</button></div>`).join('')
+      : `<div class="settings-note">Nothing on the NAS matches "${escapeHtml(b.title)}".</div>`;
+  const free = ui.free[b.id];
+  const freeHtml = free
+    ? (free.length ? free.map((r) => `<div class="kindle-match"><span>${escapeHtml(r.title)}</span> <span class="settings-note" style="margin:0;">${escapeHtml(r.authors.join(', '))} &middot; ${escapeHtml(r.languages.join(', '))}</span> <button class="sync-btn sm inline" type="button" data-kindle-free-use="${b.id}" data-kindle-gid="${escapeHtml(String(r.id))}">Use this</button></div>`).join('')
+      : '<div class="settings-note">No free public-domain copy found (only out-of-copyright books are there).</div>')
+    : '';
+  const q = encodeURIComponent([b.title, b.author].filter(Boolean).join(' '));
+  return `<div class="kindle-finder">
+<div class="kindle-finder-head">On your NAS</div>${nas}
+<div class="kindle-finder-head">Elsewhere</div>
+<div class="sync-row" style="align-items:flex-start;gap:6px;flex-wrap:wrap;">
+<button class="sync-btn sm inline" type="button" data-kindle-free="${b.id}" title="Project Gutenberg: free, public-domain books only">Free classic?</button>
+<a class="sync-btn sm inline" href="https://www.amazon.co.uk/s?k=${q}&i=digital-text" target="_blank" rel="noopener" title="Buy the Kindle edition; at checkout choose to deliver it to their Kindle">Buy for Kindle</a>
+<a class="sync-btn sm inline" href="https://standardebooks.org/ebooks?query=${q}" target="_blank" rel="noopener" title="Standard Ebooks: free, carefully produced public-domain books">Standard Ebooks</a>
+</div>${freeHtml}
+${ui.busy[b.id] ? `<div class="sync-status">${escapeHtml(ui.busy[b.id])}</div>` : ''}
+${ui.err[b.id] ? `<div class="sync-status kindle-bad">${escapeHtml(ui.err[b.id])}</div>` : ''}
+</div>`;
+}
+
+function requestRowHtml(b) {
+  const by = (data.connections || []).find((c) => c.id === b.requestedById);
+  const src = (SOURCES.find(([v]) => v === b.source) || [])[1] || b.source || '';
+  return `<div class="mail-row kindle-row" data-kindle-row="${b.id}" style="flex-wrap:wrap;align-items:flex-start;">
+<div style="flex:1 1 260px;min-width:0;">
+<div><b>${escapeHtml(b.title)}</b>${b.author ? ` &mdash; ${escapeHtml(b.author)}` : ''} ${statusBadge(b)}</div>
+<div class="settings-note" style="margin:2px 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">${by ? connectionChipHtml(by) : ''}<span>${escapeHtml(src)} &middot; ${escapeHtml(b.requestedAt || '')}</span>${(b.deliveries || []).map((d) => `<span>&middot; ${deliveryLine(d)}</span>`).join('')}</div>
+</div>
+<div class="sync-row" style="align-items:flex-start;gap:4px;flex:0 0 auto;">
+${b.status !== 'on-kindle' ? `<button class="mini-task-btn" type="button" data-kindle-find="${b.id}">${ui.open.has(b.id) ? 'Hide' : 'Find&hellip;'}</button>` : ''}
+<select class="mini" data-kindle-mark="${b.id}" title="Record a book that got onto the Kindle some other way"><option value="">Got there another way&hellip;</option><option value="store">Bought on Amazon</option><option value="usb">Copied by USB</option><option value="web">Send to Kindle web</option></select>
+${b.status !== 'dropped' && b.status !== 'on-kindle' ? `<button class="mini-task-btn" type="button" data-kindle-drop="${b.id}" title="No longer wanted">Drop</button>` : ''}
+<span class="del-x" data-kindle-remove="${b.id}" title="Remove">&times;</span>
+</div>
+<div style="flex:1 1 100%;">${finderHtml(b)}${b.status !== 'on-kindle' || ui.open.has(b.id) ? preparedHtml(b) : ''}</div>
+</div>`;
+}
+
+function libraryHtml() {
+  const idx = nasIndex();
+  const onK = onKindlePaths();
+  const head = `<div class="sync-row" style="align-items:flex-start;gap:6px;flex-wrap:wrap;">
+<button class="sync-btn sm inline" type="button" data-kindle-index>${idx ? 'Re-read the NAS library' : 'Read the NAS library'}</button>
+<span class="settings-note" style="margin:0;">${idx ? `${idx.items.length} books, read ${escapeHtml(new Date(idx.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}` : 'Not read on this device yet.'}</span>
+<span class="sync-status" id="kindle-index-status"></span></div>`;
+  if (!idx) return head;
+  const q = norm(ui.nasQuery);
+  const items = idx.items.filter((it) => !q || norm(`${it.path}`).includes(q));
+  const groups = new Map();
+  items.forEach((it) => { const top = it.folder === '.' ? '(top level)' : it.folder.split('/')[0]; if (!groups.has(top)) groups.set(top, []); groups.get(top).push(it); });
+  const picked = ui.picked;
+  const body = [...groups.entries()].map(([g, list]) => {
+    const on = list.filter((it) => onK.has(it.path)).length;
+    return `<details class="kindle-folder"><summary><label><input type="checkbox" data-kindle-pick-folder="${escapeHtml(g)}" ${list.every((it) => picked.has(it.path)) ? 'checked' : ''}> ${escapeHtml(g)}</label> <span class="settings-note" style="margin:0;">${list.length} book${list.length === 1 ? '' : 's'}${on ? `, ${on} on the Kindle` : ''}</span></summary>
+${list.map((it) => `<label class="kindle-lib-row"><input type="checkbox" data-kindle-pick="${escapeHtml(it.path)}" ${picked.has(it.path) ? 'checked' : ''}> <span>${escapeHtml(it.path.slice(g === '(top level)' ? 0 : g.length + 1))}</span> <span class="settings-note" style="margin:0;">${escapeHtml(it.ext.toUpperCase())} &middot; ${escapeHtml(formatBytes(it.size))}${onK.has(it.path) ? ' &middot; <b>on the Kindle</b>' : ''}</span></label>`).join('')}
+</details>`;
+  }).join('');
+  return `${head}
+<div class="sync-row" style="align-items:flex-start;gap:6px;flex-wrap:wrap;margin-top:6px;">
+<input type="search" autocomplete="off" class="tag-add-input" id="kindle-nas-search" placeholder="Filter by title, author or folder" value="${escapeHtml(ui.nasQuery)}" style="flex:1 1 200px;">
+<button class="sync-btn sm inline" type="button" data-kindle-bulk="request" ${picked.size ? '' : 'disabled'}>Log ${picked.size || ''} as requests</button>
+<button class="sync-btn sm inline" type="button" data-kindle-bulk="usb" ${picked.size ? '' : 'disabled'} title="After copying them onto the Kindle by USB">Mark ${picked.size || ''} as copied by USB</button>
+</div>
+<div class="kindle-lib">${body || '<div class="settings-note">Nothing matches.</div>'}</div>`;
+}
+
+// ---- setup checklist --------------------------------------------------------------------------------------
+
+const MYC = 'https://www.amazon.co.uk/hz/mycd/digital-console/contentlist/booksAll/dateDsc';
+function setupSteps() {
+  const n = readerName();
+  const their = possessive(n);
+  return [
+    { id: 'account', title: `Find out which Amazon account ${their} Kindle is registered to`, body: `On the Kindle: <b>Settings &rarr; Your Account</b> shows the account. Everything sent to the Kindle lands in that account's library, so the next steps are done signed in to that account (it may be the other parent's).
+<br><b>Important:</b> Amazon can't add personal documents to an <i>Amazon Kids</i> child profile (<a href="https://www.amazon.co.uk/gp/help/customer/display.html?nodeId=G84RX2PWJ3WAU76K" target="_blank" rel="noopener">Amazon help</a>). Books you email or copy across only show when the Kindle is used without a child profile, or on the main profile. Kindle-store books you buy can be shared into a child profile: <a href="https://parents.amazon.co.uk" target="_blank" rel="noopener">Parent Dashboard</a> &rarr; <b>Content</b> &rarr; search the title &rarr; <b>Add</b> &rarr; switch on for the child.` },
+    { id: 'address', title: `Get ${their} Send-to-Kindle email address`, body: `Signed in to that account: <a href="${MYC}" target="_blank" rel="noopener">Manage Your Content and Devices</a> &rarr; <b>Devices</b> &rarr; <b>Kindle</b> &rarr; ${escapeHtml(their)} Kindle. Its email address (ending <code>@kindle.com</code>) is shown there. Then add it to ${escapeHtml(their)} family record: click the name next to "Books for" above.` },
+    { id: 'approve', title: 'Approve your Gmail as a sender', body: `Same account: <a href="${MYC}" target="_blank" rel="noopener">Manage Your Content and Devices</a> &rarr; <b>Preferences</b> &rarr; <b>Personal Document Settings</b> &rarr; <b>Approved Personal Document Email List</b> &rarr; <b>Add a new e-mail address</b> &rarr; your Gmail address &rarr; <b>Add Address</b> (<a href="https://www.amazon.co.uk/gp/help/customer/display.html?nodeId=GX9XLEVV8G4DB28H" target="_blank" rel="noopener">Amazon help</a>). Up to 15 senders; mail from anyone else is ignored.` },
+    { id: 'nas', title: 'Start the ebook helper on the NAS', body: `It reads the ebook share (read-only), converts MOBI to EPUB and checks each book. The steps are in your <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#agent-inbox-panel">agent inbox</span>. Then press <b>Read the NAS library</b> below.` },
+    { id: 'test', title: 'Send one test book', body: 'Log a request for <i>Treasure Island</i>, press <b>Find&hellip; &rarr; Free classic? &rarr; Use this</b>, check the cover and sample, then <b>Send to Kindle</b>. With the Kindle on Wi-Fi it appears in its Library within a few minutes. Gmail sending must be allowed in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#gmail-send-toggle">Settings &rarr; Gmail sending</span>.' },
+    { id: 'preload', title: 'Preload the starter set', body: `Two ways, both fine for the folders on the NAS:
+<ul><li><b>By email from here (recommended)</b>: each book is converted to EPUB and goes to the account's cloud library, so it survives a reset and shows on any of the account's Kindles. Limit: 25 files and 50&nbsp;MB per email (<a href="https://www.amazon.co.uk/gp/help/customer/display.html?nodeId=G7NECT4B4ZWHQ8WV" target="_blank" rel="noopener">Amazon help</a>), so tick books below and <b>Log as requests</b>, then send each.</li>
+<li><b>By USB cable</b>, quicker for dozens of books: on Windows the Kindle shows as <b>Kindle</b> in File Explorer; open its <b>documents</b> folder and copy the <b>.mobi / .azw3</b> files in (keep each full path under 256 characters, no more than 2,000 files at a time: <a href="https://www.amazon.co.uk/gp/help/customer/display.html?nodeId=TCUBEdEkbIhK07ysFu" target="_blank" rel="noopener">Amazon help</a>). EPUB files copied by cable don't open; MOBI/AZW3 do (Amazon's own page doesn't list them, but they are the Kindle's native formats). These copies live only on that Kindle, not in the cloud. Afterwards tick them below and press <b>Mark as copied by USB</b>.</li></ul>` },
+    { id: 'collections', title: 'Sort the books into collections', body: 'Folders don\'t carry over: the Kindle shows one flat library. On the Kindle: <b>Library &rarr; &#8942; (menu) &rarr; Create a collection</b>, name it (e.g. after an author or series folder below), tick its books, <b>Done</b>. Collections of emailed books sync to the account\'s cloud; ones made of USB copies stay on that Kindle. A dozen collections mirroring the top-level folders is plenty.' },
+  ];
+}
+
+function nextVisitStart() {
+  const today = todayStr();
+  const t = (data.trips || []).filter((x) => (x.caWindowId || (x.homeStay && (x.homeStay.listingIds || []).length)) && x.startDate && x.startDate >= today)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+  return t ? t.startDate : '';
+}
+
+let taskApi = null;
+const stepTask = (id) => (data.tasks || []).find((t) => t.source && t.source.kind === 'kindle setup' && t.source.key === id);
+
+function setupHtml() {
+  const steps = setupSteps();
+  const due = nextVisitStart();
+  const done = steps.filter((s) => stepTask(s.id)?.bucket === 'done').length;
+  const missing = steps.filter((s) => !stepTask(s.id)).length;
+  return `<details class="settings-subgroup kindle-setup" id="kindle-setup"><summary>Set up ${escapeHtml(possessive(readerName()))} Kindle <span class="settings-note" style="display:inline;margin:0;">${done} of ${steps.length} done</span></summary>
+${missing ? `<div class="sync-row" style="align-items:flex-start;gap:6px;margin:6px 0;"><span class="settings-note" style="margin:0;">Due by</span><input type="date" id="kindle-setup-due" class="mini" value="${escapeHtml(due)}"><button class="sync-btn sm inline" type="button" data-kindle-setup-tasks>Add ${missing} step${missing === 1 ? '' : 's'} as tasks</button></div>` : ''}
+<ol class="kindle-steps">${steps.map((s) => {
+    const t = stepTask(s.id);
+    return `<li data-kindle-step="${s.id}"${t?.bucket === 'done' ? ' class="done"' : ''}><div class="kindle-step-title">${t ? `<input type="checkbox" data-kindle-step-done="${escapeHtml(t.id)}" ${t.bucket === 'done' ? 'checked' : ''}> ` : ''}<b>${escapeHtml(s.title)}</b> ${t && taskApi ? taskApi.taskChipHtml(t) : ''}</div><div class="settings-note" style="margin:2px 0 8px;">${s.body}</div></li>`;
+  }).join('')}</ol></details>`;
+}
+
+// ---- main render -----------------------------------------------------------------------------------------
+
+function renderKindle() {
+  const host = document.getElementById('kindle-body');
+  if (!host) return;
+  const r = reader();
+  const mine = books().filter((b) => !r || b.forId === r.id || !b.forId);
+  const open = mine.filter((b) => b.status === 'requested' || b.status === 'ready').sort((a, b) => String(b.requestedAt).localeCompare(String(a.requestedAt)));
+  const onK = mine.filter((b) => b.status === 'on-kindle').sort((a, b) => String((b.deliveries || []).slice(-1)[0]?.at || '').localeCompare(String((a.deliveries || []).slice(-1)[0]?.at || '')));
+  const dropped = mine.filter((b) => b.status === 'dropped');
+  const count = document.getElementById('kindle-count');
+  if (count) count.textContent = mine.length ? `${open.length} to do · ${onK.length} on the Kindle` : '';
+  const focus = document.activeElement && document.activeElement.id === 'kindle-nas-search' ? document.activeElement.selectionStart : null;
+  host.innerHTML = `${readerHtml()}${formHtml()}
+<div class="kindle-list">${open.length ? open.map(requestRowHtml).join('') : '<div class="empty">No open requests.</div>'}</div>
+<details class="settings-subgroup"><summary>On ${escapeHtml(possessive(readerName()))} Kindle (${onK.length})</summary><div class="kindle-list">${onK.map(requestRowHtml).join('') || '<div class="empty">Nothing recorded yet.</div>'}</div></details>
+${dropped.length ? `<details class="settings-subgroup"><summary>Dropped (${dropped.length})</summary><div class="kindle-list">${dropped.map(requestRowHtml).join('')}</div></details>` : ''}
+<details class="settings-subgroup" id="kindle-nas-library"${ui.libOpen ? ' open' : ''}><summary>Your ebook library on the NAS</summary>${libraryHtml()}</details>
+${setupHtml()}`;
+  hydratePhotoBackgrounds(host);
+  paintCovers(host);
+  if (focus != null) { const s = document.getElementById('kindle-nas-search'); if (s) { s.focus(); s.setSelectionRange(focus, focus); } }
+}
+
+async function paintCovers(host) {
+  for (const el of host.querySelectorAll('[data-kindle-cover]')) {
+    const id = el.dataset.kindleCover;
+    if (!id) continue;
+    try {
+      if (!ui.covers[id]) ui.covers[id] = URL.createObjectURL(await fetchAttachment(id));
+      el.style.backgroundImage = `url("${ui.covers[id]}")`;
+    } catch (e) { el.innerHTML = '<span>Cover unavailable</span>'; }
+  }
+}
+
+// ---- actions ------------------------------------------------------------------------------------------------
+
+function blankKindleBook(fields) {
+  return { id: uid(), title: '', author: '', forId: reader()?.id || '', requestedById: '', requestedAt: todayStr(), source: 'call', status: 'requested', nasPath: '', gutenbergId: '', prepared: null, deliveries: [], notes: '', createdAt: new Date().toISOString(), ...fields };
+}
+
+const byId = (id) => books().find((b) => b.id === id);
+
+async function readIndex() {
+  const st = document.getElementById('kindle-index-status');
+  const say = (t) => { const el = document.getElementById('kindle-index-status'); if (el) el.textContent = t; };
+  if (st) st.textContent = 'Asking the NAS…';
+  try {
+    const res = await agentRun('ebooks.index', {}, { timeoutMs: 120000 });
+    saveIndex({ at: new Date().toISOString(), items: res.items || [] });
+    ui.libOpen = true;
+    renderKindle();
+    say(`Read ${res.count} books.`);
+  } catch (err) {
+    say(`Couldn't read the NAS library: ${err.message || err}`);
+  }
+}
+
+async function prepareFrom(b, verb, args, patch) {
+  ui.busy[b.id] = verb === 'ebooks.freeFetch' ? 'Downloading from Project Gutenberg and checking it…' : 'Converting and checking on the NAS (up to a couple of minutes for a MOBI)…';
+  ui.err[b.id] = '';
+  renderKindle();
+  try {
+    const p = await agentRun(verb, args, { timeoutMs: 300000 });
+    Object.assign(b, patch, {
+      status: 'ready',
+      prepared: { fileId: p.file?.id || '', fileName: p.filename || p.file?.name || '', size: p.size || p.file?.size || 0, coverId: p.cover?.id || '', check: p.check || {}, sample: p.sample || '', title: p.title || '', author: p.author || '', converted: !!p.converted, preparedAt: new Date().toISOString() },
+    });
+    if (!b.author && p.author) b.author = p.author;
+    queueSave();
+  } catch (err) {
+    ui.err[b.id] = `Couldn't prepare it: ${err.message || err}`;
+  } finally {
+    ui.busy[b.id] = '';
+    renderKindle();
+  }
+}
+
+function openSendBox(b) {
+  const box = document.querySelector(`[data-kindle-send-box="${b.id}"]`);
+  if (!box || !b.prepared) return;
+  const r = (data.connections || []).find((c) => c.id === b.forId) || reader();
+  const to = r?.kindleEmail || '';
+  const subject = b.prepared.title || b.title;
+  const dupes = alreadyOnKindle(b);
+  box.innerHTML = `<div class="settings-note kindle-send-confirm">
+<div><b>About to send an email from your Gmail.</b></div>
+<div><b>To:</b> ${to ? escapeHtml(to) : '<span class="kindle-bad">no Send-to-Kindle address</span>'} ${r ? connectionChipHtml(r).replace('data-open-connection=', 'data-open-edit data-open-connection=') : ''}</div>
+<div><b>Subject:</b> ${escapeHtml(subject)}</div>
+<div><b>Attachment:</b> ${escapeHtml(b.prepared.fileName)} (${escapeHtml(formatBytes(b.prepared.size || 0))})</div>
+${b.prepared.check && !b.prepared.check.ok ? '<div class="kindle-bad">The check found problems: it may not open on the Kindle.</div>' : ''}
+${dupes.length ? `<label class="kindle-bad"><input type="checkbox" data-kindle-resend-ok> It's already on the Kindle; send it again anyway</label>` : ''}
+<div class="sync-row" style="align-items:flex-start;gap:6px;margin-top:6px;"><button class="sync-btn sm inline" type="button" data-kindle-send-go="${b.id}">Send</button><button class="sync-btn sm inline" type="button" data-kindle-send-cancel="${b.id}">Cancel</button><span class="sync-status" data-kindle-send-status></span></div></div>`;
+}
+
+async function sendNow(b, box) {
+  const out = (h) => { const el = box.querySelector('[data-kindle-send-status]'); if (el) el.innerHTML = h; };
+  const r = (data.connections || []).find((c) => c.id === b.forId) || reader();
+  const to = r?.kindleEmail || '';
+  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to)) { out('Add the Send-to-Kindle address first: click the name above. Nothing was sent.'); return; }
+  if (alreadyOnKindle(b).length && !box.querySelector('[data-kindle-resend-ok]')?.checked) { out('Tick the box to confirm sending it again. Nothing was sent.'); return; }
+  if (!hasGmailSend()) {
+    out('Sending needs permission first: turn on "Allow sending email from my Gmail" in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#gmail-send-toggle">Settings → Gmail sending</span>, then sign out and back in. Nothing was sent.');
+    return;
+  }
+  const btn = box.querySelector('[data-kindle-send-go]');
+  btn.disabled = true;
+  try {
+    if (!isSignedIn()) { out('Signing in to Google…'); await signIn(); }
+    if (!(await canAttemptGoogleAction())) { out('Sign in to Google at the top of Overview first. Nothing was sent.'); return; }
+    out('Fetching the book…');
+    const blob = await fetchAttachment(b.prepared.fileId);
+    out('Sending…');
+    const subject = b.prepared.title || b.title;
+    await sendMessage({ to, subject, body: `${subject}${b.prepared.author ? ` by ${b.prepared.author}` : ''}.\n`, attachment: { filename: b.prepared.fileName || 'book.epub', mimeType: 'application/epub+zip', bytes: new Uint8Array(await blob.arrayBuffer()) } });
+    b.deliveries = [...(b.deliveries || []), { at: todayStr(), via: 'email', format: 'EPUB', to }];
+    b.status = 'on-kindle';
+    queueSave();
+    ui.open.delete(b.id);
+    renderKindle();
+    scrollAndFlash(`[data-kindle-row="${b.id}"]`);
+  } catch (err) {
+    out(`Couldn't send: ${escapeHtml(err.message || String(err))}. Nothing was sent.`);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function addSetupTasks() {
+  if (!taskApi) return;
+  const due = document.getElementById('kindle-setup-due')?.value || '';
+  setupSteps().forEach((s) => {
+    if (stepTask(s.id)) return;
+    taskApi.captureTask({ title: s.title, due, notes: 'Kindle setup: the how-to is on Media → Kindle books → setup.', source: { kind: 'kindle setup', key: s.id, label: 'Kindle setup' } });
+  });
+  renderKindle();
+}
+
+function bindKindle() {
+  const host = document.getElementById('kindle-body');
+  if (!host || host.dataset.bound) return;
+  host.dataset.bound = '1';
+  bindConnPickers();
+  bindConnectionChips();
+  host.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.id === 'kindle-for') { data.prefs.kindleForId = t.value; queueSave(); renderKindle(); return; }
+    if (t.dataset.kindleMark !== undefined && t.value) {
+      const b = byId(t.dataset.kindleMark);
+      if (b) {
+        b.deliveries = [...(b.deliveries || []), { at: todayStr(), via: t.value, format: t.value === 'store' ? 'Kindle' : t.value === 'usb' ? (b.nasPath.split('.').pop() || '').toUpperCase() : 'EPUB' }];
+        b.status = 'on-kindle';
+        queueSave(); renderKindle();
+      }
+      return;
+    }
+    if (t.dataset.kindlePick !== undefined) { if (t.checked) ui.picked.add(t.dataset.kindlePick); else ui.picked.delete(t.dataset.kindlePick); ui.libOpen = true; renderKindle(); return; }
+    if (t.dataset.kindlePickFolder !== undefined) {
+      const g = t.dataset.kindlePickFolder;
+      (nasIndex()?.items || []).filter((it) => (it.folder === '.' ? '(top level)' : it.folder.split('/')[0]) === g).forEach((it) => (t.checked ? ui.picked.add(it.path) : ui.picked.delete(it.path)));
+      ui.libOpen = true; renderKindle(); return;
+    }
+    if (t.dataset.kindleStepDone !== undefined && taskApi) { taskApi.toggleTaskDone(t.dataset.kindleStepDone, t.checked); renderKindle(); }
+  });
+  host.addEventListener('input', (e) => {
+    if (e.target.id === 'kindle-nas-search') { ui.nasQuery = e.target.value; clearTimeout(ui.qTimer); ui.qTimer = setTimeout(renderKindle, 200); }
+  });
+  host.addEventListener('toggle', (e) => { if (e.target.id === 'kindle-nas-library') ui.libOpen = e.target.open; }, true);
+  host.addEventListener('click', (e) => {
+    const el = e.target.closest('button, [data-kindle-remove]');
+    if (!el) return;
+    const d = el.dataset;
+    if (el.id === 'kindle-new-add') {
+      const title = document.getElementById('kindle-new-title').value.trim();
+      if (!title) { document.getElementById('kindle-new-title').focus(); return; }
+      const b = blankKindleBook({ title, author: document.getElementById('kindle-new-author').value.trim(), requestedById: document.getElementById('kindle-new-by').value, source: document.getElementById('kindle-new-source').value, requestedAt: document.getElementById('kindle-new-date').value || todayStr() });
+      books().unshift(b);
+      ui.open.add(b.id);
+      queueSave(); renderKindle();
+      return;
+    }
+    if (d.kindleFind) { if (ui.open.has(d.kindleFind)) ui.open.delete(d.kindleFind); else ui.open.add(d.kindleFind); renderKindle(); return; }
+    if (d.kindleIndex !== undefined) { readIndex(); return; }
+    if (d.kindlePrepare) { const b = byId(d.kindlePrepare); if (b) prepareFrom(b, 'ebooks.prepare', { path: d.kindlePath }, { nasPath: d.kindlePath, gutenbergId: '' }); return; }
+    if (d.kindleFree) {
+      const b = byId(d.kindleFree); if (!b) return;
+      ui.busy[b.id] = 'Searching Project Gutenberg…'; ui.err[b.id] = ''; renderKindle();
+      agentRun('ebooks.freeSearch', { q: [b.title, b.author].filter(Boolean).join(' ') }, { timeoutMs: 60000 })
+        .then((res) => { ui.free[b.id] = res.results || []; })
+        .catch((err) => { ui.err[b.id] = `Couldn't search: ${err.message || err}`; })
+        .finally(() => { ui.busy[b.id] = ''; renderKindle(); });
+      return;
+    }
+    if (d.kindleFreeUse) { const b = byId(d.kindleFreeUse); if (b) prepareFrom(b, 'ebooks.freeFetch', { id: d.kindleGid }, { gutenbergId: d.kindleGid, nasPath: '' }); return; }
+    if (d.kindleSend) { const b = byId(d.kindleSend); if (b) openSendBox(b); return; }
+    if (d.kindleSendCancel) { const box = document.querySelector(`[data-kindle-send-box="${d.kindleSendCancel}"]`); if (box) box.innerHTML = ''; return; }
+    if (d.kindleSendGo) { const b = byId(d.kindleSendGo); const box = el.closest('[data-kindle-send-box]'); if (b && box) sendNow(b, box); return; }
+    if (d.kindleDownload) {
+      const b = byId(d.kindleDownload); if (!b?.prepared?.fileId) return;
+      fetchAttachment(b.prepared.fileId).then((blob) => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = b.prepared.fileName || 'book.epub';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      }).catch((err) => { ui.err[b.id] = `Couldn't fetch the EPUB: ${err.message || err}`; renderKindle(); });
+      return;
+    }
+    if (d.kindleDrop) { const b = byId(d.kindleDrop); if (b) { b.status = 'dropped'; queueSave(); renderKindle(); } return; }
+    if (d.kindleRemove) {
+      const b = byId(d.kindleRemove);
+      if (b && confirm(`Remove "${b.title}" from the Kindle list?`)) { data.kindleBooks = books().filter((x) => x.id !== b.id); queueSave(); renderKindle(); }
+      return;
+    }
+    if (d.kindleBulk) {
+      const idx = nasIndex(); if (!idx) return;
+      const r = reader();
+      const chosen = idx.items.filter((it) => ui.picked.has(it.path));
+      const existing = new Set(books().filter((b) => b.forId === r?.id).map((b) => b.nasPath).filter(Boolean));
+      chosen.forEach((it) => {
+        let b = books().find((x) => x.forId === r?.id && x.nasPath === it.path);
+        if (!b) {
+          b = blankKindleBook({ title: it.title || it.name, author: it.author || '', nasPath: it.path, source: 'preload', requestedById: '' });
+          books().push(b);
+        }
+        if (d.kindleBulk === 'usb' && !(b.deliveries || []).some((x) => x.via === 'usb')) {
+          b.deliveries = [...(b.deliveries || []), { at: todayStr(), via: 'usb', format: it.ext.toUpperCase() }];
+          b.status = 'on-kindle';
+        }
+      });
+      const added = chosen.filter((it) => !existing.has(it.path)).length;
+      ui.picked.clear();
+      queueSave(); renderKindle();
+      const st = document.getElementById('kindle-index-status');
+      if (st) st.textContent = d.kindleBulk === 'usb' ? `Marked ${chosen.length} as on the Kindle.` : `Logged ${added} new request${added === 1 ? '' : 's'}.`;
+      return;
+    }
+    if (d.kindleSetupTasks !== undefined) { addSetupTasks(); }
+  });
+}
+
+function initKindle() {
+  if (!Array.isArray(data.kindleBooks)) data.kindleBooks = [];
+  bindKindle();
+  import('./tasks.js').then((m) => { taskApi = m; m.bindTaskChips(); renderKindle(); }).catch(() => {});
+  renderKindle();
+}
+
+export { initKindle, renderKindle };

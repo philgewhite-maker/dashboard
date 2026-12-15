@@ -987,6 +987,70 @@ def verb_page_colour_variants(args):
     return {"results": results}
 
 
+# ---- ebooks.* : the Kindle workflow (dashboard Media tab -> Kindle books) ---------------------------------
+# The ebook helper (home-agent/ebooks/, its own container with Calibre's ebook-convert) indexes the ebook
+# share read-only, converts and checks a book, and fetches public-domain ones. This agent only forwards to it
+# and uploads the finished EPUB and its cover to files.php, so the dashboard secret stays in this container.
+# Blank EBOOKS_TOKEN: the verbs say "not configured".
+EBOOKS_URL = os.environ.get("EBOOKS_URL", "http://127.0.0.1:8771").strip().rstrip("/")
+EBOOKS_TOKEN = os.environ.get("EBOOKS_TOKEN", "").strip()
+
+
+def _ebooks_call(path, args, timeout=300):
+    if not EBOOKS_TOKEN:
+        raise ValueError("Kindle books aren't set up on the NAS yet: set EBOOKS_TOKEN in .env and start home-agent/ebooks")
+    req = urllib.request.Request(
+        f"{EBOOKS_URL}{path}", data=json.dumps(args).encode(), method="POST",
+        headers={"Content-Type": "application/json", "X-Ebooks-Token": EBOOKS_TOKEN})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as err:
+        try:
+            detail = json.loads(err.read()).get("error")
+        except Exception:  # noqa: BLE001 - not JSON
+            detail = None
+        raise ValueError(detail or f"The ebook helper answered HTTP {err.code}") from None
+    except urllib.error.URLError as err:
+        raise ValueError(f"Can't reach the ebook helper at {EBOOKS_URL} ({err.reason}): is the dashboard-ebooks container running?") from None
+
+
+def _ebooks_upload(raw, name, mime):
+    files_url = SYNC_URL.replace("sync.php", "files.php") + "?action=upload"
+    req = urllib.request.Request(files_url, data=raw, method="POST", headers={
+        "X-Sync-Secret": SECRET, "X-File-Name": urllib.parse.quote(name), "X-File-Type": mime,
+        "Content-Type": "application/octet-stream"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.loads(r.read())
+
+
+def _ebooks_publish(res):
+    """Uploads a prepared book (and its cover) and returns everything but the bytes."""
+    import base64
+    book = _ebooks_upload(base64.b64decode(res.pop("epub_b64")), res["filename"], "application/epub+zip")
+    cover_b64 = res.pop("cover_b64", "")
+    cover = _ebooks_upload(base64.b64decode(cover_b64), "cover", res.get("cover_type") or "image/jpeg") if cover_b64 else None
+    res["file"] = book
+    res["cover"] = cover
+    return res
+
+
+def verb_ebooks_index(args):
+    return _ebooks_call("/index", {}, timeout=120)
+
+
+def verb_ebooks_prepare(args):
+    return _ebooks_publish(_ebooks_call("/prepare", {"path": str(args.get("path") or "")}))
+
+
+def verb_ebooks_free_search(args):
+    return _ebooks_call("/free/search", {"q": str(args.get("q") or "")}, timeout=60)
+
+
+def verb_ebooks_free_fetch(args):
+    return _ebooks_publish(_ebooks_call("/free/fetch", {"id": str(args.get("id") or "")}))
+
+
 VERBS = {
     "agent.ping": verb_ping,
     "page.fetch": verb_page_fetch,
@@ -996,6 +1060,10 @@ VERBS = {
     "plex.libraries": verb_plex_libraries,
     "plex.search": verb_plex_search,
     "plex.watchlistAdd": verb_plex_watchlist_add,
+    "ebooks.index": verb_ebooks_index,
+    "ebooks.prepare": verb_ebooks_prepare,
+    "ebooks.freeSearch": verb_ebooks_free_search,
+    "ebooks.freeFetch": verb_ebooks_free_fetch,
     "arr.search": verb_arr_search,
     "arr.add": verb_arr_add,
     "arr.monitor": verb_arr_monitor,

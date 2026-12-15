@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1032</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1033</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -380,6 +380,16 @@
 <div class="overview-chips" id="media-filter" style="margin:6px 0 10px;"></div>
 <div id="media-list"></div>
 </details>
+</section>
+<section class="panel wide" id="kindle-panel" data-tab="media">
+<div class="panel-head">
+<h2><span class="dot amber"></span>Kindle books</h2>
+<span class="count-badge" id="kindle-count"></span>
+</div>
+<details class="settings-subgroup panel-about"><summary>About this</summary>
+<div class="settings-note" style="margin:0 0 10px;">Book requests for a family member's Kindle, from the call to the book arriving: log it, find it on your NAS (or a free public-domain copy, or buy it for Kindle), let the NAS convert and check it, then send it from your Gmail to their Send-to-Kindle address. Everything sent is recorded, so nothing goes twice. The setup steps are at the bottom.</div>
+</details>
+<div id="kindle-body"></div>
 </section>
 
 <section class="panel wide" id="reading-list-panel" data-tab="media">
