@@ -478,6 +478,9 @@ if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; push(); }
 });
 // Back online: try again at once, including a push that already failed.
 window.addEventListener('online', () => { strandedTokenTried = null; pull(); });
+// The web host was locked and now answers (js/diagnostics.js): send whatever was refused meanwhile, which the poll
+// would otherwise not try again until the next edit or reload.
+window.addEventListener('dash-host-open', () => { strandedTokenTried = null; schedulePush(); });
 
 await pull({ announce: true });
 settingsAfterRemote();

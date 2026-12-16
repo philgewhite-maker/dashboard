@@ -161,7 +161,7 @@ if (t.state !== 'running') return;
 t.state = state;
 t.endedAt = Date.now();
 t.message = message || '';
-t.messageHtml = !!opts.html;
+t.messageHtml = opts.html === true;
 if (opts.where) t.where = opts.where;
 // Only genuine completions teach the ETA; a failure's duration says nothing about a normal run.
 if (state === 'done' || state === 'zero') writeDuration(t.id, t.endedAt - t.startedAt);

@@ -248,11 +248,11 @@ function thumbHtml(row, i) {
 // re-hosting it isn't possible from the browser anyway, since reading the
 // bytes cross-origin is blocked even though displaying them isn't. These
 // URLs are signed and DO expire (observed: still-valid the day of harvest,
-// 403 a day-plus later), so onerror swaps in a message that says what's
+// 403 a day-plus later), so data-img-fallback (js/imgfallback.js) swaps in a message that says what's
 // actually wrong instead of leaving a blank box that just looks broken —
 // the fix is re-running the snippet already in this panel to get fresh ones.
 const img = row.cover
-? `<img src="${escapeHtml(row.cover)}" alt="" draggable="false" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=&quot;album-nocover&quot;>cover link expired &mdash; re-run the snippet above</span>'">`
+? `<img src="${escapeHtml(row.cover)}" alt="" draggable="false" loading="lazy" referrerpolicy="no-referrer" data-img-fallback="note:cover link expired &mdash; re-run the snippet above">`
 : `<span class="album-nocover">${escapeHtml(noCoverNote(row.count))}</span>`;
 return `<div class="album-card${row.chosenId ? ' chosen' : ''}${row.applied ? ' saved' : ''}${isSensitive(row) ? ' album-sensitive' : ''}">
 <span class="album-compare-row">

@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Only the app's own files and the listed libraries may run as script. Markup that carries script (an onclick=, a <script>, a javascript: link) is inert, so synced or imported text that slipped past escapeHtml can't execute. 'unsafe-eval' stays because the NAS runner's browser automation needs it. Changing the inline theme script below means a new sha256. -->
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-eval' 'sha256-pQMCV5w1IFhhCiJo81vJyZMsLEDZ1NpJoH0ZBjmkowI=' https://accounts.google.com/gsi/ https://cdn.jsdelivr.net/npm/heic-to@1.5.2/ https://cdn.jsdelivr.net/npm/jspdf@2.5.2/ https://cdn.jsdelivr.net/npm/@babel/runtime@7.25.6/ https://cdn.jsdelivr.net/npm/fflate@0.8.2/; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Dashboard</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -17,7 +19,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1042</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1043</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -3546,6 +3548,19 @@ Photos added before task attachments existed live only on the device that added 
 
 <details class="settings-subgroup">
 <summary>Security</summary>
+
+<details class="settings-item" id="host-lock-settings">
+<summary><h3>Lock the web host</h3></summary>
+<div class="settings-block">
+<div class="settings-note" style="margin:0 0 10px;">For a lost device or a leaked secret: every file on your web host refuses every request until you delete <code>dashboard-LOCKED</code> in your hosting control panel (File Manager, the folder above <code>public_html</code>). Devices keep working from their own copies, and the home agent stops taking commands. Needs <code>lockdown.php</code> uploaded next to <code>sync.php</code>.</div>
+<div class="sync-row">
+<button class="sync-btn sm inline" id="host-lock-check-btn" type="button">Check status</button>
+<button class="sync-btn sm inline" id="host-lock-test-btn" type="button">Send a test alert</button>
+<button class="sync-btn sm inline" id="host-lock-btn" type="button">Lock now</button>
+</div>
+<div class="sync-result" id="host-lock-status"></div>
+</div>
+</details>
 
 <details class="settings-item">
 <summary><h3>Encryption</h3></summary>

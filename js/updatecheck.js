@@ -70,10 +70,15 @@ try {
 const own = ownBuild();
 const latest = await latestBuild();
 if (!own || !latest || latest <= own) return;
-let tried = '';
-try { tried = sessionStorage.getItem(TRIED_KEY) || ''; } catch (e) { /* private mode */ }
-if (busyEditing() || tried === String(latest)) { showBar(latest); return; }
-try { sessionStorage.setItem(TRIED_KEY, String(latest)); } catch (e) { /* private mode */ }
+// If the attempt can't be remembered, ask instead of reloading: an old cache would otherwise reload for ever.
+let canReload = false;
+if (!busyEditing()) {
+try {
+canReload = sessionStorage.getItem(TRIED_KEY) !== String(latest);
+sessionStorage.setItem(TRIED_KEY, String(latest));
+} catch (e) { canReload = false; }
+}
+if (!canReload) { showBar(latest); return; }
 await swapAndReload();
 } catch (e) {
 // Offline or GitHub Pages hiccup: try again at the next check.

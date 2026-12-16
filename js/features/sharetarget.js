@@ -210,7 +210,7 @@ source: { kind: 'share', label: title || link || 'Shared from another app', url:
 function banner(message, onOpen, opts = {}) {
 const el = document.createElement('div');
 el.className = 'share-banner';
-el.innerHTML = `<span>${opts.html ? message : escapeHtml(message)}</span>${onOpen ? '<button type="button">Open it</button>' : ''}<span class="share-x">&times;</span>`;
+el.innerHTML = `<span>${opts.html === true ? message : escapeHtml(message)}</span>${onOpen ? '<button type="button">Open it</button>' : ''}<span class="share-x">&times;</span>`;
 document.body.appendChild(el);
 const close = () => el.remove();
 el.querySelector('.share-x').addEventListener('click', close);

@@ -131,6 +131,7 @@ throw new UpdateRequiredError(min);
 if (!res.ok) {
 let detail = `HTTP ${res.status}`;
 try { detail = (await res.json()).error || detail; } catch (e) { /* not JSON, keep the status */ }
+if (res.status === 423) throw new Error('The web host is locked, so nothing syncs. This device keeps its own copy and sends your edits once it is unlocked.');
 if (res.status === 401) throw new Error(`Sync server rejected the secret — check it matches sync.php exactly.`);
 throw new Error(`Sync server error: ${detail}`);
 }

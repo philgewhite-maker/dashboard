@@ -85,10 +85,14 @@ return original.apply(this, args);
 // Failed requests never reach console.error from app code (the browser
 // logs them itself), so they are noted here: status and endpoint only.
 const nativeFetch = window.fetch;
+let hostLocked = false;
 window.fetch = function (input, init) {
 const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
 const promise = nativeFetch.apply(this, arguments);
 promise.then((res) => {
+// The web host's lock (js/lockstate.js). Not logged: every poll would repeat it.
+if (res.status === 423) { hostLocked = true; window.dispatchEvent(new CustomEvent('dash-host-locked')); return; }
+if (hostLocked && res.ok && /\/sync\.php$/.test(plainUrl(input))) { hostLocked = false; window.dispatchEvent(new CustomEvent('dash-host-open')); }
 if (!res.ok && !(res.status === 404 && /\/records\.php$/.test(plainUrl(input)))) record('http', `${res.status} ${method} ${plainUrl(input)}`);
 }, (err) => {
 if (!(err && err.name === 'AbortError')) record('network', `${method} ${plainUrl(input)} failed: ${err && err.message ? err.message : err}`);

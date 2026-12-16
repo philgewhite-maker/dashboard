@@ -1701,6 +1701,10 @@ const { keyBytesFrom } = await import('../cryptobox.js');
 if (!keyBytesFrom(typedKey)) { say('That isn\'t a recovery key — it should be 44 characters, usually ending in "=". Or leave it blank if you used the link.'); return; }
 }
 const keyToUse = pendingKey || typedKey;
+// A link can name any server, and pairing sends this device's data there from then on.
+const hostOf = (u) => { try { return new URL(u).host; } catch (e) { return ''; } };
+const nowUrl = ((await getLocalSettings()).syncUrl || '').trim();
+if (nowUrl && hostOf(nowUrl) !== hostOf(url) && !confirm(`This device syncs with ${hostOf(nowUrl)}. Pairing will switch it to ${hostOf(url) || 'another server'} and send your data there.\n\nOnly continue if that is your server.`)) { say('Not paired.'); return; }
 redeemBtn.disabled = true;
 say('Pairing…');
 try {

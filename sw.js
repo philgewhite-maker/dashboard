@@ -2,7 +2,7 @@
 // deletes every cache that isn't the current name, so raising the version is
 // what actually evicts a stale copy from a device that has been running the
 // app for a while.
-const CACHE_NAME = 'dashboard-v1042';
+const CACHE_NAME = 'dashboard-v1043';
 const CORE_ASSETS = [
 './',
 './index.html',
@@ -168,6 +168,8 @@ const CORE_ASSETS = [
 './js/features/setcompletion.js',
 './js/homeagent.js',
 './js/updatecheck.js',
+'./js/imgfallback.js',
+'./js/lockstate.js',
 './js/features/homelinks.js',
 './js/features/monthwindow.js',
 './js/features/voicecapture.js',
@@ -359,6 +361,8 @@ return Response.redirect(shareUrl('index.html?shared=1'), 303);
 self.addEventListener('fetch', (event) => {
 const url = new URL(event.request.url);
 if (url.origin !== self.location.origin) return;
+// The recovery page must work however broken this worker's own logic or cache is.
+if (url.pathname.endsWith('/recover.html')) return;
 // Must come before the GET-only guard below — this is the one POST the
 // worker is expected to answer itself.
 //
@@ -392,7 +396,8 @@ event.respondWith(
 fetch(event.request, { cache: 'no-store' })
 .then((res) => {
 const clone = res.clone();
-if (res.status === 200 && res.type !== 'opaque' && res.type !== 'error') caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+// updatecheck.js asks for ./sw.js?check=<time>: never store those, each is a new address.
+if (!url.searchParams.has('check') && res.status === 200 && res.type !== 'opaque' && res.type !== 'error') caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
 return res;
 })
 .catch(() => caches.match(event.request))

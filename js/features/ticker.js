@@ -770,13 +770,13 @@ const valueText = r.balance != null ? r.balance.toLocaleString('en-GB') : '—';
 // pre-escaping them showed "Miles &amp More".
 const unit = r.unit && !/^(points?|miles?|pts)$/i.test(r.unit) ? ` ${r.unit}` : '';
 const shortName = String(program.name || '').replace(/^(marriott|british airways|virgin)\s+/i, '').replace(/\s+(executive club|flying club|advantage card|gold plus rewards|rewards|club)$/i, '') || program.name;
-const logo = program.logoUrl ? `<img class="tick-bank-logo" src="${escapeHtml(program.logoUrl)}" alt="${escapeHtml(program.name)}" onerror="this.replaceWith(document.createTextNode(this.alt))">` : '';
+const logo = program.logoUrl ? `<img class="tick-bank-logo" src="${escapeHtml(program.logoUrl)}" alt="${escapeHtml(program.name)}" data-img-fallback="alt">` : '';
 return tile('', `${logo}${escapeHtml(valueText)}${escapeHtml(unit)}${logo || unit ? '' : ` ${escapeHtml(shortName)}`}`, '',
 `${program.name}: ${r.label} ${valueText} ${r.unit || ''} as of ${r.date}. Click to open Loyalty balances.`,
 { gotoTab: 'finances', gotoTarget: '#loyalty-balances-panel' });
 }
 if (item.kind === 'cass') {
-const logo = item.logoUrl ? `<img class="tick-bank-logo" src="${escapeHtml(item.logoUrl)}" alt="" onerror="this.remove()">` : '';
+const logo = item.logoUrl ? `<img class="tick-bank-logo" src="${escapeHtml(item.logoUrl)}" alt="" data-img-fallback="remove">` : '';
 return tile('CASS', `${logo}${letting.money(item.amount)}`, '',
 `${item.bank}${item.description ? ` — ${item.description}` : ''}. Switch bonus still being worked on — click to open the account.`,
 { auto: true, accountId: item.accountId });

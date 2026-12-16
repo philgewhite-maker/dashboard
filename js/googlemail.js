@@ -483,6 +483,8 @@ return {
 id, bodyText, bodyHtml, icsText, attachments,
 from: headers.from || '', to: headers.to || '',
 subject: headers.subject || '', date: headers.date || '',
+// Gmail puts SENT only on mail this account sent itself; a forged From address can't earn it.
+sentByMe: (json.labelIds || []).includes('SENT'),
 };
 }
 

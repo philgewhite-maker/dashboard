@@ -1,6 +1,8 @@
 // Must stay the first import: it starts remembering errors before anything else loads.
 import { bindGearInputs } from './gearvalues.js';
 import { initDiagnostics } from './diagnostics.js';
+import './imgfallback.js';
+import { initLockState } from './lockstate.js';
 import { initUpdateCheck } from './updatecheck.js';
 import { initHomeLinks } from './features/homelinks.js';
 import { initSettingsVault } from './settingsvault.js';
@@ -438,6 +440,7 @@ initConnectionSync();
 // record -- see recordsync.js's header. Inactive until that file exists.
 initRecordSync();
 initDiagnostics();
+initLockState();
 initSettingsVault();
 initTheme();
 initActivity();

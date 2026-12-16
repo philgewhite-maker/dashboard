@@ -1239,7 +1239,7 @@ if (route.type === 'search') {
 const url = safeHref(fillTemplate(route.urlTemplate, item));
 if (!url || url === '#') return 'That route has no search URL set — add one in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#media-routes">Settings</span>.';
 window.open(url, '_blank', 'noopener');
-return `Searched ${route.label}.`;
+return `Searched ${escapeHtml(route.label)}.`; // runRoute's messages are shown as HTML
 }
 if (route.type === 'buy') {
 // Reuses the shopping list rather than inventing a second one: a
@@ -1283,7 +1283,7 @@ queueSave();
 renderMedia();
 return 'Already in the library.';
 }
-return result.reason || "That couldn't be added.";
+return escapeHtml(result.reason || "That couldn't be added."); // the agent quotes the title back
 }
 return 'Unknown route.';
 }

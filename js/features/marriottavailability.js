@@ -320,7 +320,10 @@ if (months.includes(date.slice(0, 7))) { delete byDate[date]; replacedCount++; }
 // more than once in one import; the object-key assignment below
 // already dedupes it correctly, the COUNT just wasn't matching that.
 let dateCount = 0;
+const SPECIAL_KEYS = ['__proto__', 'constructor', 'prototype'];
 parsed.entries.forEach((e) => {
+// These become object keys: one called __proto__ would change every object on the page.
+if (!/^\d{1,3}$/.test(e.nights) || SPECIAL_KEYS.includes(e.resort) || SPECIAL_KEYS.includes(e.roomType)) return;
 if (!store.dates[e.nights]) store.dates[e.nights] = {};
 if (!store.dates[e.nights][e.resort]) store.dates[e.nights][e.resort] = {};
 if (!store.dates[e.nights][e.resort][e.roomType]) store.dates[e.nights][e.resort][e.roomType] = {}; // kept even when empty -- see blankMarriottAvailability's own comment

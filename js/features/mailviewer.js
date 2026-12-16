@@ -96,7 +96,9 @@ return url ? `${pre}${quote}${url}${quote}` : whole;
 // attribute already blocks scripts; this is about what renders and what
 // silently loads. `srcdoc` with no allow-same-origin means the frame has
 // an opaque origin, so even if something slipped through it can't touch
-// the app's storage or DOM.
+// the app's storage or DOM. The frame's own Content-Security-Policy is what
+// really blocks remote loads until "Load images": the patterns below only tidy
+// up the gaps they leave, and can't catch every way HTML can fetch something.
 function prepareHtml(html, { showImages, inlineMap } = {}) {
 let out = String(html || '');
 out = out.replace(/<script[\s\S]*?<\/script>/gi, '');
@@ -117,6 +119,7 @@ out = out.replace(/<img\b[^>]*>/gi, (tag) => (/src\s*=\s*["']?data:/i.test(tag) 
 out = out.replace(/background(-image)?\s*:\s*url\((?!['"]?data:)[^)]*\)/gi, '');
 }
 return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:${showImages ? ' https: http:' : ''}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <base target="_blank">
 <style>

@@ -3132,11 +3132,19 @@ parts.forEach((p) => { if (!values.some((v) => v.toLowerCase() === p.toLowerCase
 return values;
 }
 
+// A pasted photo address ends up inside url('...') in a style, where HTML escaping is undone before the CSS is
+// read: only https, with the characters that could end the url() percent-encoded.
+function cleanPhotoUrl(u) {
+try {
+const url = new URL(String(u || '').trim());
+return url.protocol === 'https:' ? url.href.replace(/['()\\]/g, (ch) => `%${ch.charCodeAt(0).toString(16)}`) : '';
+} catch (e) { return ''; }
+}
 function buildPending(raw) {
 const fields = Array.isArray(raw.fields) ? raw.fields
 .map((f) => ({ label: String(f.label || '').trim(), value: String(f.value || '').trim() }))
 .filter((f) => f.label && f.value) : [];
-const photos = Array.isArray(raw.photos) ? [...new Set(raw.photos.map((u) => String(u || '').trim()).filter(Boolean))] : [];
+const photos = Array.isArray(raw.photos) ? [...new Set(raw.photos.map(cleanPhotoUrl).filter(Boolean))] : [];
 const videos = Array.isArray(raw.videos) ? [...new Set(raw.videos.map((u) => String(u || '').trim()).filter(Boolean))] : [];
 const { phones, handles } = scanFields(fields);
 const parsed = {

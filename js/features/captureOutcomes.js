@@ -84,14 +84,24 @@ tab: 'tasks',
 successBanner: () => "Added to the Dashboard project's Build group.",
 run: async (ctx) => {
 let text = ctx.notes || '';
+let trusted = !ctx.mailMessageId;
 if (ctx.mailMessageId) {
 try {
 const { getMessageDetail } = await import('../googlemail.js');
 const detail = await getMessageDetail(ctx.mailMessageId);
 text = (detail && detail.bodyText) || text;
+trusted = !!(detail && detail.sentByMe);
 } catch (err) { console.warn('[buildList] could not read the email body', err); }
 }
 if (!String(text).trim()) text = String(ctx.title || '').replace(/\bzxc\s+[a-z]\b/i, '').trim();
+// Build tasks carry "With Claude", which a later Claude session acts on, and the marker is public (this repo
+// is), so anyone could email one. Only mail you sent yourself becomes build tasks; anyone else's is one
+// ordinary Inbox task holding the text, for you to read and paste into the build list if it is wanted.
+if (!trusted) {
+const { captureTask } = await import('./tasks.js');
+captureTask({ title: `Check an emailed build list: ${ctx.title || 'no subject'}`.slice(0, 200), notes: `Not sent from your own Gmail, so not added as build tasks.\n\n${String(text).slice(0, 5000)}`, link: ctx.url || '', source: ctx.source || null });
+return;
+}
 const { importBuildList } = await import('./taskbatches.js');
 const res = importBuildList(text, { source: ctx.source || null });
 if (!res.added && !res.skipped) throw new Error('No lines to turn into tasks.');

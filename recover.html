@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'">
+<title>Dashboard recovery</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:36em;margin:2em auto;padding:0 1em}button{font:inherit;padding:.6em 1em}</style>
+</head>
+<body>
+<h1>Dashboard recovery</h1>
+<p>Use this if the dashboard won't open after an update. It removes the stored copy of the app's files and its background worker, then loads the current version.</p>
+<p><strong>Your data stays.</strong> Your saved records, settings, keys and any edits not yet synced are kept on this device.</p>
+<p><button id="go" type="button">Reset the app's files and reload</button></p>
+<p id="out" role="status"></p>
+<script src="recover.js"></script>
+</body>
+</html>

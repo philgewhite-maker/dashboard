@@ -146,6 +146,13 @@ out.push({ t, temp: h.temperature_2m[i], rh: h.relative_humidity_2m[i], dew: h.d
 return out;
 }
 
+// The log comes back through the web host, so its numbers are checked here: the chart writes them into markup.
+function cleanHist(h) {
+const t0 = Number(h && h.t0), step = Number(h && h.step), n = Math.floor(Number(h && h.n));
+if (!Number.isFinite(t0) || !(step > 0) || !(n >= 0 && n <= 50000) || !Number.isFinite(step)) throw new Error('The climate log came back unreadable.');
+return { ...h, t0, step, n, firstLogged: Number(h.firstLogged) || 0, sensors: Array.isArray(h.sensors) ? h.sensors : [], series: h.series && typeof h.series === 'object' ? h.series : {} };
+}
+
 // v966: the range is captured when the load starts. Before, picking 2d while the 7d load was still running dropped
 // the 2d request, and the 7d answer was then filed under whatever range was selected when it arrived (2d), so 2d
 // showed a week. A range picked mid-load now loads as soon as the current one finishes.
@@ -162,8 +169,10 @@ if (histCache[k] && Date.now() - histCache[k].at < 10 * 60 * 1000) return;
 const snap = await snapshot(`climate-${k}`).catch(() => null);
 if (!snap || Date.now() - Date.parse(snap.at) >= SNAP_STALE_MS || histCache[k]) return;
 const to = Math.floor(Date.now() / 1000);
-const outdoor = await fetchOutdoor(snap.data.t0, to).catch((e) => ({ error: e.message }));
-if (!histCache[k]) histCache[k] = { at: Date.now(), hist: snap.data, outdoor, snapAt: Date.parse(snap.at) };
+let hist;
+try { hist = cleanHist(snap.data); } catch (e) { return; }
+const outdoor = await fetchOutdoor(hist.t0, to).catch((e) => ({ error: e.message }));
+if (!histCache[k]) histCache[k] = { at: Date.now(), hist, outdoor, snapAt: Date.parse(snap.at) };
 }));
 } finally { prefetching = false; }
 }
@@ -182,10 +191,12 @@ try {
 // Only Reload, or a snapshot missing or over SNAP_STALE_MS old, asks the agent itself (a queue round trip).
 const snap = force ? null : await snapshot(`climate-${want}`).catch(() => null);
 const fresh = snap && Date.now() - Date.parse(snap.at) < SNAP_STALE_MS ? snap : null;
-const [hist, outdoor] = await Promise.all([
-fresh ? fresh.data : run('climate.history', { from, to }, { timeoutMs: 60000 }),
-fetchOutdoor(fresh ? fresh.data.t0 : from, to).catch((e) => ({ error: e.message })),
+const freshHist = fresh ? cleanHist(fresh.data) : null;
+const [raw, outdoor] = await Promise.all([
+freshHist || run('climate.history', { from, to }, { timeoutMs: 60000 }),
+fetchOutdoor(freshHist ? freshHist.t0 : from, to).catch((e) => ({ error: e.message })),
 ]);
+const hist = freshHist || cleanHist(raw);
 histCache[want] = { at: Date.now(), hist, outdoor, snapAt: fresh ? Date.parse(fresh.at) : 0 };
 if (fresh) prefetchSnapshots();
 } catch (err) {

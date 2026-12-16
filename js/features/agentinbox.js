@@ -94,7 +94,11 @@ const indent = depth > 0 ? `<span style="padding-left:${depth * 16}px;">&#8618; 
 const attachHint = (node.attachments || []).length ? ` &middot; ${node.attachments.length} file${node.attachments.length === 1 ? '' : 's'}` : '';
 const ctx = (node.contexts || []).length ? ` &middot; ${node.contexts.map(escapeHtml).join(', ')}` : '';
 const tag = existing ? ' <em>(existing)</em>' : (cleanKey(node.groupKey) ? ' <em>(new group)</em>' : '');
-return `<div class="settings-note" style="margin:2px 0;">${indent}${escapeHtml(node.title)}${tag}${node.due ? ` &mdash; due ${escapeHtml(node.due)}` : ''}${ctx}${attachHint}</div>`;
+// Everything Accept would file is shown first: a later Claude session reads the notes as part of the task.
+const files = (node.attachments || []).map((a) => a.name || 'unnamed file').join(', ');
+const extra = [node.notes ? escapeHtml(node.notes) : '', node.link ? `Link: ${escapeHtml(node.link)}` : '', files ? `Files: ${escapeHtml(files)}` : ''].filter(Boolean);
+const detail = !existing && extra.length ? `<div style="margin:2px 0 6px ${depth * 16 + 12}px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto;">${extra.join('\n')}</div>` : '';
+return `<div class="settings-note" style="margin:2px 0;">${indent}${escapeHtml(node.title)}${tag}${node.due ? ` &mdash; due ${escapeHtml(node.due)}` : ''}${ctx}${attachHint}</div>${detail}`;
 }
 
 function entryCardHtml(entry) {
