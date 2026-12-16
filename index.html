@@ -17,7 +17,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1041</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1042</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -3527,6 +3527,11 @@ Photos added before task attachments existed live only on the device that added 
 <input type="file" id="import-backup-input" accept="application/json" style="display:none;">
 <span class="settings-note" id="backup-status" style="margin:0;"></span>
 </div>
+<details style="margin-top:10px;">
+<summary>Copies kept on this device</summary>
+<div class="settings-note" style="margin:6px 0;">One a day, and one before anything that replaces a lot at once. They stay on this device, aren't encrypted, and don't include photos or attachments. Download one, then use Import backup to go back to it. That replaces everything here, and your other devices follow, except that a large number of deletions is held back.</div>
+<div id="local-copies-list"></div>
+</details>
 <div class="settings-block" style="margin-top:10px;">
 <label class="settings-note" for="backup-downloads-select" style="display:block;margin:0 0 4px;">When sync is about to replace this device's data (a first load, a conflict, a Google Drive pull), a copy of this device's version is&hellip; <em>(this device only)</em></label>
 <select id="backup-downloads-select">

@@ -9,6 +9,7 @@
 import { data, replaceData, setLocalSetting } from '../state.js';
 import { offerBackup } from '../backupgate.js';
 import { photoGet, photoPut } from '../db.js';
+import { takeCopy } from '../localcopies.js';
 import { googleFetch } from './googleauth.js';
 
 const DRIVE_FILES_API = 'https://www.googleapis.com/drive/v3/files';
@@ -134,6 +135,7 @@ const pres = await getFileContent(`photo-${photoIds[i]}.jpg`);
 if (pres) await photoPut(photoIds[i], await pres.blob());
 }
 
+await takeCopy('Before pulling from Google Drive', data);
 await replaceData(remote);
 await setLocalSetting('lastPulledAt', new Date().toISOString());
 }

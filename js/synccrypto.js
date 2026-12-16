@@ -74,9 +74,20 @@ const cleaned = String(input || '').replace(/\s+/g, '');
 const bytes = keyBytesFrom(cleaned);
 if (!bytes) throw new Error('That isn\'t a recovery key — it should be 44 characters, usually ending in "=".');
 const b64 = toBase64(bytes);
+// The key being replaced may be the only copy of the right one.
+const before = await storedKey();
+await setLocalSetting('syncKeyPrevious', before);
 await setLocalSetting('syncKey', b64);
 await setEncrypted(true);
 return b64;
+}
+
+// Back to the key that was here before adoptKey(). Returns whether there was one.
+async function undoAdoptKey() {
+const before = ((await getLocalSettings()).syncKeyPrevious || '').trim();
+if (!keyBytesFrom(before)) return false;
+await setLocalSetting('syncKey', before);
+return true;
 }
 
 async function exportKey() {
@@ -111,5 +122,5 @@ return String(b64 || '').replace(/(.{11})/g, '$1 ').trim();
 
 export {
 LockedError, isEnvelope, encryptDocument, decryptDocument,
-hasKey, isEncrypted, setEncrypted, generateKey, adoptKey, exportKey, forgetKey, formatKey,
+hasKey, isEncrypted, setEncrypted, generateKey, adoptKey, undoAdoptKey, exportKey, forgetKey, formatKey,
 };

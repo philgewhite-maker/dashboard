@@ -16,6 +16,7 @@
 // browser blocked it (9 Dec). The copy is offered as a link to click.
 import { data, queueSave } from '../state.js';
 import { kvGet, kvSet } from '../db.js';
+import { takeCopy } from '../localcopies.js';
 import { COLLECTIONS, rowsOf, rowIndex } from './collections.js';
 
 const isEmpty = (v) => v === undefined || v === null || v === ''
@@ -28,6 +29,10 @@ async function restoreFromStoreBackup(file, say) {
   const c = await import('../synccrypto.js');
   if (backup.rows.some((r) => c.isEnvelope(r.data)) && !(await c.hasKey())) throw new Error('This device has no encryption key, so the backup cannot be opened. Paste the recovery key in Settings first.');
   const open = async (v) => (c.isEnvelope(v) ? c.decryptDocument(v) : v);
+  // Everything is opened before anything is changed: a wrong key or a damaged row must not leave half a restore.
+  say(`Opening ${backup.rows.length} rows…`);
+  for (const r of backup.rows) r.data = await open(r.data);
+  if (backup.wholeDoc) backup.wholeDoc = await open(backup.wholeDoc);
 
 
   const byColl = new Map();
@@ -86,6 +91,7 @@ const PRE_RESTORE_KEY = 'store-restore-safety-copy';
 let safetyCopy = null; // {at, text}
 
 function takeSafetyCopy() {
+takeCopy('Before restoring from a store backup', data);
   safetyCopy = { at: new Date().toISOString(), text: JSON.stringify(data) };
   kvSet(PRE_RESTORE_KEY, safetyCopy).catch((err) => console.warn('[restore] could not keep the safety copy on this device', err));
   return safetyCopy;

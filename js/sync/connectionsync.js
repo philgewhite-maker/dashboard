@@ -162,8 +162,11 @@ const secret = await secretHeader();
 const state = await getState();
 const liveIds = new Set(data.connections.map((c) => c.id));
 
-for (const id of Object.keys(state)) {
-if (liveIds.has(id)) continue;
+// The same limit as the record store (recordsync.js): many missing at once means this device lost them, not that they were deleted.
+const goneIds = Object.keys(state).filter((id) => !liveIds.has(id));
+const holdDeletes = goneIds.length > 5 && goneIds.length > Object.keys(state).length * 0.1;
+if (holdDeletes) console.warn(`Connection sync: held back ${goneIds.length} deletions, too many at once.`);
+for (const id of holdDeletes ? [] : goneIds) {
 // Deleted locally since last sync -- tell the server, same rev check.
 try {
 await apiRequest(`${url}?delete=1`, secret, 'POST', { id, rev: state[id].rev });

@@ -1,5 +1,6 @@
 import { kvGet, kvSet, kvSetMany, photoDelete } from './db.js';
 import { mergeDocuments } from './sync/merge.js';
+import { takeCopy, hasDailyCopy } from './localcopies.js';
 import { hashValue } from './sync/collections.js';
 import { uid, todayStr, daysAgoStr, last7Dates, daysSince, daysUntil } from './utils.js';
 import { matchBrandLogo, matchBrandEntry, splitProvider } from './brandLogos.js';
@@ -3002,6 +3003,8 @@ async function loadData() {
 const stored = await kvGet(DATA_KEY);
 knownRev = (await kvGet(REV_KEY)) || 0;
 data = stored || sampleData();
+// Before migrate(), which can drop records it thinks are orphans or duplicates.
+if (stored && !(await hasDailyCopy())) await takeCopy('Daily copy, as the app opened', stored, { daily: true });
 try { persistedSigs = stored ? docSignatures(stored) : null; } catch (e) { persistedSigs = null; }
 migrate();
 if (!stored) await persist();
@@ -4554,6 +4557,7 @@ sigs = docSignatures(data);
 if (signaturesEqual(sigs, persistedSigs)) return;
 } catch (e) { sigs = null; /* fall through and save */ }
 }
+const revBefore = knownRev;
 try {
 const onDiskRev = (await kvGet(REV_KEY)) || 0;
 if (onDiskRev > knownRev) {
@@ -4577,15 +4581,15 @@ migrate();
 knownRev = onDiskRev;
 if (kept) {
 // Save the merged document (the revision now matches), then redraw everything: it may include the other tab's changes.
-await persist({ ...opts, retries: (opts.retries || 0) + 1 });
+const saved = await persist({ ...opts, retries: (opts.retries || 0) + 1 });
 onExternalUpdate();
-return;
+return saved;
 }
 persistedSigs = docSignatures(data);
 onSaveStatus('conflict');
 notifyDataChanged({ fire: false }, persistedSigs);
 onExternalUpdate();
-return;
+return false; // this tab's version was not saved
 }
 knownRev = onDiskRev + 1;
 // The new base must describe what is written below, so take it now, synchronously before the write: one taken
@@ -4607,7 +4611,31 @@ notifyDataChanged({ fire: !opts.silentDispatch }, persistedSigs);
 if (opts.notify !== false) fireLocalChange();
 } catch (e) {
 onSaveStatus('error');
+if (knownRev > revBefore) knownRev = revBefore; // not written, so another tab may still take that number
+return false; // for callers that must not go on as if it were saved
 }
+}
+
+// Another tab or window of the app on this device shares this one's storage,
+// including how far it has read from the record store, but not its memory. A
+// tab left open in the background holds old records next to a newer reading
+// position, and would send them back over the newer ones, or report records it
+// never loaded as deleted. So: take in what the other tab saved, first.
+async function catchUpWithDisk() {
+const rev = (await kvGet(REV_KEY)) || 0; // read before the data: if another save lands between, the next run takes it
+if (rev <= knownRev) return false;
+const disk = await kvGet(DATA_KEY);
+if (!disk) return false;
+let mine = true;
+try { mine = persistedSigs === null || !signaturesEqual(docSignatures(data), persistedSigs); } catch (e) { mine = true; }
+if (mine) return (await flushSave()) !== false; // persist() merges this tab's edits with the disk copy
+data = disk;
+migrate();
+knownRev = rev;
+persistedSigs = docSignatures(data);
+notifyDataChanged({ fire: false }, persistedSigs);
+onExternalUpdate();
+return true;
 }
 
 function queueSave() {
@@ -5110,13 +5138,21 @@ if (opts.persist === false) return;
 await persist({ notify: opts.fromRemote !== true, silentDispatch: true });
 }
 
+// Anything but a real backup (a store backup, some other JSON, an empty
+// object) would blank the app, and then every other device.
 async function importBackup(file) {
 const text = await file.text();
-await replaceData(JSON.parse(text));
+const parsed = JSON.parse(text);
+if (parsed && parsed.kind === 'dashboard-store-backup') throw new Error('That is a record store backup. Use "Restore from a store backup" under Record store instead. Nothing was changed.');
+if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.connections) || !Array.isArray(parsed.tasks)) {
+throw new Error("That file isn't a dashboard backup. Nothing was changed.");
+}
+await takeCopy('Before importing a backup', data);
+await replaceData(parsed);
 }
 
 export {
-data, docSignatures, joinSignatures, sampleData, loadData, migrate, persist, queueSave, flushSave, hasPendingSave, setSaveStatusHandler,
+data, docSignatures, joinSignatures, sampleData, loadData, migrate, persist, queueSave, flushSave, hasPendingSave, catchUpWithDisk, setSaveStatusHandler,
 setExternalUpdateHandler, setLocalChangeHandler, onDataChange, baselineDataSignatures, getLocalSettings, setLocalSetting, setLocalSettingHandler, computeStreak, reachOutThreshold,
 isDormantStage, currentAge, displayAge, photoCoverage, photoLinkLabels, averageRating, completeness,
 exportBackup, importBackup, replaceData, DATA_KEY, SYNC_DIRTY_KEY, TAG_FIELDS, SENSITIVE_BLOCKS, whatSheHas, unheldInventory, whoFits, inventorySets, incompleteCoreSets, whoFitsSet, interestNote, SIZE_GROUPS, sizeGroupFor, SET_CORE_GROUPS, DEFAULT_PREFS, blankInventoryItem, blankApOrder, blankLoan, blankSetCompletionFind, blankBookItem,

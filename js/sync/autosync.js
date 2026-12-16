@@ -16,6 +16,7 @@ import { ConflictError, NotConfiguredError, UpdateRequiredError, isConfigured, p
 import { LockedError } from '../synccrypto.js';
 import { drainAgentStaging } from './agentstaging.js';
 import { flippedKeys } from './recordsync.js';
+import { takeCopy } from '../localcopies.js';
 import { isMachineWritten, COLLECTIONS } from './collections.js';
 
 const PUSH_DEBOUNCE_MS = 2500;
@@ -203,6 +204,8 @@ import('../settingsvault.js').then((m) => m.reconcileSyncedSettings()).catch(() 
 // and re-renders. `fromRemote` stops this write from being treated as a local
 // edit and bounced straight back up.
 async function adoptRemote(remote, { backupFirst }) {
+// Kept on this device whatever the download setting says. Not awaited: an edit made meanwhile would be lost.
+if (backupFirst) takeCopy("Before taking the server's copy", data);
 // Whether a file reaches Downloads is this device's choice (js/backupgate.js).
 const backup = backupFirst ? await offerBackup("This device's data is about to be replaced by the server's copy.") : null;
 // Collections read from the record store (js/sync/recordsync.js) are not
@@ -232,6 +235,13 @@ return backup;
 // a backup downloaded first). Returns whether a merge happened; with no
 // baseline to merge against it falls back to adopting the server's copy.
 async function mergeWithRemote(remote) {
+// The server holds no document at all (lost, or never written). That is not
+// "another device emptied everything": send this device's copy instead.
+if (remote.data === null || remote.data === undefined) {
+syncLog('the server had no document, sending this device\'s copy', `rev ${remote.rev}`);
+await setKnownRev(remote.rev);
+return { merged: true, conflicts: [], backup: null, seed: true };
+}
 const baseText = await kvGet(BASE_KEY);
 const ours = JSON.parse(JSON.stringify(data));
 if (!baseText) {
@@ -290,7 +300,7 @@ if (remote.data === null) {
 // Server has never been written to — seed it from this device rather
 // than wiping this device with an empty document.
 await setKnownRev(remote.rev);
-await push({ force: true });
+await push({ force: true, seed: true });
 return;
 }
 const knownRev = await getKnownRev();
@@ -302,6 +312,8 @@ if (remote.rev !== knownRev) {
 // up, so there's nothing unique left to lose, and a download on every
 // remote change would be unbearable.
 const firstAdoption = knownRev === 0 && hasLocalContent();
+// An older revision than this device has seen: the server's copy was put back from a backup.
+if (remote.rev < knownRev) takeCopy("Before taking an older server copy", data);
 // The unsent-edit test survives a reload (persisted marker + content
 // check), not just this session: a phone that edited offline, or was
 // swiped away within the push debounce, must not have that edit replaced.
@@ -351,7 +363,8 @@ busy = false;
 }
 }
 
-async function push({ force, attempt = 0 } = {}) {
+// `seed`: the server has no document, so send even when nothing changed here since the last sync.
+async function push({ force, attempt = 0, seed = false } = {}) {
 if ((busy && !force) || !(await isConfigured())) return;
 const wasBusy = busy;
 busy = true;
@@ -373,7 +386,7 @@ const { hasBase, changed, meaningful, sameShape } = await meaningfulChanges(sent
 if (hasBase) {
 // A collection read from the record store changes whenever another
 // device edits it; that arrives via the store, not as a reason to push.
-if (!meaningful.length && sameShape) {
+if (!seed && !meaningful.length && sameShape) {
 // Nothing worth sending. A pull's re-render can queue a save that changes
 // nothing, and a quote/weather refresh or sync-status stamp changes only
 // per-device caches; pushing either bumped the server revision, which
@@ -410,7 +423,7 @@ setStatus(`Merged with another device — one field changed on both sides, their
 } else {
 setStatus('Merged with changes from another device', 'ok');
 }
-if (result.merged && attempt < 2) await push({ force: true, attempt: attempt + 1 });
+if (result.merged && attempt < 2) await push({ force: true, attempt: attempt + 1, seed: !!result.seed });
 } else if (err instanceof UpdateRequiredError) {
 await handleUpdateRequired();
 } else if (err instanceof LockedError) {

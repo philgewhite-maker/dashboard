@@ -18,6 +18,7 @@ import { initAutoLink } from './features/autolink.js';
 import { initDayQueue } from './features/dayqueue.js';
 import { initAiRuns } from './airuns.js';
 import { initRenderBus } from './render-bus.js';
+import { askToPersist } from './db.js';
 import { loadData, setSaveStatusHandler, setExternalUpdateHandler, flushSave } from './state.js';
 import { renderAll, renderTab, prewarmStaleTabs } from './render-all.js';
 import { whenQuiet } from './drafts.js';
@@ -303,6 +304,7 @@ initSaveFlush();
 // server-held photo as missing.
 setPhotoFallback(serverPhotoUrl);
 await loadData();
+askToPersist();
 // Before renderAll(), not after (unlike accrueLettings below) -- renderAll
 // DOES render Planner, so a rolled-over task needs to already be on
 // today's date by the first paint, not fixed up a moment later in a

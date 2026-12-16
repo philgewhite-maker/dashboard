@@ -62,7 +62,28 @@ const tx = db.transaction('kv', 'readwrite');
 tx.objectStore('kv').put(value, key);
 tx.oncomplete = () => resolve();
 tx.onerror = () => reject(tx.error);
+// Storage running out at commit fires only this one: without it the save hung, silently.
+tx.onabort = () => reject(tx.error || new Error('The browser gave up on saving (storage may be full).'));
 });
+}
+
+async function kvDelete(key) {
+const db = await openDb();
+return new Promise((resolve, reject) => {
+const tx = db.transaction('kv', 'readwrite');
+tx.objectStore('kv').delete(key);
+tx.oncomplete = () => resolve();
+tx.onerror = () => reject(tx.error);
+tx.onabort = () => reject(tx.error);
+});
+}
+
+// Asks the browser not to clear this site's storage when the disk is short:
+// it holds unsent edits, photos not uploaded yet and this device's key.
+async function askToPersist() {
+try {
+if (navigator.storage && navigator.storage.persist && !(await navigator.storage.persisted())) await navigator.storage.persist();
+} catch (err) { /* not supported: nothing changes */ }
 }
 
 // Several keys in ONE transaction: all land or none do. persist() uses it so
@@ -76,6 +97,7 @@ const store = tx.objectStore('kv');
 entries.forEach(([key, value]) => store.put(value, key));
 tx.oncomplete = () => resolve();
 tx.onerror = () => reject(tx.error);
+tx.onabort = () => reject(tx.error || new Error('The browser gave up on saving (storage may be full).'));
 });
 }
 
@@ -190,6 +212,6 @@ req.onerror = () => reject(req.error);
 }
 
 export {
-openDb, kvGet, kvSet, kvSetMany, kvDeleteIf, photoPut, photoGet, photoDelete, photoUrl,
+openDb, kvGet, kvSet, kvSetMany, kvDelete, kvDeleteIf, askToPersist, photoPut, photoGet, photoDelete, photoUrl,
 parseCacheGet, parseCachePut, parseCacheClear, parseCacheCount,
 };

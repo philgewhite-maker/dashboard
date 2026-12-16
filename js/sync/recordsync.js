@@ -16,16 +16,18 @@
 // Inactive until records.php answers its ping, so shipping this changes
 // nothing for a server that doesn't have the file yet.
 import { bindStoreRestore } from './storerestore.js';
-import { data, setLocalChangeHandler, mergeChatLog, queueSave } from '../state.js';
+import { data, setLocalChangeHandler, mergeChatLog, queueSave, flushSave, catchUpWithDisk } from '../state.js';
 import { kvGet, kvSet } from '../db.js';
 import { isConfigured, getConfig } from './selfhost.js';
 import { COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel, NOT_YET, keyPlace, unregisteredKeys } from './collections.js';
 import { mergeValue } from './merge.js';
 import { whenQuiet } from '../drafts.js';
+import { takeCopy } from '../localcopies.js';
 
 const PUSH_DEBOUNCE_MS = 5000;
 const POLL_MS = 120000;
 const BATCH = 200;
+const BIG_BATCH = 30;
 const STATE_KEY = 'recsync-state';
 const SEP = '\u0001';
 // v962: a collection in shadow mode switches over by itself once this device and the store have agreed row for
@@ -113,6 +115,8 @@ const res = await fetch(`${url}${query}`, {
 method,
 headers: { 'Content-Type': 'application/json', 'X-Sync-Secret': secret },
 body: body === undefined ? undefined : JSON.stringify(body),
+// A stalled request would hold the lock every open tab waits for.
+signal: AbortSignal.timeout(60000),
 });
 if (!res.ok) {
 let detail = `HTTP ${res.status}`;
@@ -145,6 +149,40 @@ flipped = new Set([...keys].filter((k) => tracked().has(k)));
 try { localStorage.setItem(FLIP_LS, JSON.stringify([...flipped])); } catch (e) { /* the store row still holds it */ }
 }
 function flippedKeys() { return [...flipped]; }
+// The list above also goes into the sync state. If this browser lost its copy
+// in localStorage, the device would fall back to shadow mode: noting newer
+// rows without taking them in, then sending its older ones over them.
+// It is also what another open tab last decided, which this tab's memory isn't.
+function recoverFlipped(state) {
+let local = null; // null: lost
+try { if (localStorage.getItem(FLIP_LS) !== null) local = readFlipped(); } catch (e) { local = flipped.size ? flipped : null; }
+const kept = Array.isArray(state.flippedKeys) ? new Set(state.flippedKeys) : null;
+if (kept) setFlippedLocal(kept); else if (local) flipped = local;
+// Lost, or the two disagree (a tab on an older build changed one of them): read the store again from the
+// start, where the switch-over row arrives first and settles it.
+const agree = kept && local ? kept.size === local.size && [...kept].every((k) => local.has(k)) : !!local;
+if (!agree && state.rows[`meta${SEP}flipped`]) state.cursor = 0;
+}
+
+// What a run changed in `data` must be on disk BEFORE the note of how far it
+// has read. The other way round, a page that died in between came back with
+// older records beside a newer reading position, and sent them as its edits
+// (or their absence as deletions).
+// Always asked, not only when this run changed something: an earlier run may
+// have changed `data` and then failed. With nothing new it writes nothing.
+async function saveDataThenState(state) {
+if ((await flushSave()) === false) {
+throw new Error('could not save on this device (storage may be full), so this sync will be repeated');
+}
+state.flippedKeys = flippedKeys();
+await kvSet(STATE_KEY, state);
+}
+
+// One tab or window at a time: they share the sync state.
+const LOCK = 'dashboard-recsync';
+function withTabLock(fn, opts = {}) {
+return navigator.locks ? navigator.locks.request(LOCK, opts, fn) : fn(true);
+}
 
 async function crypt() {
 return import('../synccrypto.js');
@@ -253,6 +291,15 @@ setFlippedLocal(next);
 // `data` changed.
 async function absorb(state, ch) {
 const entry = COLLECTIONS.find((e) => e.key === ch.coll);
+// The store has never heard of this row (revision 0, nothing in it), though
+// this device may have synced it before: the store was replaced. That is not "another
+// device blanked it": keep ours and let the next run send it as new.
+if (!ch.rev) {
+delete state.rows[`${ch.coll}${SEP}${ch.id}`];
+delete state.base[`${ch.coll}${SEP}${ch.id}`];
+state.cursor = 0; // its numbering started again too, so read it from the start
+return false;
+}
 // Reclaiming after a held-back bulk delete: a row the store still has but
 // this device lost comes back, whatever this device thinks it deleted.
 if (entry && state.reclaim && state.reclaim.includes(ch.coll) && !ch.deleted) {
@@ -352,6 +399,8 @@ adoptFlipSet(state, v.keys || []);
 }
 let changed = false;
 pendingTrash = [];
+// A lot at once from other devices: keep a copy of how things were here.
+if (state.cursor && incoming.filter((ch) => flipped.has(ch.coll)).length >= BIG_BATCH) await takeCopy('Before a large batch of changes from other devices', data);
 for (const ch of incoming) {
 if (isFlag(ch)) continue;
 if (await absorb(state, ch)) changed = true;
@@ -531,9 +580,13 @@ return active;
 async function runOnce() {
 if (!active) return null;
 if (running) return running;
-running = (async () => {
+running = withTabLock(async (lock) => {
+// Another tab is syncing: what it saves is picked up by catchUpWithDisk on the next run.
 try {
+if (!lock) { schedule(); return null; }
+await catchUpWithDisk();
 const state = await getState();
+recoverFlipped(state);
 if (serverInfo && state.user && state.user !== serverInfo.user) {
 // A different user's credential on this device: start the picture
 // afresh rather than mix two users' revisions.
@@ -548,7 +601,7 @@ if (state.enc !== undefined && state.enc !== enc) Object.values(state.rows).forE
 state.enc = enc;
 const result = await push(state);
 if (!result.conflicts) await autoSwitch(state);
-await kvSet(STATE_KEY, state);
+await saveDataThenState(state);
 lastError = result.held || '';
 if (!state.reclaim) resolveHeldLog(result.heldColls || []);
 // A held-back bulk delete almost always means this device lost rows, not
@@ -576,8 +629,11 @@ return null;
 } finally {
 running = null;
 }
-})();
-return running;
+}, { ifAvailable: true });
+const job = running;
+// The lock itself can be refused (a page being closed): then the code above never ran to clear `running`.
+job.catch((err) => { lastError = err.message || String(err); if (running === job) running = null; });
+return job;
 }
 
 function schedule() {
@@ -595,8 +651,10 @@ if (!active) throw new Error('the record store is not reachable');
 const entry = COLLECTIONS.find((e) => e.key === key);
 if (!entry) throw new Error('unknown collection');
 await running;
-const job = (async () => {
+const job = withTabLock(async () => {
+await catchUpWithDisk();
 const state = await getState();
+recoverFlipped(state);
 await pull(state);
 if (on) {
 const stale = [...rowsOf(entry, data[key])].filter(([id, value]) => { const known = state.rows[`${key}${SEP}${id}`]; return !known || known[2] || known[1] !== hashValue(value); });
@@ -606,13 +664,13 @@ const next = new Set(flipped);
 const held = new Set(state.held || []);
 if (on) { next.add(key); held.delete(key); } else { next.delete(key); held.add(key); }
 if (!(await writeFlipRow(state, next, held))) {
-await kvSet(STATE_KEY, state);
+await saveDataThenState(state);
 throw new Error('another device changed this setting at the same moment, try again');
 }
 if (on) seedBase(state, key); else dropBase(state, key);
 setFlippedLocal(next);
-await kvSet(STATE_KEY, state);
-})();
+await saveDataThenState(state);
+});
 running = job;
 try { await job; } finally { if (running === job) running = null; }
 }
@@ -722,7 +780,7 @@ restoreNote = n ? `Restored ${n} record${n === 1 ? '' : 's'}; they are sent to t
 btn.click();
 return;
 }
-if (t.dataset.flipClear) setFlippedLocal([]);
+if (t.dataset.flipClear) { setFlippedLocal([]); const s = await getState(); s.flippedKeys = []; await kvSet(STATE_KEY, s); }
 else await setCollectionFlipped(t.dataset.flipOn || t.dataset.flipOff, !!t.dataset.flipOn);
 btn.click();
 } catch (err) {
@@ -785,9 +843,14 @@ if (!active) {
 return { active: false, error: lastError, reason: (await recordsUrl()) ? 'records.php is not on the server yet' : 'live sync is not set up with a sync.php URL' };
 }
 await running;
-const state = await getState();
-await pull(state);
-await kvSet(STATE_KEY, state);
+const state = await withTabLock(async () => {
+await catchUpWithDisk();
+const s = await getState();
+recoverFlipped(s);
+await pull(s);
+await saveDataThenState(s);
+return s;
+});
 const local = localRows();
 const byColl = new Map(COLLECTIONS.map((e) => [e.key, { entry: e, local: 0, differ: [], missing: [], extra: [] }]));
 for (const [key, row] of local) {

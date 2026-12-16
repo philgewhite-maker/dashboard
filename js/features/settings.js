@@ -300,13 +300,15 @@ return;
 try {
 await importBackup(file);
 renderAll();
-status.textContent = 'Backup restored.';
+status.textContent = 'Backup restored. How it was before is under "Copies kept on this device".';
+renderLocalCopies();
 } catch (err) {
-status.textContent = "Couldn't read that file — make sure it's a dashboard backup JSON.";
+status.textContent = err instanceof SyntaxError ? "Couldn't read that file — make sure it's a dashboard backup JSON." : (err.message || String(err));
 }
 e.target.value = '';
 });
 
+initLocalCopies();
 initLiveSync(settings);
 initAgentWriteChannel(settings);
 initNotion(settings);
@@ -1593,7 +1595,15 @@ input.value = '';
 // of the right LENGTH that doesn't open anything is the failure most
 // worth catching here, while the person is still looking at it.
 const { pullRemote } = await import('../sync/selfhost.js');
+try {
 await pullRemote();
+} catch (err) {
+// Not proved, so not kept: a wrong key left in place would seal the next save, and a second paste would lose the old one.
+const undone = await crypt.undoAdoptKey();
+if (undone && err instanceof crypt.LockedError) throw new Error("That key doesn't open the copy on the server, so this device went back to the key it had.");
+if (undone) throw new Error(`Couldn't check that key (${err.message || err}), so this device went back to the key it had. Try again when the server can be reached.`);
+throw err;
+}
 say('Key accepted — this device can read the server copy now.');
 await renderEncryption();
 } catch (err) {
@@ -1835,3 +1845,51 @@ pullBtn.disabled = false;
 }
 
 export { initSettings };
+
+// Settings -> Self-hosted sync -> Backup: the copies js/localcopies.js keeps on this device.
+async function renderLocalCopies() {
+const box = document.getElementById('local-copies-list');
+if (!box) return;
+const { listCopies } = await import('../localcopies.js');
+const list = (await listCopies()).slice().reverse();
+box.textContent = '';
+if (!list.length) { box.textContent = 'None yet. The first is taken the next time the app opens.'; return; }
+list.forEach((c) => {
+const row = document.createElement('div');
+row.className = 'sync-row';
+row.style.cssText = 'align-items:flex-start;margin-top:6px;';
+const btn = document.createElement('button');
+btn.className = 'sync-btn sm inline';
+btn.type = 'button';
+btn.dataset.localCopy = c.at;
+btn.textContent = 'Download';
+const text = document.createElement('span');
+text.className = 'settings-note';
+text.style.margin = '0';
+text.textContent = `${new Date(c.at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: ${c.reason} (${Math.round(c.size / 1024).toLocaleString('en-GB')} KB)`;
+row.append(btn, text);
+box.append(row);
+});
+}
+
+function initLocalCopies() {
+const box = document.getElementById('local-copies-list');
+if (!box) return;
+box.addEventListener('click', async (e) => {
+const btn = e.target.closest('[data-local-copy]');
+if (!btn) return;
+const { readCopy } = await import('../localcopies.js');
+const text = await readCopy(btn.dataset.localCopy);
+if (!text) { btn.textContent = 'No longer kept'; return; }
+const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+const a = document.createElement('a');
+a.href = url;
+a.download = `dashboard-local-copy-${btn.dataset.localCopy.slice(0, 16).replace(/[:T]/g, '-')}.json`;
+document.body.appendChild(a);
+a.click();
+a.remove();
+setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+box.closest('details')?.addEventListener('toggle', () => renderLocalCopies());
+renderLocalCopies();
+}
