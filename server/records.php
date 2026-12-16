@@ -50,6 +50,11 @@ declare(strict_types=1);
  *                               -> {rows:[{coll,id,rev,deletedAt,lastRev,data}]} (data = last live copy)
  *   POST ?action=undelete {coll, ids:[...]}
  *                               -> {seq, results:[{coll,id,ok,rev} | {coll,id,ok:false,error}]}
+ *   POST ?action=rollback {coll, to:ISO, apply:true, ids?:[...]}
+ *                               -> {seq, applied, restore, unchanged, createdSince, noCopy, approximate, rows:[...]}
+ *     Puts a collection's rows back as they were at that time, as new
+ *     revisions. Without apply:true it only says what it would do. Rows created
+ *     since are left alone, and nothing is ever deleted.
  *
  * A write is accepted only if its `rev` matches the row's current revision
  * (0 for a row that doesn't exist yet) -- the same rule sync.php and
@@ -79,13 +84,21 @@ $ALLOWED_ORIGINS = [
 
 // ---- End of configuration --------------------------------------------
 
-const RECORDS_VERSION = 2;
+const RECORDS_VERSION = 3;
 // Bulk-delete guard: more than this many deletes of one collection by one
 // device within the window, AND more than BULK_DELETE_SHARE of its live rows.
 const BULK_DELETE_MIN = 5;
 const BULK_DELETE_SHARE = 0.10;
 const BULK_DELETE_WINDOW_S = 600;
-// History: versions kept per row, and how long superseded versions stay.
+// Overwriting is never refused (ticking "select all" is a real edit), but this
+// many different live rows of one collection overwritten by one device within
+// the window, and more than half of it, sends an alert (auth.php's alerts).
+const BULK_WRITE_MIN = 50;
+const BULK_WRITE_SHARE = 0.50;
+// History: the newest versions kept per row, and how long superseded versions
+// stay. Beyond the newest HISTORY_PER_ROW, the first version each device
+// replaced each day is kept too, so a run of overwrites can't push the good
+// copy out.
 // The last live copy of a DELETED row is kept however old it is.
 const HISTORY_PER_ROW = 20;
 const HISTORY_DAYS = 30;
@@ -142,7 +155,29 @@ function rec_user_for(string $provided, ?string $localSecret): ?string {
     return preg_match('/^[A-Za-z0-9_-]{1,64}$/', $user) === 1 ? $user : null;
 }
 
+/** A write that takes a row's content away: a delete, or null put in its place. */
+function rec_is_removal(array $w): bool {
+    return !empty($w['deleted']) || (array_key_exists('data', $w) && $w['data'] === null);
+}
+
+/**
+ * Opens the store. If the file is missing or empty although it was there
+ * before, this REFUSES: creating a fresh empty one would look healthy, and
+ * devices would then blank rows against it. The note beside it ($file.made)
+ * is what remembers; to start afresh on purpose, delete that note as well.
+ */
 function rec_open(string $file): PDO {
+    clearstatcache(true, $file);
+    if (!is_file($file) || filesize($file) === 0) {
+        if (is_file($file . '.made')) {
+            if (function_exists('dash_alert_due') && function_exists('dash_alert_send') && dash_alert_due('store-missing', 2)) {
+                dash_alert_send("Dashboard alert: possible data loss\nThe record store file is missing or empty on the web host. Nothing is read or written until it is put back. See the data-loss runbook.", 2);
+            }
+            throw new RuntimeException('the store file is missing or empty on the server. Put a snapshot back before syncing.');
+        }
+    } elseif (!is_file($file . '.made')) {
+        @touch($file . '.made');
+    }
     $pdo = new PDO('sqlite:' . $file, null, null, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -286,31 +321,37 @@ function rec_write(PDO $pdo, string $user, array $writes, string $device = ''): 
             if ((int) $w['rev'] !== $curRev) {
                 $results[] = ['coll' => $coll, 'id' => $id, 'ok' => false, 'conflict' => [
                     'rev' => $curRev,
-                    'deleted' => $cur ? (bool) $cur['deleted'] : false,
+                    // A row this store has never had (an older copy was put back): "deleted", so the
+                    // device keeps its edited copy and sends it as new. As live-but-null it took the null.
+                    'deleted' => $cur ? (bool) $cur['deleted'] : true,
                     'updatedAt' => $cur ? $cur['updated_at'] : null,
                     'data' => ($cur && $cur['data'] !== null) ? json_decode($cur['data']) : null,
                 ]];
                 continue;
             }
-            if ($deleted && isset($refuse[$coll])) {
+            if (rec_is_removal($w) && isset($refuse[$coll])) {
                 $results[] = ['coll' => $coll, 'id' => $id, 'ok' => false, 'refused' => true, 'error' => $refuse[$coll]];
                 continue;
             }
             if ($cur) $saveHist($coll, $id, $curRev, $cur);
-            if ($deleted && $cur && !(int) $cur['deleted']) $deletedBy[$coll] = ($deletedBy[$coll] ?? 0) + 1;
+            if (rec_is_removal($w) && $cur && !(int) $cur['deleted'] && $cur['data'] !== null) $deletedBy[$coll] = ($deletedBy[$coll] ?? 0) + 1;
             $bump->execute();
             $seq = rec_current_seq($pdo);
             $now = gmdate('c');
             $put->execute([
                 ':u' => $user, ':c' => $coll, ':i' => $id, ':r' => $curRev + 1, ':s' => $seq,
                 ':d' => $deleted ? 1 : 0, ':t' => $now,
-                ':data' => $deleted ? null : json_encode($w['data'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+                // A null is stored as no content, so it never passes for a copy worth keeping.
+                ':data' => rec_is_removal($w) ? null : json_encode($w['data'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             ]);
             $results[] = ['coll' => $coll, 'id' => $id, 'ok' => true, 'rev' => $curRev + 1, 'updatedAt' => $now];
         }
         rec_log_deletes($pdo, $user, $device, $deletedBy, $refuse, $writes);
         rec_history_prune($pdo);
+        $bulk = rec_bulk_overwrites($pdo, $user, $device, $results);
         $pdo->exec('COMMIT');
+        // After the commit, so a slow alert can't hold the store.
+        rec_alert_bulk($refuse, $bulk, $device);
         return ['seq' => rec_current_seq($pdo), 'results' => $results];
     } catch (Throwable $e) {
         $pdo->exec('ROLLBACK');
@@ -332,10 +373,10 @@ function rec_live_count(PDO $pdo, string $user, string $coll): int {
  */
 function rec_bulk_delete_check(PDO $pdo, string $user, string $device, array $writes): array {
     $want = [];
-    $live = $pdo->prepare('SELECT 1 FROM records WHERE user_id = :u AND coll = :c AND id = :i AND deleted = 0');
+    $live = $pdo->prepare('SELECT 1 FROM records WHERE user_id = :u AND coll = :c AND id = :i AND deleted = 0 AND data IS NOT NULL');
     foreach ($writes as $w) {
         $w = is_object($w) ? (array) $w : (is_array($w) ? $w : []);
-        if (empty($w['deleted'])) continue;
+        if (!rec_is_removal($w)) continue;
         $coll = (string) ($w['coll'] ?? '');
         $id = (string) ($w['id'] ?? '');
         if (!rec_valid_coll($coll) || !rec_valid_id($id)) continue;
@@ -363,13 +404,18 @@ function rec_bulk_delete_check(PDO $pdo, string $user, string $device, array $wr
 function rec_history_saver(PDO $pdo, string $user, string $device): callable {
     $ins = $pdo->prepare('INSERT OR REPLACE INTO history (user_id, coll, id, rev, deleted, updated_at, data, replaced_at, replaced_by)
         VALUES (:u, :c, :i, :r, :d, :t, :data, :at, :by)');
-    $trim = $pdo->prepare('DELETE FROM history WHERE user_id = :u AND coll = :c AND id = :i AND rev <= :r');
+    $trim = $pdo->prepare('DELETE FROM history WHERE user_id = :u AND coll = :c AND id = :i AND rev <= :r
+        AND rev <> COALESCE((SELECT MAX(l.rev) FROM history l WHERE l.user_id = history.user_id AND l.coll = history.coll AND l.id = history.id
+            AND l.deleted = 0 AND l.data IS NOT NULL), -1)
+        AND EXISTS (SELECT 1 FROM history k WHERE k.user_id = history.user_id AND k.coll = history.coll AND k.id = history.id
+            AND k.rev < history.rev AND k.replaced_by = history.replaced_by AND substr(k.replaced_at, 1, 10) = substr(history.replaced_at, 1, 10))');
     return function (string $coll, string $id, int $rev, array $cur) use ($ins, $trim, $user, $device): void {
         $ins->execute([
             ':u' => $user, ':c' => $coll, ':i' => $id, ':r' => $rev, ':d' => (int) $cur['deleted'],
             ':t' => $cur['updated_at'], ':data' => $cur['data'], ':at' => gmdate('c'), ':by' => $device,
         ]);
-        // Keep the newest HISTORY_PER_ROW versions of this row.
+        // Keep the newest HISTORY_PER_ROW versions of this row, its last live one, and the
+        // first version each device replaced each day: what stood before that day's changes.
         $trim->execute([':u' => $user, ':c' => $coll, ':i' => $id, ':r' => $rev - HISTORY_PER_ROW]);
     };
 }
@@ -379,7 +425,7 @@ function rec_log_deletes(PDO $pdo, string $user, string $device, array $deletedB
     foreach ($deletedBy as $coll => $n) $ins->execute([':u' => $user, ':d' => $device, ':c' => $coll, ':at' => time(), ':n' => $n, ':r' => 0]);
     foreach ($refuse as $coll => $why) {
         $n = 0;
-        foreach ($writes as $w) { $w = is_object($w) ? (array) $w : (array) $w; if (!empty($w['deleted']) && ($w['coll'] ?? '') === $coll) $n++; }
+        foreach ($writes as $w) { $w = is_object($w) ? (array) $w : (array) $w; if (rec_is_removal($w) && ($w['coll'] ?? '') === $coll) $n++; }
         $ins->execute([':u' => $user, ':d' => $device, ':c' => $coll, ':at' => time(), ':n' => $n, ':r' => 1]);
     }
 }
@@ -476,6 +522,102 @@ function rec_undelete(PDO $pdo, string $user, string $coll, array $ids, string $
     }
 }
 
+/**
+ * Collections this device has just overwritten in bulk: [coll => [rows, of]].
+ * Counts different live rows replaced in the window, from history, so it
+ * needs no table of its own and repeated edits of one row count once.
+ */
+function rec_bulk_overwrites(PDO $pdo, string $user, string $device, array $results): array {
+    $colls = [];
+    foreach ($results as $r) if (!empty($r['ok'])) $colls[$r['coll']] = true;
+    $st = $pdo->prepare('SELECT COUNT(DISTINCT h.id) FROM history h INDEXED BY history_by_time CROSS JOIN records r ON r.user_id = h.user_id AND r.coll = h.coll AND r.id = h.id
+        WHERE h.replaced_at >= :t AND h.user_id = :u AND h.coll = :c AND h.replaced_by = :d AND h.deleted = 0 AND r.deleted = 0');
+    $out = [];
+    foreach (array_keys($colls) as $coll) {
+        $live = rec_live_count($pdo, $user, (string) $coll);
+        if ($live < BULK_WRITE_MIN) continue;
+        $st->execute([':t' => gmdate('c', time() - BULK_DELETE_WINDOW_S), ':u' => $user, ':c' => $coll, ':d' => $device]);
+        $n = (int) $st->fetchColumn();
+        $st->closeCursor();
+        if ($n >= BULK_WRITE_MIN && $n > $live * BULK_WRITE_SHARE) $out[$coll] = [$n, $live];
+    }
+    return $out;
+}
+
+/** Tells the owner about refused deletes and bulk overwrites. Never throws. */
+function rec_alert_bulk(array $refuse, array $bulk, string $device): void {
+    if (!function_exists('dash_alert_due') || !function_exists('dash_alert_send')) return; // an older auth.php
+    $lines = [];
+    foreach ($refuse as $why) $lines[] = $why;
+    foreach ($bulk as $coll => [$n, $of]) $lines[] = "Overwritten: {$n} of {$of} {$coll} rows by one device within 10 minutes. The previous versions are kept.";
+    if (!$lines) return;
+    try {
+        if (!dash_alert_due('records-bulk-' . $device, 2)) return;
+        dash_alert_send("Dashboard alert: possible data loss\n" . implode("\n", $lines)
+            . "\nDevice {$device}, at " . gmdate('Y-m-d H:i:s') . " UTC.\nIf this wasn't you tidying up, see the data-loss runbook.", 2);
+    } catch (Throwable $e) {
+        error_log('records alert failed: ' . $e->getMessage());
+    }
+}
+
+/**
+ * Puts the rows of one collection back as they were at $to (a UTC ISO time).
+ * A dry run unless $apply. "approximate" counts rows whose exact version at
+ * that time is no longer kept, so the newest older one is used.
+ */
+function rec_rollback(PDO $pdo, string $user, string $coll, string $to, bool $apply, ?array $ids, string $device = ''): array {
+    $pdo->exec('BEGIN IMMEDIATE');
+    try {
+        $st = $pdo->prepare('SELECT id, rev, deleted, updated_at, data FROM records WHERE user_id = :u AND coll = :c AND updated_at > :t');
+        $st->execute([':u' => $user, ':c' => $coll, ':t' => $to]);
+        $changed = $st->fetchAll();
+        $old = $pdo->prepare('SELECT rev, deleted, data, replaced_at FROM history WHERE user_id = :u AND coll = :c AND id = :i AND updated_at <= :t ORDER BY rev DESC LIMIT 1');
+        $any = $pdo->prepare('SELECT MIN(rev) FROM history WHERE user_id = :u AND coll = :c AND id = :i');
+        $put = $pdo->prepare('UPDATE records SET rev = :r, seq = :s, deleted = 0, updated_at = :now, data = :data WHERE user_id = :u AND coll = :c AND id = :i');
+        $bump = $pdo->prepare("UPDATE meta SET v = v + 1 WHERE k = 'seq'");
+        $saveHist = rec_history_saver($pdo, $user, $device);
+        $want = $ids === null ? null : array_flip(array_map('strval', $ids));
+        $out = ['applied' => $apply, 'restore' => 0, 'unchanged' => 0, 'createdSince' => 0, 'noCopy' => 0, 'approximate' => 0, 'rows' => []];
+        foreach ($changed as $cur) {
+            $id = (string) $cur['id'];
+            if ($want !== null && !isset($want[$id])) continue;
+            $key = [':u' => $user, ':c' => $coll, ':i' => $id];
+            $old->execute($key + [':t' => $to]);
+            $was = $old->fetch();
+            $old->closeCursor();
+            if (!$was) {
+                // Its first kept version being revision 1 (or the row itself) proves it didn't exist then.
+                $any->execute($key);
+                $first = $any->fetchColumn();
+                $any->closeCursor();
+                $isNew = (int) $cur['rev'] === 1 || ($first !== null && $first !== false && (int) $first === 1);
+                $out[$isNew ? 'createdSince' : 'noCopy']++;
+                $out['rows'][] = ['id' => $id, 'was' => $isNew ? 'created since' : 'no copy kept'];
+                continue;
+            }
+            // Deleted at that time, or the same content as now: nothing to put back.
+            if ((int) $was['deleted'] || $was['data'] === null || (!(int) $cur['deleted'] && $was['data'] === $cur['data'])) {
+                $out['unchanged']++;
+                continue;
+            }
+            $exact = $was['replaced_at'] >= $to;
+            $out['restore']++;
+            if (!$exact) $out['approximate']++;
+            $out['rows'][] = ['id' => $id, 'was' => (int) $cur['deleted'] ? 'deleted' : 'changed', 'toRev' => (int) $was['rev'], 'exact' => $exact];
+            if (!$apply) continue;
+            $rev = (int) $cur['rev'];
+            $saveHist($coll, $id, $rev, $cur);
+            $bump->execute();
+            $put->execute($key + [':r' => $rev + 1, ':s' => rec_current_seq($pdo), ':now' => gmdate('c'), ':data' => $was['data']]);
+        }
+        $pdo->exec('COMMIT');
+        return ['seq' => rec_current_seq($pdo)] + $out;
+    } catch (Throwable $e) {
+        $pdo->exec('ROLLBACK');
+        throw $e;
+    }
+}
+
 /** A short, stable, non-reversible name for the credential a request used. */
 function rec_device_key(string $provided): string {
     return substr(hash('sha256', 'records-device|' . $provided), 0, 16);
@@ -534,6 +676,16 @@ try {
         echo json_encode(rec_undelete($pdo, $user, $coll, $ids, $device), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         exit;
     }
+    if ($action === 'rollback') {
+        $coll = is_object($body) ? (string) ($body->coll ?? '') : '';
+        $at = is_object($body) && is_string($body->to ?? null) ? strtotime($body->to) : false;
+        $ids = is_object($body) ? ($body->ids ?? null) : null;
+        if (!rec_valid_coll($coll) || $at === false || $at > time()) rec_fail(400, 'Expected {coll, to: a past ISO time, apply?: true, ids?: [...]}');
+        if ($ids !== null && !is_array($ids)) rec_fail(400, 'ids must be a list');
+        echo json_encode(rec_rollback($pdo, $user, $coll, gmdate('c', $at), ($body->apply ?? false) === true, $ids, $device), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    if ($action !== '') rec_fail(400, 'Unknown action');
     $writes = is_object($body) ? ($body->writes ?? null) : null;
     if (!is_array($writes) || !array_is_list($writes)) rec_fail(400, 'Expected {writes:[...]}');
     if (count($writes) > MAX_WRITES) rec_fail(413, 'At most ' . MAX_WRITES . ' writes per request');

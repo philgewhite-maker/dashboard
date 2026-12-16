@@ -90,11 +90,19 @@ if (!dash_authorise((string) $provided, $SECRET)['ok']) {
 
 function read_store(string $file): array {
     $empty = ['rev' => 0, 'updatedAt' => null, 'data' => null];
-    if (!is_file($file)) return $empty;
+    // Missing or damaged, though it was there before: refuse. Answering "empty"
+    // would let the next device replace it, or blank its own copy. To start
+    // afresh on purpose, delete the .made note beside it as well.
+    $made = is_file($file . '.made');
+    $gone = 'The document on the server is missing or damaged. Put a copy back before syncing.';
+    if (!is_file($file)) { if ($made) fail(500, $gone); return $empty; }
     $raw = file_get_contents($file);
-    if ($raw === false || $raw === '') return $empty;
-    $parsed = json_decode($raw, true);
-    if (!is_array($parsed) || !array_key_exists('rev', $parsed)) return $empty;
+    $parsed = $raw === false ? null : json_decode($raw, true);
+    if (!is_array($parsed) || !array_key_exists('rev', $parsed)) {
+        if ($made || ($raw !== '' && $raw !== false)) fail(500, $gone);
+        return $empty;
+    }
+    if (!$made) @touch($file . '.made');
     return [
         'rev' => (int) $parsed['rev'],
         'updatedAt' => $parsed['updatedAt'] ?? null,
@@ -155,7 +163,28 @@ if ($json === false || file_put_contents($tmp, $json) === false) {
     fclose($lock);
     fail(500, 'Could not write data file — check directory permissions');
 }
-rename($tmp, $DATA_FILE);
+// Keep the copy being replaced, at most one an hour, so an emptied or
+// wrongly merged document can be put back. (The nightly snapshot is only nightly.)
+$histDir = dirname($DATA_FILE) . '/dashboard-data-history';
+if (is_file($DATA_FILE) && (is_dir($histDir) || @mkdir($histDir, 0700))) {
+    $keep = $histDir . '/' . gmdate('Y-m-d-H') . '.json';
+    if (!is_file($keep)) {
+        if (@copy($DATA_FILE, $keep)) @chmod($keep, 0600);
+        // Every hour for a day, then the first of each day for a week.
+        $days = [];
+        foreach (glob($histDir . '/*.json') ?: [] as $old) { // in time order, by name
+            $day = substr(basename($old), 0, 10);
+            $age = time() - (int) @filemtime($old);
+            if ($age > 7 * 86400 || ($age > 86400 && isset($days[$day]))) @unlink($old);
+            $days[$day] = true;
+        }
+    }
+}
+if (!rename($tmp, $DATA_FILE)) {
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    fail(500, 'Could not put the new document in place');
+}
 
 flock($lock, LOCK_UN);
 fclose($lock);

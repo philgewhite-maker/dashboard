@@ -17,6 +17,10 @@ declare(strict_types=1);
  *   POST ?action=upload   raw body = file bytes    -> {id, name, type, size}
  *   GET  ?id=<id>                                  -> the file bytes
  *   POST ?action=delete&id=<id>                    -> {ok:true}
+ *   POST ?action=undelete&id=<id>                  -> {ok:true}  (404 once purged)
+ *
+ * A deleted file is moved to a "trash" folder beside the others and purged
+ * after $TRASH_DAYS, so a wrong delete (or a wrong clean-up) can be undone.
  *
  * Upload to your Krystal hosting next to sync.php (cPanel -> File Manager)
  * and set $SECRET below to the SAME value as sync.php. See README.md,
@@ -52,6 +56,9 @@ $FILE_DIR = dirname(__DIR__) . '/dashboard-files';
 // `upload_max_filesize` also apply and are often lower (Krystal defaults to
 // around 64M) — whichever is smallest wins.
 $MAX_BYTES = 25 * 1024 * 1024;
+
+// How long a deleted file can still be put back.
+$TRASH_DAYS = 30;
 
 $ALLOWED_ORIGINS = [
     'https://philgewhite-maker.github.io',
@@ -165,8 +172,33 @@ if ($method !== 'POST') {
 if ($action === 'delete') {
     $id = $_GET['id'] ?? null;
     if (!valid_id($id)) fail(400, 'Bad file id');
-    @unlink($FILE_DIR . '/' . $id . '.bin');
-    @unlink($FILE_DIR . '/' . $id . '.json');
+    $trash = $FILE_DIR . '/trash';
+    if (!is_dir($trash) && !@mkdir($trash, 0700) && !is_dir($trash)) fail(500, 'Could not create the trash folder, so nothing was deleted');
+    foreach (['.bin', '.json'] as $ext) {
+        $from = $FILE_DIR . '/' . $id . $ext;
+        if (!is_file($from)) continue;
+        @touch($from); // the purge below counts from the delete, not the upload
+        if (!@rename($from, $trash . '/' . $id . $ext)) fail(500, 'Could not move the file to the trash, so it was not deleted');
+    }
+    foreach (glob($trash . '/*') ?: [] as $old) {
+        if (is_file($old) && (int) @filemtime($old) < time() - $TRASH_DAYS * 86400) @unlink($old);
+    }
+    header('Content-Type: application/json');
+    echo json_encode(['ok' => true]);
+    exit;
+}
+
+if ($action === 'undelete') {
+    $id = $_GET['id'] ?? null;
+    if (!valid_id($id)) fail(400, 'Bad file id');
+    if (!is_file($FILE_DIR . '/trash/' . $id . '.bin')) {
+        fail(404, is_file($FILE_DIR . '/' . $id . '.bin') ? 'That file is not deleted' : 'No copy kept');
+    }
+    // The details first: if that fails, the file itself is still in the trash.
+    foreach (['.json', '.bin'] as $ext) {
+        $from = $FILE_DIR . '/trash/' . $id . $ext;
+        if (is_file($from) && !@rename($from, $FILE_DIR . '/' . $id . $ext)) fail(500, 'Could not put the file back');
+    }
     header('Content-Type: application/json');
     echo json_encode(['ok' => true]);
     exit;
@@ -207,7 +239,7 @@ $tmp = $FILE_DIR . '/' . $id . '.tmp';
 if (file_put_contents($tmp, $bytes) === false) {
     fail(500, 'Could not write the file — check directory permissions');
 }
-rename($tmp, $FILE_DIR . '/' . $id . '.bin');
+if (!rename($tmp, $FILE_DIR . '/' . $id . '.bin')) fail(500, 'Could not store the file');
 file_put_contents($FILE_DIR . '/' . $id . '.json', json_encode([
     'name' => $name,
     'type' => $type,

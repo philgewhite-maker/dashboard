@@ -37,7 +37,8 @@ declare(strict_types=1);
  *                           record's current rev (0 for a new record) --
  *                           otherwise 409 with the current {id, rev,
  *                           updatedAt, data} to adopt/merge.
- *   POST ?delete=1 {id, rev} -> delete the record file, same rev check.
+ *   POST ?delete=1 {id, rev} -> delete the record, same rev check. Its file
+ *                           is kept in "trash" for 60 days.
  *
  * Upload next to sync.php. Needs no configuration of its own -- it reuses
  * sync.php's $SECRET (or the shared auth.php master secret / per-device
@@ -189,7 +190,20 @@ if (isset($_GET['delete'])) {
         echo json_encode(array_merge(['id' => $id], $current));
         exit;
     }
-    if (is_file($path)) @unlink($path);
+    // Moved aside, not erased: "trash" keeps each one for 60 days.
+    if (is_file($path)) {
+        $trash = $RECORDS_DIR . '/trash';
+        if (!is_dir($trash)) @mkdir($trash, 0700);
+        @touch($path);
+        if (!@rename($path, $trash . '/' . $id . '.' . $current['rev'] . '.' . time() . '.json')) {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+            fail(500, 'Could not move the record to the trash, so it was not deleted');
+        }
+        foreach (glob($trash . '/*.json') ?: [] as $old) {
+            if ((int) @filemtime($old) < time() - 60 * 86400) @unlink($old);
+        }
+    }
     @unlink($path . '.lock');
     flock($lock, LOCK_UN);
     fclose($lock);
@@ -224,7 +238,11 @@ if ($json === false || file_put_contents($tmp, $json) === false) {
     fclose($lock);
     fail(500, 'Could not write record file — check directory permissions');
 }
-rename($tmp, $path);
+if (!rename($tmp, $path)) {
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    fail(500, 'Could not put the new record in place');
+}
 
 flock($lock, LOCK_UN);
 fclose($lock);

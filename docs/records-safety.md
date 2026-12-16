@@ -35,11 +35,34 @@ write) and `dashboard-data.json` into `dashboard-snapshots/`, one folder above
 `public_html`, and keeps 14 days. It runs from cron only; a web request gets a
 404.
 
-Cron line (cPanel → Cron Jobs → Once Per Day):
+Cron line (cPanel → Cron Jobs → Once Per Day). The log sits beside the
+snapshots folder, because the folder doesn't exist before the first run:
 
 ```
-/usr/local/bin/php /home/<cpanel-user>/public_html/records-snapshot.php >> /home/<cpanel-user>/dashboard-snapshots/cron.log 2>&1
+/usr/local/bin/php /home/<cpanel-user>/public_html/records-snapshot.php >> /home/<cpanel-user>/dashboard-snapshots.log 2>&1
 ```
+
+## Version 3 (16 Dec 2026, owner deploys)
+
+- **History can't be flushed.** Beyond the newest 20 versions, the first
+  version each device replaced each day is kept, and always the last live one.
+- **`POST ?action=rollback {coll, to, apply, ids?}`** puts a collection back as
+  it was at a time. Without `apply:true` it only reports. Nothing is deleted.
+- **Bulk overwrites alert** (over 50 rows and over half a collection by one
+  device in 10 minutes). They are never refused: switching encryption on sends
+  every row. A null in place of a row counts as a delete.
+- **A missing or empty store file is refused**, not recreated. The note
+  `dashboard-store.sqlite.made` remembers there was one; delete it too to start
+  afresh on purpose. `sync.php` does the same for the document, refuses a
+  damaged one, and keeps hourly copies in `dashboard-data-history/`.
+- **Deleted attachments and old-style connections** go to a `trash` folder
+  (30 and 60 days). `files.php?action=undelete&id=` puts an attachment back.
+- **The nightly snapshot** also covers connections, attachments, the device
+  list and the logs, alerts when it fails or shrinks, keeps the old copies when
+  it does, and has `--list` and `--restore` (only while the host is locked).
+- **`home-agent/backup/`** keeps daily copies on the NAS, so losing the host
+  doesn't lose the backups too. `backup.py --from-sqlite` turns a snapshot into
+  the file Settings → Record store → Restore from a store backup takes.
 
 ## Tested
 

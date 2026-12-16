@@ -1,0 +1,24 @@
+# A daily copy of the dashboard's data on this NAS (see backup.py).
+# Reads from the web host, writes only to the backups folder.
+#
+# BACKUP_FOLDER in .env is the folder on the NAS that holds the copies. Put it
+# on a share that is NOT mapped on a PC with write access, or ransomware on
+# that PC can reach it. Create it first:
+#   mkdir -p <folder> && chown 65534 <folder> && chmod 700 <folder>
+services:
+  dashboard-backup:
+    build: .
+    container_name: dashboard-backup
+    restart: unless-stopped
+    user: "65534:65534"
+    env_file: .env
+    volumes:
+      - "${BACKUP_FOLDER:?set BACKUP_FOLDER in .env}:/backups"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"
