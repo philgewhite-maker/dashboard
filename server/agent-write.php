@@ -148,6 +148,9 @@ if (!dash_is_real_secret($AGENT_SECRET)) {
 // and vice versa.
 $provided = $_SERVER['HTTP_X_AGENT_SECRET'] ?? '';
 if ($provided === '' || !hash_equals($AGENT_SECRET, (string) $provided)) {
+    if ($provided !== '') {
+        if (function_exists('dash_note_refusal')) dash_note_refusal('agent'); // absent from an older auth.php
+    }
     fail(401, 'Bad or missing agent secret');
 }
 

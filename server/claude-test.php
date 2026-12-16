@@ -88,6 +88,9 @@ if (!dash_is_real_secret($SECRET)) {
 }
 $provided = $_SERVER['HTTP_X_CLAUDE_TEST_SECRET'] ?? '';
 if (!hash_equals($SECRET, (string) $provided)) {
+    if ($provided !== '') {
+        if (function_exists('dash_note_refusal')) dash_note_refusal('claude-test'); // absent from an older auth.php
+    }
     fail(401, 'Bad or missing secret');
 }
 

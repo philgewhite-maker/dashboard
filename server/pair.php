@@ -176,6 +176,7 @@ if ($action === 'redeem') {
         $store['failures'][] = time();
         dash_devices_write($DASH_DEVICES_FILE, $store);
         dash_unlock($lock);
+        if (function_exists('dash_note_refusal')) dash_note_refusal('pairing-code'); // absent from an older auth.php
         fail(401, 'That code is wrong or has expired.');
     }
 

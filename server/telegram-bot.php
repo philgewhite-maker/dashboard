@@ -117,6 +117,9 @@ if ($method === 'POST' && $action === 'receive') {
         fail(500, 'Server not configured: set $WEBHOOK_SECRET in telegram-bot.php');
     }
     if (!is_string($provided) || !hash_equals($WEBHOOK_SECRET, $provided)) {
+        if ($provided !== '') {
+            if (function_exists('dash_note_refusal')) dash_note_refusal('telegram-webhook'); // absent from an older auth.php
+        }
         // Telegram doesn't act on the response either way, but 401 (not a
         // 2xx) keeps this from looking like a handled update in its logs.
         fail(401, 'Bad or missing webhook secret');

@@ -116,6 +116,7 @@ if ($headerSecret !== '') {
     $webhookReady = dash_is_real_secret($WEBHOOK_SECRET)
         && !hash_equals(dash_master_secret($SECRET), (string) $WEBHOOK_SECRET);
     if ($method !== 'POST' || !$webhookReady || !hash_equals((string) $WEBHOOK_SECRET, $querySecret)) {
+        if (function_exists('dash_note_refusal')) dash_note_refusal('health-webhook'); // absent from an older auth.php
         fail(401, 'A secret in the address is no longer accepted here. Send it in the X-Sync-Secret header, or (bridge app POSTs only) use the separate health webhook secret.');
     }
 } else {

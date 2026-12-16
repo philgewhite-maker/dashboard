@@ -182,6 +182,51 @@ function dash_touch_device(string $file, string $id): void {
 }
 
 /**
+ * Count a refused sign-in: a secret was sent and it was wrong (requests with
+ * no secret at all are only bots, and are left out). Counts only: it never
+ * blocks anyone, because the home devices and the NAS share one address, so a
+ * stale secret on one would shut out the rest. The secret is never recorded.
+ *
+ * One line per day, endpoint, address and kind, with a count, so a device
+ * asking every 15 seconds with a dead token stays one line. Kept 60 days, 500
+ * lines at most. Skipped if the file is busy or unwritable: a missed count is
+ * worth less than a held-up or failed reply.
+ */
+function dash_note_refusal(string $kind): void {
+    if (PHP_SAPI === 'cli') return;
+    $fh = @fopen(dirname(__DIR__) . '/dashboard-refused.json', 'c+');
+    if ($fh === false) return;
+    if (!flock($fh, LOCK_EX | LOCK_NB)) { fclose($fh); return; }
+    $rows = json_decode((string) stream_get_contents($fh), true);
+    if (!is_array($rows)) $rows = [];
+    $oldest = gmdate('Y-m-d', time() - 60 * 86400);
+    $rows = array_filter($rows, function ($r) use ($oldest) {
+        return is_array($r) && (string) ($r['day'] ?? '') >= $oldest;
+    });
+    $day = gmdate('Y-m-d');
+    $name = dash_plain(basename((string) ($_SERVER['SCRIPT_NAME'] ?? '')), 40);
+    $ip = dash_plain((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 45);
+    $key = "{$day} {$name} {$ip} {$kind}";
+    $now = gmdate('c');
+    $row = is_array($rows[$key] ?? null) ? $rows[$key]
+        : ['day' => $day, 'endpoint' => $name, 'ip' => $ip, 'kind' => $kind, 'count' => 0, 'first' => $now];
+    $row['count'] = (int) ($row['count'] ?? 0) + 1;
+    $row['last'] = $now;
+    $row['ua'] = dash_plain((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 120);
+    unset($rows[$key]); // newest last, so the cap drops the stalest
+    $rows[$key] = $row;
+    $json = json_encode(array_slice($rows, -500, null, true), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    if ($json !== false) {
+        rewind($fh);
+        ftruncate($fh, 0);
+        fwrite($fh, $json);
+        fflush($fh);
+    }
+    flock($fh, LOCK_UN);
+    fclose($fh);
+}
+
+/**
  * The one call every endpoint makes. Returns ['ok'=>bool, 'via'=>string,
  * 'label'=>string] -- `via` is reported so a log or an error can say
  * whether a request arrived on the shared secret or a device's own token,
@@ -201,7 +246,10 @@ function dash_authorise(string $provided, ?string $localSecret = null): array {
 
     $store = dash_devices_read($DASH_DEVICES_FILE);
     $device = dash_find_device($store['devices'], $provided);
-    if ($device === null) return ['ok' => false, 'via' => 'none', 'label' => ''];
+    if ($device === null) {
+        dash_note_refusal('sync');
+        return ['ok' => false, 'via' => 'none', 'label' => ''];
+    }
 
     dash_touch_device($DASH_DEVICES_FILE, (string) $device['id']);
     return ['ok' => true, 'via' => 'device', 'id' => (string) $device['id'], 'label' => (string) ($device['label'] ?? 'a device')];
