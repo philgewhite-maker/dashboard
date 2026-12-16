@@ -21,6 +21,7 @@ import { kvGet, kvSet } from '../db.js';
 import { isConfigured, getConfig } from './selfhost.js';
 import { COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel, NOT_YET, keyPlace, unregisteredKeys } from './collections.js';
 import { mergeValue } from './merge.js';
+import { whenQuiet } from '../drafts.js';
 
 const PUSH_DEBOUNCE_MS = 5000;
 const POLL_MS = 120000;
@@ -321,7 +322,7 @@ return out;
 }
 
 async function rerender() {
-try { (await import('../render-all.js')).renderAll(); } catch (err) { console.warn('Record store: re-render failed', err); }
+try { const { renderAll } = await import('../render-all.js'); whenQuiet('store', () => renderAll()); } catch (err) { console.warn('Record store: re-render failed', err); }
 }
 
 // Brings the local picture of the store up to date (one page at a time), and

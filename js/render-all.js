@@ -28,6 +28,7 @@ import { renderCaptureDrafts } from './features/voicecapture.js';
 import { renderHealthDaily } from './features/health.js';
 import { renderRenphoDaily } from './features/renpho.js';
 import { renderWellnessDaily } from './features/wellness.js';
+import { keepDrafts } from './drafts.js';
 import { renderTravel } from './features/travel.js';
 import { renderMarriottAvailability } from './features/marriottavailability.js';
 import { renderLoyaltyBalances } from './features/loyaltybalances.js';
@@ -130,10 +131,10 @@ function renderAll(opts) {
 bumpViewGen(); // js/viewstamp.js: whole-app redraw (import, adopt fallback) -> skip-on-show charts must redraw
 const lazy = !!opts && Object.prototype.hasOwnProperty.call(opts, 'onlyTab');
 const only = lazy ? opts.onlyTab : null;
-RENDERERS.forEach(([fn, tab]) => {
+keepDrafts(() => RENDERERS.forEach(([fn, tab]) => { // js/drafts.js: text being typed survives the redraw
 if (lazy && tab && tab !== only) return;
 safely(fn);
-});
+}));
 staleTabs.clear();
 if (lazy) TAB_NAMES.forEach((t) => { if (t !== only) staleTabs.add(t); });
 }
@@ -141,7 +142,7 @@ if (lazy) TAB_NAMES.forEach((t) => { if (t !== only) staleTabs.add(t); });
 // Draws a tab that renderAll({onlyTab}) skipped. No-op for a tab that is current.
 function renderTab(tab) {
 if (!staleTabs.delete(tab)) return;
-RENDERERS.forEach(([fn, t]) => { if (t === tab) safely(fn); });
+keepDrafts(() => RENDERERS.forEach(([fn, t]) => { if (t === tab) safely(fn); }));
 }
 
 // After boot, draw the still-stale tabs one per idle slot, so the first visit to a heavy tab (Contacts took 2.4 s on the

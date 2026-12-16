@@ -20,6 +20,7 @@ import { initAiRuns } from './airuns.js';
 import { initRenderBus } from './render-bus.js';
 import { loadData, setSaveStatusHandler, setExternalUpdateHandler, flushSave } from './state.js';
 import { renderAll, renderTab, prewarmStaleTabs } from './render-all.js';
+import { whenQuiet } from './drafts.js';
 import { switchTab, setTabRenderer } from './tabs.js';
 import { initHabitForm } from './features/habits.js';
 import { initHeating } from './features/heating.js';
@@ -238,7 +239,7 @@ if (status === 'ok') note.textContent = 'Changes save automatically on this devi
 else if (status === 'conflict') note.textContent = 'Reloaded newer data found on disk — your last change here may not have been saved. Check it and redo it if needed.';
 else note.textContent = "Couldn't save — your browser may be low on storage or in private mode";
 });
-setExternalUpdateHandler(() => renderAll());
+setExternalUpdateHandler(() => whenQuiet('external', () => renderAll()));
 }
 
 // A debounced save can lose its last ~250ms of edits if the tab is closed,

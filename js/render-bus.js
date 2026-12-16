@@ -55,6 +55,7 @@ import { renderMailHistory } from './features/mailledger.js';
 import { renderFinanceAccounts } from './features/financeaccounts.js';
 import { renderSubscriptions } from './features/subscriptions.js';
 import { renderSwitchOffers } from './features/switchoffers.js';
+import { keepDrafts, whenQuiet, pointerBusy, recentlyUsed } from './drafts.js';
 import { renderTravel } from './features/travel.js';
 import { renderLeave } from './features/leave.js';
 import { renderConnections } from './features/connections.js';
@@ -138,6 +139,8 @@ return stamps.length >= 3;
 
 function flush() {
 timer = null;
+// Replacing a button while it is being pressed loses the click (js/drafts.js).
+if (pointerBusy()) { schedule(300); return; }
 let waiting = false;
 dirty.forEach((rule, id) => {
 const panels = panelsOf(rule);
@@ -150,7 +153,8 @@ if (panels.some((p) => isVisible(p) && isEditing(p))) { waiting = true; return; 
 if (tooBusy(rule)) { console.warn(`render-bus: "${id}" kept changing its own data; stopped re-rendering it for now.`); dirty.delete(id); return; }
 dirty.delete(id);
 recent.get(id).push(Date.now());
-try { const r = rule.render(); if (r && r.catch) r.catch((err) => console.error(`render-bus: "${id}" failed to re-render:`, err)); } catch (err) { console.error(`render-bus: "${id}" failed to re-render:`, err); }
+// Right after a press or keystroke the redraw may be what clears the box just submitted; otherwise keep half-typed text.
+try { const r = recentlyUsed() ? rule.render() : keepDrafts(() => rule.render()); if (r && r.catch) r.catch((err) => console.error(`render-bus: "${id}" failed to re-render:`, err)); } catch (err) { console.error(`render-bus: "${id}" failed to re-render:`, err); }
 });
 // Something is still being typed into: look again once focus moves (focusout below also retries).
 if (waiting) schedule(600);
@@ -196,7 +200,7 @@ return sig;
 // Returns 'none' | 'targeted' | 'all' (for the console / tests).
 function redrawAfterRemote() {
 bumpViewGen(); // a pulled change must make every skip-on-show chart redraw (js/viewstamp.js)
-if (!seen) { renderAll(); return 'all'; }
+if (!seen) { whenQuiet('remote', () => renderAll()); return 'all'; }
 const next = snapshot();
 const changed = new Set();
 Object.keys(next).forEach((k) => { if (next[k] !== seen[k]) changed.add(k); });
@@ -208,9 +212,11 @@ if (!changed.size) return 'none';
 // doesn't list (a connection card's wants read tasks, etc.; found by review 16 Nov 2026), so the targeted path could
 // leave a panel stale. This keeps v876's per-tab cost without that risk.
 if ([...changed].every((k) => NO_DISPLAY_KEYS.has(k))) return 'none';
+whenQuiet('remote', () => {
 const btn = document.querySelector('.tab-btn.active');
 renderAll({ onlyTab: (btn && btn.dataset.tabBtn) || null });
 prewarmStaleTabs({ delayMs: 1500 });
+});
 return 'tab';
 }
 
@@ -235,8 +241,10 @@ document.addEventListener('focusout', () => { if (dirty.size) setTimeout(flush, 
 // screen and mark the rest stale, the same as a remote change.
 function redrawForNewDay() {
 bumpViewGen();
+whenQuiet('remote', () => {
 const btn = document.querySelector('.tab-btn.active');
 renderAll({ onlyTab: (btn && btn.dataset.tabBtn) || null });
+});
 }
 
 export { initRenderBus, redrawAfterRemote, redrawForNewDay };

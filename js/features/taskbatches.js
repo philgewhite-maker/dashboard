@@ -620,6 +620,7 @@ function bindTripTasks(root, rerender) {
     if (!trip) return;
     const add = () => {
       const input = box.querySelector('[data-tt-text]');
+      if (input && !input.value.trim()) { input.focus(); input.placeholder = 'Type it here first'; return; }
       const cat = box.querySelector('[data-tt-cat]:checked');
       const phase = box.querySelector('[data-tt-phase]');
       if (!addTripTask(trip, { title: input && input.value, category: cat ? cat.value : '', phaseValue: phase ? phase.value : 'during' })) return;
