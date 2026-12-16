@@ -22,6 +22,7 @@ import { canAttemptGoogleAction } from '../sync/googleauth.js';
 import { nightRateRooms } from './letting.js';
 import { collectStays } from './lettingoccupancy.js';
 import { isUnconfirmedStay } from '../icsparse.js';
+import { parseEarnings, askPayout } from './toprated.js';
 
 const QUERY = 'from:automated@airbnb.com (subject:"Pending: Reservation Request" OR subject:"Enquiry for" OR subject:"has sent an enquiry")';
 const SUBJECT_RE = /^(Pending:\s*Reservation Request at|Enquiry for)\s+(.+)\s+for\s+(\d.+)$/i;
@@ -129,6 +130,7 @@ identityVerified: /Identity verified/i.test(body),
 guestCity: cityMatch ? cityMatch[1].trim() : '',
 nightlyRate: num((/rate of £\s*([\d,]+(?:\.\d+)?)\s*per night/i.exec(body) || /\d+\s+nights?\s+x\s+£\s*([\d,]+(?:\.\d+)?)/i.exec(body) || [])[1]),
 payout: num((/payout for this\s+reservation is £\s*([\d,]+(?:\.\d+)?)/i.exec(body) || /POTENTIAL EARNINGS[\s\S]{0,600}?TOTAL \(GBP\)\s*£\s*([\d,]+(?:\.\d+)?)/i.exec(body) || [])[1]),
+earnings: kind === 'enquiry' ? parseEarnings(body) : null,
 confirmationCode: (/reservations\/details\/(HM[A-Z0-9]+)/.exec(body) || [])[1] || '',
 airbnbThreadId: (/hosting\/thread\/(\d+)/.exec(body) || [])[1] || '',
 receivedAt: receivedAt || '',
@@ -166,6 +168,15 @@ if (added) import('./bookingprojection.js').then((m) => m.refreshProjection()).c
 return { added, unmatchedListing };
 }
 
+// Open enquiries read before v1041 have a payout but not the table it came from: read those emails once more.
+async function fillEarnings() {
+const { getMessageDetail } = await import('../googlemail.js');
+for (const q of data.bookingRequests || []) {
+if (q.kind !== 'enquiry' || q.payout == null || q.earnings || !q.messageId || q.checkin < todayStr() || !isOpenAsk(q)) continue;
+try { q.earnings = parseEarnings((await getMessageDetail(q.messageId)).bodyText); } catch (err) { console.error('Enquiry earnings re-read failed:', err); }
+}
+}
+
 // Recent requests and enquiries, run with every Airbnb Sync.
 async function syncBookingRequestsFromEmail() {
 if (!(await canAttemptGoogleAction())) return { added: 0 };
@@ -176,6 +187,7 @@ result = await readSearch(`${QUERY} newer_than:45d`, RECENT_LIMIT);
 console.error('Booking request email search failed:', err);
 return { added: 0, error: err.message || String(err) };
 }
+await fillEarnings();
 resolveRequestOutcomes();
 queueSave();
 return result;
@@ -352,7 +364,8 @@ const shortDate = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', {
 function requestRowHtml(q, stayChip, directs) {
 const listing = (data.airbnbListings || []).find((l) => l.id === q.listingId);
 const n = nightsOf(q);
-const money = q.payout != null ? `£${Math.round(q.payout)}` : (q.nightlyRate != null ? `£${Math.round(q.nightlyRate)}/night` : '');
+const ask = askPayout(q);
+const money = ask.value != null ? `£${Math.round(ask.value)}` : (q.nightlyRate != null ? `£${Math.round(q.nightlyRate)}/night` : '');
 const who = `${q.guestName || 'Guest'}${q.guestReviews != null ? ` · ${q.guestReviews} review${q.guestReviews === 1 ? '' : 's'}` : ''}${q.identityVerified ? '' : ' · not verified'}`;
 const stay = q.reservationId ? (data.airbnbReservations || []).find((r) => r.id === q.reservationId) : null;
 let outcome = q.decision === 'accepted' && stay ? stayChip(stay) : `<span class="bkreq-outcome ${escapeHtml(q.decision || 'waiting')}">${escapeHtml(DECISION_LABEL[q.decision] || q.decision)}</span>`;
@@ -373,8 +386,9 @@ return `<div class="bkreq-row${waiting ? ' waiting' : ''}" data-bkreq="${escapeH
 <div class="bkreq-line">
 <span class="bkreq-kind ${escapeHtml(q.kind)}">${q.kind === 'enquiry' ? 'Enquiry' : 'Request'}</span>
 <span class="bkreq-dates"><span class="dot ${escapeHtml((listing && listing.colour) || 'slate')}" title="${escapeHtml((listing && listing.label) || 'Listing not matched')}"></span>${escapeHtml(`${shortDate(q.checkin)} – ${shortDate(q.checkout)}`)} <span class="settings-note" style="margin:0;">${n} night${n === 1 ? '' : 's'}</span></span>
-<span class="bkreq-money">${escapeHtml(money)}</span>${homeStays ? homeStays.clashMarkHtml(clashes) : ''}
+<span class="bkreq-money"${ask.topRated !== 'no' ? ` title="${escapeHtml(`After the top-rated-guest discount, which the email leaves out (it says £${Math.round(ask.email)})${ask.topRated === 'assumed' ? ". Assumed from the review count: enter the guest's rating in Evaluate to be sure" : ''}`)}"` : ''}>${escapeHtml(money)}</span>${homeStays ? homeStays.clashMarkHtml(clashes) : ''}
 </div>
+${waiting && ask.topRated !== 'no' ? `<div class="settings-note" style="margin:0;">${ask.topRated === 'assumed' ? `If rated 4.8 or more; £${Math.round(ask.email)} if not` : `Top-rated guest; the email says £${Math.round(ask.email)}`}</div>` : ''}
 ${waiting && homeStays ? homeStays.clashRowHtml(clashes) : ''}
 <div class="bkreq-line">
 <span class="bkreq-who">${escapeHtml(who)}${amended ? ` <span class="settings-note" style="margin:0;" title="The guest sent ${amended} earlier request${amended === 1 ? '' : 's'} for this stay with other dates; only this one is counted">· dates changed</span>` : ''}</span>

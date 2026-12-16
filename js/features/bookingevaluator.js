@@ -105,8 +105,10 @@ fillListingSelect();
 requestAnimationFrame(() => { scrollAndFlash('#booking-evaluator'); const f = document.getElementById('be-checkin'); if (f) f.focus({ preventScroll: true }); });
 return;
 }
-const payout = q ? (q.payout ?? await estimatePayout({ listingId: q.listingId, checkin: q.checkin, checkout: q.checkout, askedOn: q.receivedAt, guests: q.guests, guestRating: q.guestRating, guestReviews: q.guestReviews })) : (r.income ?? await estimatePayout({ listingId: r.listingId, checkin: r.checkin, checkout: r.checkout, guests: r.guests }));
-state.prefill = { requestId: q ? q.id : '', reservationId: q ? (q.reservationId || '') : r.id, estimated: q ? q.payout == null : r.income == null, estimate: payout, guests: q ? q.guests : r.guests, askedOn: q ? q.receivedAt : null };
+const { askPayout } = await import('./toprated.js');
+const ask = q ? askPayout(q) : null;
+const payout = q ? ((ask.value == null ? null : Math.round(ask.value)) ?? await estimatePayout({ listingId: q.listingId, checkin: q.checkin, checkout: q.checkout, askedOn: q.receivedAt, guests: q.guests, guestRating: q.guestRating, guestReviews: q.guestReviews })) : (r.income ?? await estimatePayout({ listingId: r.listingId, checkin: r.checkin, checkout: r.checkout, guests: r.guests }));
+state.prefill = { requestId: q ? q.id : '', reservationId: q ? (q.reservationId || '') : r.id, estimated: q ? q.payout == null : r.income == null, estimate: payout, guests: q ? q.guests : r.guests, askedOn: q ? q.receivedAt : null, ask };
 state.overrides = {};
 const { switchTab } = await import('../tabs.js');
 switchTab('property');
@@ -376,6 +378,13 @@ ${links}
 <div id="be-sens"></div>`;
 }
 
+// When the payout isn't the enquiry email's own figure, say so and what decides it.
+function payoutNoteHtml() {
+const pf = state.prefill;
+if (!pf || !pf.ask || pf.ask.topRated === 'no' || !state.req || state.req.payout !== pf.estimate) return '';
+return `<div class="settings-note" style="margin:6px 0;">Payout ${money(pf.ask.value)}: the email says ${money(pf.ask.email)} but leaves out the top-rated-guest discount.${pf.ask.topRated === 'assumed' ? ' Assumed because the guest has 3 or more reviews; type their rating above to be sure (below 4.8 goes back to the email figure).' : ''}</div>`;
+}
+
 function renderResult() {
 const el = document.getElementById('be-result');
 if (!el) return;
@@ -383,7 +392,7 @@ const r = state.result;
 if (!r) { el.innerHTML = ''; return; }
 const clash = state.clashHtml || '';
 if (r.error) { el.innerHTML = `${clash}<div class="settings-note" style="margin:6px 0;">${escapeHtml(r.error)}</div>`; return; }
-el.innerHTML = clash + verdictHtml(r) + tableHtml(r) + stripHtml(r) + assumptionsHtml(r) + examplesHtml(r) + logHtml();
+el.innerHTML = clash + payoutNoteHtml() + verdictHtml(r) + tableHtml(r) + stripHtml(r) + assumptionsHtml(r) + examplesHtml(r) + logHtml();
 }
 
 // Saves the verdict on the logged request it came from, or adds a request record for one
@@ -485,8 +494,19 @@ root.addEventListener('change', async (e) => {
 if (!['be-rating', 'be-reviews'].includes(e.target.id)) return;
 const pf = state.prefill;
 const box = document.getElementById('be-payout');
-if (!pf || !pf.estimated || !box || String(box.value) !== String(pf.estimate ?? '')) return;
+if (!pf || !(pf.estimated || (pf.ask && pf.ask.email != null)) || !box || String(box.value) !== String(pf.estimate ?? '')) return;
 const f = readForm();
+const asked = (data.bookingRequests || []).find((x) => x.id === pf.requestId);
+if (!pf.estimated) {
+// The payout came from an enquiry email: whether the top-rated discount comes off depends on these two boxes.
+if (!asked) return;
+const { askPayout } = await import('./toprated.js');
+pf.ask = askPayout(asked, f);
+pf.estimate = Math.round(pf.ask.value);
+box.value = pf.estimate;
+run();
+return;
+}
 const est = await estimatePayout({ listingId: f.listingId, checkin: f.checkin, checkout: f.checkout, askedOn: pf.askedOn, guests: pf.guests, guestRating: f.guestRating, guestReviews: f.guestReviews });
 if (est == null) return;
 pf.estimate = est;

@@ -2249,6 +2249,9 @@ id: uid(), kind: 'request', listingId: '', airbnbListingId: '',
 checkin: '', checkout: '', guests: null,
 guestName: '', guestReviews: null, identityVerified: false, guestCity: '', guestRating: null,
 nightlyRate: null, payout: null, confirmationCode: '', airbnbThreadId: '',
+// The earnings table of an enquiry email {rate, discount, discountBase, fee, total, topRatedIncluded}: it leaves out the
+// top-rated-guest discount, which js/features/toprated.js takes off. null when the email had none.
+earnings: null,
 messageId: '', receivedAt: '',
 reservationId: '', decision: '', decidedOn: '', directEntryId: '',
 // Another request (its id) that replaced this one for the same stay, e.g. a guest who changed the dates: hidden in the
