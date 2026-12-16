@@ -1,0 +1,10 @@
+{
+  "report_url": "https://example.com/lockdown.php",
+  "lock_file": "/agent-data/LOCKED",
+  "learn_until": "2027-01-01",
+  "sweep_min": 3,
+  "quiet": [],
+  "files": [
+    { "id": "n1", "path": "/watch/n1" }
+  ]
+}

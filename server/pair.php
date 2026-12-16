@@ -179,6 +179,7 @@ if ($action === 'redeem') {
         fail(401, 'That code is wrong or has expired.');
     }
 
+    $pairedBy = (string) ($store['pending'][$matched]['by'] ?? '');
     // Burned before the token is minted, not after: a code that survives
     // its own redemption is a code that can be replayed.
     array_splice($store['pending'], $matched, 1);
@@ -191,6 +192,9 @@ if ($action === 'redeem') {
         'created' => gmdate('c'),
         'lastSeen' => gmdate('c'),
         'revoked' => null,
+        // Which device (or 'master') started this pairing: after revoking a
+        // stolen one, anything it paired has to go too.
+        'pairedBy' => $pairedBy,
     ];
     $store['devices'][] = $device;
     if (!dash_devices_write($DASH_DEVICES_FILE, $store)) {
@@ -198,6 +202,12 @@ if ($action === 'redeem') {
         fail(500, 'Could not save the device — check directory permissions');
     }
     dash_unlock($lock);
+    ignore_user_abort(true);
+    // Every new device is announced (if alerts are set up in dashboard-watch.php).
+    if (dash_alert_due('paired ' . $device['id'], 2)) {
+        dash_alert_send("Dashboard: a new device was paired\n" . dash_plain($label, 60) . "\nAt " . gmdate('Y-m-d H:i:s')
+            . ' UTC, from ' . dash_plain((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 45) . "\nNot you? Revoke it in Settings, Devices, or lock the web host.", 2);
+    }
 
     // The only time this token is ever readable. It is stored hashed, so
     // there is no second chance to fetch it -- a lost token is re-paired,
@@ -218,7 +228,7 @@ if ($action === 'start') {
     $store['pending'] = [];
     $code = dash_make_code();
     $expires = time() + $CODE_TTL_SECONDS;
-    $store['pending'][] = ['hash' => hash('sha256', $code), 'expires' => $expires];
+    $store['pending'][] = ['hash' => hash('sha256', $code), 'expires' => $expires, 'by' => $auth['id'] ?? $auth['via']];
     if (!dash_devices_write($DASH_DEVICES_FILE, $store)) {
         dash_unlock($lock);
         fail(500, 'Could not save the code — check directory permissions');
@@ -243,6 +253,7 @@ if ($action === 'devices') {
             'created' => $d['created'] ?? null,
             'lastSeen' => $d['lastSeen'] ?? null,
             'revoked' => $d['revoked'] ?? null,
+            'pairedBy' => $d['pairedBy'] ?? '',
         ];
     }, $store['devices']);
     echo json_encode([

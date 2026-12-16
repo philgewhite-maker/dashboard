@@ -105,9 +105,14 @@ if ($action === '' && (isset($_GET['state']) || isset($_GET['error']))) {
         exit;
     };
     if (!$configured) $page('Not set up', 'Set google_client_id and google_client_secret in dashboard-config.php first.');
+    // Anyone can open this address, so nothing is locked or rewritten (this
+    // file holds the renewable Google sign-in) unless the state is one we issued.
+    $state = (string) ($_GET['state'] ?? '');
+    if ($state === '' || !isset(store_read($STORE_FILE)['pending'][$state])) {
+        $page('Link expired', 'That sign-in link is out of date or was already used. Go back to the dashboard and press Link again.');
+    }
     store_lock($STORE_FILE);
     $s = store_read($STORE_FILE);
-    $state = (string) ($_GET['state'] ?? '');
     $pending = is_array($s['pending'] ?? null) ? $s['pending'] : [];
     $entry = $pending[$state] ?? null;
     unset($pending[$state]);

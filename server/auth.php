@@ -44,6 +44,11 @@
 //
 // An endpoint that still carries a real secret of its own (an older
 // upload) keeps using it, so files can be replaced in any order.
+// Files written by any endpoint are readable by this account only, and a
+// fatal error goes to the host's log, never into a reply.
+umask(0077);
+@ini_set('display_errors', '0');
+
 $DASH_CONFIG_FILE = dirname(__DIR__) . '/dashboard-config.php';
 $DASH_CONFIG = is_file($DASH_CONFIG_FILE) ? (require $DASH_CONFIG_FILE) : [];
 if (!is_array($DASH_CONFIG)) $DASH_CONFIG = [];
@@ -199,5 +204,226 @@ function dash_authorise(string $provided, ?string $localSecret = null): array {
     if ($device === null) return ['ok' => false, 'via' => 'none', 'label' => ''];
 
     dash_touch_device($DASH_DEVICES_FILE, (string) $device['id']);
-    return ['ok' => true, 'via' => 'device', 'label' => (string) ($device['label'] ?? 'a device')];
+    return ['ok' => true, 'via' => 'device', 'id' => (string) $device['id'], 'label' => (string) ($device['label'] ?? 'a device')];
 }
+
+// ---- Lockdown and watch list -----------------------------------------
+//
+// Runs as soon as any endpoint loads this file, before that endpoint does
+// anything, so it covers every one of them whichever secret it checks,
+// including the ones that need no secret (pair.php redeem) or have their
+// own (agent-write.php, claude-test.php, telegram-bot.php, health.php).
+//
+//   LOCK   While the file $DASH_LOCK_FILE exists, every endpoint answers
+//          423 {"locked":true} and touches nothing. Nothing in this code
+//          can remove that file: the owner deletes it in the hosting
+//          control panel's file manager.
+//   WATCH  dashboard-watch.php (beside dashboard-config.php, host only,
+//          template: dashboard-watch.php.example) lists credentials and
+//          paths that nothing real uses. Using one sends an alert, and
+//          sets the lock when the entry is tier 2 or 3. Without that file
+//          nothing is watched and everything behaves as before.
+//
+// lockdown.php defines DASH_LOCK_EXEMPT so it can still report the state.
+$DASH_LOCK_FILE = dirname(__DIR__) . '/dashboard-LOCKED';
+$DASH_WATCH_FILE = dirname(__DIR__) . '/dashboard-watch.php';
+$DASH_WATCH_STATE_FILE = dirname(__DIR__) . '/dashboard-watch-state.json';
+$DASH_WATCH_LOG_FILE = dirname(__DIR__) . '/dashboard-watch.log';
+
+// Origins that may read a lockdown reply (the app has to see the 423 to
+// explain it). The same list every endpoint carries.
+$DASH_LOCK_ORIGINS = ['https://philgewhite-maker.github.io', 'http://localhost:8743', 'http://localhost:5173'];
+
+/** The watch list, with 'state' => ok | missing | broken. Never throws. */
+function dash_watch(): array {
+    global $DASH_WATCH_FILE;
+    static $watch = null;
+    if ($watch !== null) return $watch;
+    if (!is_file($DASH_WATCH_FILE)) return $watch = ['state' => 'missing'];
+    try {
+        $loaded = require $DASH_WATCH_FILE;
+    } catch (Throwable $e) { // a typo in that file must not take every endpoint down
+        $loaded = null;
+    }
+    if (!is_array($loaded)) {
+        error_log('dashboard-watch.php could not be read, so nothing is being watched');
+        return $watch = ['state' => 'broken'];
+    }
+    $loaded['state'] = 'ok';
+    return $watch = $loaded;
+}
+
+function dash_lock_active(): bool {
+    global $DASH_LOCK_FILE;
+    clearstatcache(true, $DASH_LOCK_FILE);
+    return file_exists($DASH_LOCK_FILE);
+}
+
+/** Sets the lock. The first reason is kept. True when locked afterwards. */
+function dash_lock_set(string $by): bool {
+    global $DASH_LOCK_FILE;
+    if (dash_lock_active()) return true;
+    $fh = @fopen($DASH_LOCK_FILE, 'x');
+    if ($fh !== false) {
+        fwrite($fh, json_encode(['at' => gmdate('c'), 'by' => $by]) . "\n"
+            . "Delete this file to unlock the dashboard, after checking why it was set.\n");
+        fclose($fh);
+    }
+    return dash_lock_active();
+}
+
+/** One line of plain text, safe to put in a log, an email or a message. */
+function dash_plain(string $text, int $max = 160): string {
+    return substr(trim((string) preg_replace('/[^\x20-\x7E]+/', ' ', $text)), 0, $max);
+}
+
+/**
+ * Whether an alert for this id may go out now. Tier 1 is noisy by nature,
+ * so it gets one alert per id every 6 hours and 6 an hour in total; tiers
+ * 2 and 3 get one per id every 10 minutes and are never held back by tier
+ * 1. If the state file can't be used, tiers 2 and 3 still alert.
+ */
+function dash_alert_due(string $id, int $tier): bool {
+    global $DASH_WATCH_STATE_FILE;
+    $fh = @fopen($DASH_WATCH_STATE_FILE, 'c+');
+    if ($fh === false || !flock($fh, LOCK_EX)) return $tier >= 2;
+    $now = time();
+    $state = json_decode((string) stream_get_contents($fh), true);
+    $sent = is_array($state) && is_array($state['sent'] ?? null) ? $state['sent'] : [];
+    $sent = array_values(array_filter($sent, function ($s) use ($now) {
+        return is_array($s) && (int) ($s['t'] ?? 0) > $now - 21600;
+    }));
+    $gap = $tier >= 2 ? 600 : 21600;
+    $due = true;
+    $lowLastHour = 0;
+    foreach ($sent as $s) {
+        if (($s['id'] ?? '') === $id && (int) $s['t'] > $now - $gap) $due = false;
+        if ((int) ($s['tier'] ?? 1) < 2 && (int) $s['t'] > $now - 3600) $lowLastHour++;
+    }
+    if ($tier < 2 && $lowLastHour >= 6) $due = false;
+    if ($due) {
+        $sent[] = ['id' => $id, 'tier' => $tier, 't' => $now];
+        ftruncate($fh, 0);
+        rewind($fh);
+        fwrite($fh, (string) json_encode(['sent' => $sent]));
+        fflush($fh);
+    }
+    flock($fh, LOCK_UN);
+    fclose($fh);
+    return $due;
+}
+
+/** Telegram first, email as well for tier 2 and 3 or when Telegram fails. */
+function dash_alert_send(string $text, int $tier): array {
+    $alert = dash_watch()['alert'] ?? [];
+    $out = ['telegram' => null, 'email' => null];
+    $bot = (string) ($alert['telegram_bot_token'] ?? '');
+    $chat = (string) ($alert['telegram_chat_id'] ?? '');
+    if (dash_is_real_secret($bot) && dash_is_real_secret($chat)) {
+        $ctx = stream_context_create(['http' => [
+            'method' => 'POST', 'header' => "Content-Type: application/json\r\n",
+            'content' => json_encode(['chat_id' => $chat, 'text' => $text]),
+            'ignore_errors' => true, 'timeout' => 6,
+        ]]);
+        $base = (string) ($alert['telegram_api'] ?? 'https://api.telegram.org'); // overridden by the test harness
+        $reply = json_decode((string) @file_get_contents("{$base}/bot{$bot}/sendMessage", false, $ctx), true);
+        $out['telegram'] = is_array($reply) && !empty($reply['ok']);
+    }
+    $to = (string) ($alert['email_to'] ?? '');
+    if (dash_is_real_secret($to) && ($tier >= 2 || $out['telegram'] !== true)) {
+        $from = (string) ($alert['email_from'] ?? '');
+        $out['email'] = @mail($to, 'Dashboard security alert', $text, dash_is_real_secret($from) ? "From: {$from}" : '');
+    }
+    return $out;
+}
+
+/**
+ * A watched thing was used: log it, lock if its tier calls for it, then
+ * alert. The lock comes first, so a slow or blocked alert can't delay it.
+ */
+function dash_watch_hit(array $entry, string $what): void {
+    global $DASH_WATCH_LOG_FILE;
+    ignore_user_abort(true); // hanging up must not cancel the alert
+    $id = dash_plain((string) ($entry['id'] ?? 'unnamed'), 40);
+    $tier = max(1, min(3, (int) ($entry['tier'] ?? 1)));
+    $lockNote = 'Not locked (this one only alerts).';
+    $wasLocked = dash_lock_active();
+    if ($tier >= 2 && ($entry['lock'] ?? true) !== false) {
+        $lockNote = dash_lock_set("watch {$id}") ? 'The web host is now LOCKED.' : 'LOCKING FAILED: act by hand now.';
+    }
+    $ip = dash_plain((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 45);
+    $agent = dash_plain((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 120);
+    @file_put_contents($DASH_WATCH_LOG_FILE, json_encode([
+        'ts' => gmdate('c'), 'id' => $id, 'tier' => $tier, 'what' => dash_plain($what), 'ip' => $ip, 'ua' => $agent,
+    ]) . "\n", FILE_APPEND | LOCK_EX);
+    // Locking is always worth a message, whatever was sent a minute ago.
+    if (dash_alert_due($id, $tier) || (!$wasLocked && dash_lock_active())) {
+        dash_alert_send("Dashboard alert, tier {$tier}, {$id}\n" . dash_plain($what) . "\n{$lockNote}\n"
+            . 'At ' . gmdate('Y-m-d H:i:s') . " UTC, from {$ip}\n{$agent}", $tier);
+    }
+}
+
+function dash_gate_reply(int $code, array $body): void {
+    $origin = (string) ($_SERVER['HTTP_ORIGIN'] ?? '');
+    global $DASH_LOCK_ORIGINS;
+    if ($origin !== '' && in_array($origin, $DASH_LOCK_ORIGINS, true)) {
+        header('Access-Control-Allow-Origin: ' . $origin);
+        header('Vary: Origin');
+    }
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    http_response_code($code);
+    echo json_encode($body);
+    exit;
+}
+
+/** Endpoints the app really uses: never treated as watched by bare name. */
+const DASH_REAL_ENDPOINTS = ['sync.php', 'records.php', 'files.php', 'commands.php', 'pair.php', 'agent-write.php',
+    'ai-runs.php', 'claude-test.php', 'gemini-transcribe.php', 'google-token.php', 'health.php', 'ics-proxy.php',
+    'image-proxy.php', 'lockdown.php', 'notion.php', 'product-image-proxy.php', 'recipe-fetch.php',
+    'sync-connections.php', 'telegram-bot.php'];
+
+function dash_gate(): void {
+    if (PHP_SAPI === 'cli') return; // cron jobs are the owner's own
+    $watch = dash_watch();
+    $script = (string) ($_SERVER['SCRIPT_NAME'] ?? '');
+    $name = basename($script);
+
+    // A watched path: a bare file name, or a full path from the site root
+    // (starting with /) when a real endpoint elsewhere has the same name.
+    $endpoints = is_array($watch['endpoints'] ?? null) ? $watch['endpoints'] : [];
+    $entry = $endpoints[$script] ?? (in_array($name, DASH_REAL_ENDPOINTS, true) ? null : ($endpoints[$name] ?? null));
+    if (is_array($entry)) {
+        dash_watch_hit($entry, 'Request to ' . $name . ' (' . ($_SERVER['REQUEST_METHOD'] ?? '') . ')');
+        dash_gate_reply(401, ['error' => 'Bad or missing sync secret']);
+    }
+
+    // A watched credential, in any header or parameter an endpoint reads one from.
+    $tokens = is_array($watch['tokens'] ?? null) ? $watch['tokens'] : [];
+    if ($tokens) {
+        $bearer = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
+        $given = [
+            $_SERVER['HTTP_X_SYNC_SECRET'] ?? '', $_SERVER['HTTP_X_AGENT_SECRET'] ?? '',
+            $_SERVER['HTTP_X_CLAUDE_TEST_SECRET'] ?? '', $_SERVER['HTTP_X_LOCKDOWN_SECRET'] ?? '',
+            $_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] ?? '',
+            preg_replace('/^Bearer\s+/i', '', $bearer), $_GET['secret'] ?? '', $_GET['token'] ?? '',
+        ];
+        foreach ($given as $g) {
+            if (!is_string($g) || $g === '') continue;
+            $entry = $tokens[hash('sha256', $g)] ?? null;
+            if (!is_array($entry)) continue;
+            dash_watch_hit($entry, 'Watched credential used on ' . $name);
+            dash_gate_reply(401, ['error' => 'Bad or missing sync secret']);
+        }
+    }
+
+    if (defined('DASH_LOCK_EXEMPT') || !dash_lock_active()) return;
+    // The endpoint's own preflight reply does nothing but send headers, and
+    // without it the browser would hide the 423 below from the app.
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') return;
+    dash_gate_reply(423, [
+        'locked' => true,
+        'error' => 'The server is locked. Nothing is read or written until its owner unlocks it.',
+    ]);
+}
+dash_gate();

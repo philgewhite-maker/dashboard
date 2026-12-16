@@ -61,3 +61,10 @@ __pycache__/
 
 # The Kindle ebook helper's cache of converted books and downloads (NAS only).
 home-agent/ebooks/cache/
+
+# Filled-in host and NAS config for the lockdown and file-watch features.
+dashboard-watch.php
+dashboard-LOCKED
+home-agent/filewatch/config/
+home-agent/filewatch/docker-compose.override.yml
+home-agent/data/

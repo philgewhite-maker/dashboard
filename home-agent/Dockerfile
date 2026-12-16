@@ -24,6 +24,7 @@ RUN pip install --no-cache-dir "curl_cffi>=0.7"
 
 COPY agent.py /app/agent.py
 COPY neohub.py /app/neohub.py
+COPY lockdown.py /app/lockdown.py
 
 # Unbuffered, so `docker logs` shows what it's doing as it happens rather
 # than in bursts when a buffer fills.

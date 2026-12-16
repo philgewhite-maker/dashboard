@@ -89,14 +89,31 @@ def http_json(url, method="GET", body=None, headers=None, timeout=HTTP_TIMEOUT):
     return json.loads(raw) if raw.strip() else {}
 
 
+# When to stop taking commands, and staying stopped (lockdown.py).
+try:
+    import lockdown  # same folder; stdlib only
+    LOCK = lockdown.Lockdown(
+        os.environ.get("WIFI_DATA_DIR", "/data").strip() or "/data",
+        float(os.environ.get("LOCKDOWN_SILENCE_HOURS", "72") or 72), log=log)
+    LOCK_ERROR = ""
+except Exception as err:  # noqa: BLE001 - said loudly at startup
+    LOCK = None
+    LOCK_ERROR = f"{type(err).__name__}: {err}"
+
+
 def dashboard(path_and_query, method="GET", body=None):
     separator = "&" if "?" in COMMANDS_URL else "?"
-    return http_json(
-        f"{COMMANDS_URL}{separator}{path_and_query}",
-        method=method,
-        body=body,
-        headers={"X-Sync-Secret": SECRET},
-    )
+    try:
+        return http_json(
+            f"{COMMANDS_URL}{separator}{path_and_query}",
+            method=method,
+            body=body,
+            headers={"X-Sync-Secret": SECRET},
+        )
+    except urllib.error.HTTPError as err:
+        if LOCK:
+            LOCK.http_error(err.code)
+        raise
 
 
 def claude_test(path_and_query, method="GET", body=None):
@@ -120,6 +137,8 @@ def poll_claude_test():
         return
     jobs = claude_test("action=pending").get("jobs", [])
     for job in jobs:
+        if LOCK and LOCK.active():
+            return
         html, error = _render_one_page(job.get("url", ""))
         log(f"claude-test {job.get('url', '')[-40:]} -> {'ok' if html else error}")
         claude_test(
@@ -1072,6 +1091,8 @@ VERBS = {
 
 
 def handle(command):
+    if LOCK and LOCK.active():  # also stops a batch already collected
+        return False, None, "The home agent is locked"
     verb = command.get("verb")
     handler = VERBS.get(verb)
     if handler is None:
@@ -1090,8 +1111,13 @@ def main():
     log(f"page.fetch: impersonating {IMPERSONATE} (curl_cffi)" if PAGE_SESSION else "page.fetch: urllib only -- curl_cffi not installed, some sites will send a reduced page")
     log((f"page.render: browser at {BROWSER_URL}, stealth {'on' if BROWSER_STEALTH else 'off'}") if BROWSER_URL else "page.render: not configured -- set BROWSER_URL in .env to use it")
     log(f"claude-test channel: polling {CLAUDE_TEST_URL}" if CLAUDE_TEST_URL else "claude-test channel: not configured -- blank unless Claude's own dev environment needs page.render access")
+    log(LOCK.describe() if LOCK else f"lockdown: NOT AVAILABLE ({LOCK_ERROR}) -- copy lockdown.py and rebuild with the new Dockerfile")
     last_beat = 0.0
     while True:
+        if LOCK and LOCK.holding():
+            time.sleep(POLL_SECONDS)
+            continue
+        reached = False
         try:
             # A heartbeat every few minutes is what lets the dashboard say
             # "the agent is alive" rather than leaving a silent queue
@@ -1101,6 +1127,7 @@ def main():
                 last_beat = time.time()
 
             pending = dashboard("action=pending").get("commands", [])
+            reached = True
             for command in pending:
                 ok, result, error = handle(command)
                 log(f"{command.get('verb')} -> {'ok' if ok else error}")
@@ -1113,6 +1140,11 @@ def main():
             log(f"HTTP {err.code} talking to the dashboard: {err.reason}")
         except Exception as err:
             log(f"{type(err).__name__}: {err}")
+
+        if LOCK:
+            LOCK.contact(reached)
+            if LOCK.active():
+                continue
 
         # Its own try/except, same reasoning as one bad command never
         # stopping the loop above: a claude-test outage (wrong secret,

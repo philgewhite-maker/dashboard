@@ -53,16 +53,19 @@ $ok = true;
 
 if (is_file($storeFile)) {
     $dest = "{$outDir}/dashboard-store-{$stamp}.sqlite";
-    if (is_file($dest)) @unlink($dest); // re-run on the same day replaces it
+    $part = $dest . '.part'; // a re-run on the same day replaces $dest only once the new copy is good
+    if (is_file($part)) @unlink($part);
     try {
         $pdo = new PDO('sqlite:' . $storeFile, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $pdo->exec('PRAGMA busy_timeout = 10000');
         $st = $pdo->prepare('VACUUM INTO :dest');
-        $st->execute([':dest' => $dest]);
-        @chmod($dest, 0600);
+        $st->execute([':dest' => $part]);
+        @chmod($part, 0600);
         // Check the copy opens and has the records table.
-        $check = new PDO('sqlite:' . $dest, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $check = new PDO('sqlite:' . $part, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $rows = (int) $check->query('SELECT COUNT(*) FROM records')->fetchColumn();
+        $check = null;
+        if (!rename($part, $dest)) throw new RuntimeException('could not move the copy into place');
         snap_log("store copied: {$dest} ({$rows} rows, " . filesize($dest) . ' bytes)');
     } catch (Throwable $e) {
         $ok = false;
@@ -74,8 +77,7 @@ if (is_file($storeFile)) {
 
 if (is_file($docFile)) {
     $dest = "{$outDir}/dashboard-data-{$stamp}.json";
-    if (@copy($docFile, $dest)) {
-        @chmod($dest, 0600);
+    if (@copy($docFile, $dest . '.part') && @chmod($dest . '.part', 0600) && rename($dest . '.part', $dest)) {
         snap_log("document copied: {$dest} (" . filesize($dest) . ' bytes)');
     } else {
         $ok = false;
@@ -83,7 +85,12 @@ if (is_file($docFile)) {
     }
 }
 
-// Keep the last KEEP_DAYS days of snapshots.
+// Keep the last KEEP_DAYS days of snapshots. Not after a failed run: 14 days
+// of failures would otherwise end with no snapshot at all.
+if (!$ok) {
+    snap_log('old snapshots kept, because this run failed');
+    exit(1);
+}
 $cutoff = gmdate('Y-m-d', time() - KEEP_DAYS * 86400);
 foreach (glob($outDir . '/dashboard-*-????-??-??.*') ?: [] as $f) {
     if (preg_match('/-(\d{4}-\d{2}-\d{2})\.(sqlite|json)$/', $f, $m) && $m[1] < $cutoff) {
@@ -92,4 +99,4 @@ foreach (glob($outDir . '/dashboard-*-????-??-??.*') ?: [] as $f) {
     }
 }
 
-exit($ok ? 0 : 1);
+exit(0);

@@ -218,7 +218,8 @@ $next = [
 ];
 
 $tmp = $path . '.tmp';
-if (file_put_contents($tmp, json_encode($next)) === false) {
+$json = json_encode($next); // false for a value JSON can't hold: never write that over a good record
+if ($json === false || file_put_contents($tmp, $json) === false) {
     flock($lock, LOCK_UN);
     fclose($lock);
     fail(500, 'Could not write record file — check directory permissions');

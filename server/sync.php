@@ -149,7 +149,8 @@ $next = [
 // catch a half-written document, and a crash mid-write leaves the previous
 // version intact rather than a truncated one.
 $tmp = $DATA_FILE . '.tmp';
-if (file_put_contents($tmp, json_encode($next)) === false) {
+$json = json_encode($next); // false for a value JSON can't hold: never write that over the document
+if ($json === false || file_put_contents($tmp, $json) === false) {
     flock($lock, LOCK_UN);
     fclose($lock);
     fail(500, 'Could not write data file — check directory permissions');

@@ -1,0 +1,30 @@
+# Reports when a listed file is read (see filewatch.py). The files themselves
+# are mounted in docker-compose.override.yml, which is NOT in the repo: this
+# file says nothing about which they are.
+#
+#   services:
+#     filewatch:
+#       volumes:
+#         - "/share/<folder>/<file>:/watch/n1:ro"
+services:
+  filewatch:
+    build: .
+    container_name: filewatch
+    restart: unless-stopped
+    # REPORT_SECRET, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+    env_file: .env
+    volumes:
+      - ./config:/config:ro
+      # The home agent's data folder, to create LOCKED in. Nothing else is writable.
+      - ../data:/agent-data
+    # Root, but with only the rights to read any file it is given and to write
+    # into the agent's data folder.
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"

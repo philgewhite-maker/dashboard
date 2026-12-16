@@ -1,0 +1,40 @@
+<?php
+// dashboard-watch.php: who to alert, and which credentials and paths are
+// watched because nothing real ever uses them. See the lockdown section of
+// auth.php. Optional: without it nothing is watched.
+//
+// Where it goes: on the web host, beside dashboard-config.php (one folder
+// ABOVE the dashboard's PHP files). Never put a filled-in copy in this repo.
+// A mistake in it can't break the dashboard, but nothing is watched until it
+// is fixed: lockdown.php?action=status says "watch":"ok" when it loaded.
+return [
+    // Telegram: a bot used for nothing else. Email: the fallback, and also
+    // sent for tiers 2 and 3.
+    'alert' => [
+        'telegram_bot_token' => 'PUT-THE-ALERT-BOT-TOKEN-HERE',
+        'telegram_chat_id' => 'PUT-YOUR-CHAT-ID-HERE',
+        'email_to' => 'PUT-YOUR-EMAIL-HERE',
+        'email_from' => 'PUT-AN-ADDRESS-ON-THIS-DOMAIN-HERE',
+    ],
+
+    // Lets another machine report a watched item, or lock. Nothing else.
+    'report_secret' => 'PUT-A-LONG-RANDOM-STRING-HERE',
+
+    // Tier 1 alerts only, whatever else it says. Tiers 2 and 3 also lock,
+    // unless the entry has 'lock' => false.
+
+    // File name (or full path from the site root, starting with /) => entry.
+    'endpoints' => [
+        // 'example.php' => ['id' => 'e1', 'tier' => 1],
+    ],
+
+    // SHA-256 of the credential => entry. Never the credential itself.
+    'tokens' => [
+        // '<64 hex characters>' => ['id' => 't1', 'tier' => 2],
+    ],
+
+    // Ids other machines may report.
+    'reports' => [
+        // 'n1' => ['tier' => 3],
+    ],
+];
