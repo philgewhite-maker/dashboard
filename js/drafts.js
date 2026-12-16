@@ -46,7 +46,18 @@ const initialOf = (el) => {
 };
 const currentOf = (el) => (el.type === 'radio' ? el.checked : el.value);
 // The same box in the old and the new markup: its id, name and data-* attributes.
-const keyOf = (el) => `${el.tagName}|${el.type}|${[...el.attributes].filter((a) => a.name === 'id' || a.name === 'name' || (a.name.startsWith('data-') && a.name !== 'data-ca-pending')).map((a) => `${a.name}=${a.value}`).sort().join('|')}|${el.type === 'radio' ? el.value : ''}`;
+// getAttributeNames, never el.attributes: that makes an object per attribute, and reading thousands of boxes
+// that way in one go crashed the page with "Out of Memory" (16 Dec 2026, v1038).
+const keyOf = (el) => {
+  const parts = el.getAttributeNames().filter((n) => n === 'id' || n === 'name' || (n.startsWith('data-') && n !== 'data-ca-pending')).map((n) => `${n}=${el.getAttribute(n)}`);
+  return `${el.tagName}|${el.type}|${parts.sort().join('|')}|${el.type === 'radio' ? el.value : ''}`;
+};
+// Map(key -> the boxes with it, in page order). One pass: comparing every draft with every box grew with the square.
+function byKey(list) {
+  const map = new Map();
+  list.forEach((el) => { const k = keyOf(el); const same = map.get(k); if (same) same.push(el); else map.set(k, [el]); });
+  return map;
+}
 const fields = () => [...document.querySelectorAll('input,textarea,select')].filter((el) => !SKIP.has(el.type));
 
 let inside = false;
@@ -56,10 +67,11 @@ function keepDrafts(fn) {
   const before = fields();
   const drafts = before.filter((el) => el === active || (el.type === 'radio' ? el.checked && !el.defaultChecked : currentOf(el) !== initialOf(el)));
   if (!drafts.length) return fn();
+  const keyed = byKey(before);
   const saved = drafts.map((el) => {
     const s = { el, key: keyOf(el), value: currentOf(el), initial: initialOf(el), focused: el === active, start: null, end: null };
     if (s.focused) { try { s.start = el.selectionStart; s.end = el.selectionEnd; } catch (err) { /* not a text box */ } }
-    s.index = before.filter((x) => x.tagName === el.tagName && keyOf(x) === s.key).indexOf(el);
+    s.index = keyed.get(s.key).indexOf(el);
     return s;
   });
   inside = true;
@@ -68,10 +80,9 @@ function keepDrafts(fn) {
     let now = null;
     saved.forEach((s) => {
       if (s.el.isConnected) return; // not redrawn
-      now = now || fields().map((el) => ({ el, key: keyOf(el) }));
-      const hit = now.filter((x) => x.key === s.key)[s.index];
-      if (!hit) return;
-      const el = hit.el;
+      now = now || byKey(fields());
+      const el = (now.get(s.key) || [])[s.index];
+      if (!el) return;
       // Only a box that came back as it was first drawn: a value saved meanwhile is the newer one.
       if (s.value !== s.initial && initialOf(el) === s.initial && currentOf(el) === s.initial) {
         if (el.type === 'radio') el.checked = true; else el.value = s.value;
