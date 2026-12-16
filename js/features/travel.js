@@ -635,6 +635,16 @@ return rows.map((r) => r.html).join('');
 </div>`;
 }
 
+// Runs fn with a lazily loaded module: at once when it is already loaded, else when it arrives. A redraw
+// used to fill every card's sections through import().then(), so for a frame the whole list was hundreds of
+// pixels shorter and the page jumped under you on every sync. Now only the first draw fills in late.
+const loadedModules = new Map();
+function withModule(path, fn) {
+const m = loadedModules.get(path);
+if (m) { try { fn(m); } catch (err) { console.error(`[travel] ${path}`, err); } return; }
+import(path).then((mod) => { loadedModules.set(path, mod); fn(mod); }).catch((err) => console.error(`[travel] ${path}`, err));
+}
+
 function renderTravel() {
 const el = document.getElementById('travel-list');
 if (!el) return;
@@ -675,7 +685,7 @@ select.innerHTML = cals.length ? cals.map((c) => `<option value="${escapeHtml(c.
 // directly: the task already existed and already held the trip's own
 // sub-tasks, but nothing on the trip card itself pointed back at it.
 if (el.querySelector('[data-trip-task-mount]')) {
-import('./tasks.js').then(({ taskChipHtml, bindTaskChips, taskById }) => {
+withModule('./tasks.js', ({ taskChipHtml, bindTaskChips, taskById }) => {
 bindTaskChips();
 el.querySelectorAll('[data-trip-task-mount]').forEach((mount) => {
 const trip = tripById(mount.dataset.tripTaskMount);
@@ -690,7 +700,7 @@ else mount.remove();
 // packing.js's own module-library logic, so it stays out of this tab's
 // up-front load.
 if (el.querySelector('[data-packing-mount]')) {
-import('./packing.js').then(({ packingSectionHtml, bindPacking }) => {
+withModule('./packing.js', ({ packingSectionHtml, bindPacking }) => {
 el.querySelectorAll('[data-packing-mount]').forEach((mount) => {
 // Nothing generated until "Generate packing list" is pressed -- a new
 // trip carries no packing list at all by default, see packing.js.
@@ -701,17 +711,18 @@ bindPacking(el);
 }
 // At-home toggle and room picker (js/features/homestays.js), same lazy shape.
 if (el.querySelector('[data-hs-mount]')) {
-import('./homestays.js').then(({ homeStayControlHtml, bindHomeStayControls }) => {
+withModule('./childarrangements.js', ({ childArrangementWindows }) => withModule('./homestays.js', ({ homeStayControlHtml, bindHomeStayControls }) => {
+const windows = childArrangementWindows();
 el.querySelectorAll('[data-hs-mount]').forEach((mount) => {
-mount.outerHTML = homeStayControlHtml(tripById(mount.dataset.hsMount));
+mount.outerHTML = homeStayControlHtml(tripById(mount.dataset.hsMount), windows);
 });
 bindHomeStayControls(el, renderTravel);
-});
+}));
 }
 // Annual leave control, same lazy mount-then-fill shape as packing just
 // above -- most sessions open Travel without touching leave tracking.
 if (el.querySelector('[data-leave-mount]')) {
-import('./leave.js').then(({ leaveControlHtml, bindLeaveControls }) => {
+withModule('./leave.js', ({ leaveControlHtml, bindLeaveControls }) => {
 el.querySelectorAll('[data-leave-mount]').forEach((mount) => {
 mount.outerHTML = leaveControlHtml(tripById(mount.dataset.leaveMount));
 });
@@ -721,7 +732,7 @@ bindLeaveControls(el);
 // Marriott points control (draft/booked points on the trip), same lazy
 // mount-then-fill shape as leave -- see marriottpoints.js.
 if (el.querySelector('[data-mvcp-mount]')) {
-import('./marriottpoints.js').then(({ marriottTripControlHtml, bindMarriottTripControls }) => {
+withModule('./marriottpoints.js', ({ marriottTripControlHtml, bindMarriottTripControls }) => {
 el.querySelectorAll('[data-mvcp-mount]').forEach((mount) => {
 mount.outerHTML = marriottTripControlHtml(tripById(mount.dataset.mvcpMount));
 });
@@ -731,17 +742,18 @@ bindMarriottTripControls(el, renderTravel);
 // Tasks linked to this trip (before/during), from whichever tasks module
 // exports tripTasksHtml. Guarded: if neither does yet, the mount stays empty.
 if (el.querySelector('[data-trip-tasks-mount]')) {
-loadTripTasksModule().then((m) => {
+const fillTripTasks = (m) => {
 if (!m) return;
 el.querySelectorAll('[data-trip-tasks-mount]').forEach((mount) => {
 try { mount.outerHTML = m.tripTasksHtml(tripById(mount.dataset.tripTasksMount)) || ''; } catch (err) { console.warn('[travel] trip tasks', err); }
 });
 if (typeof m.bindTripTasks === 'function') m.bindTripTasks(el, renderTravel);
-});
+};
+if (tripTasksModule) fillTripTasks(tripTasksModule); else loadTripTasksModule().then(fillTripTasks);
 }
 // Cat sitting day grid, same shape.
 if (el.querySelector('[data-catsitting-mount]')) {
-import('./catsitting.js').then(({ catSittingSectionHtml, bindCatSitting, renderCatSittingRollup }) => {
+withModule('./catsitting.js', ({ catSittingSectionHtml, bindCatSitting, renderCatSittingRollup }) => {
 el.querySelectorAll('[data-catsitting-mount]').forEach((mount) => {
 mount.outerHTML = catSittingSectionHtml(tripById(mount.dataset.catsittingMount));
 });
@@ -755,7 +767,7 @@ renderCatSittingRollup();
 // same reasoning and same mount-then-fill shape captureinbox.js's own
 // connection picker already uses.
 if (el.querySelector('[data-trip-person-picker-mount]')) {
-import('./connections.js').then(({ connectionPickerHtml, bindConnPickers, connectionChipHtml, bindConnectionChips }) => {
+withModule('./connections.js', ({ connectionPickerHtml, bindConnPickers, connectionChipHtml, bindConnectionChips }) => {
 bindConnPickers();
 bindConnectionChips();
 el.querySelectorAll('[data-trip-person-picker-mount]').forEach((mount) => {
@@ -856,6 +868,8 @@ btn.addEventListener('click', async () => {
 const t = tripById(btn.dataset.tripDelete);
 if (!t) return;
 if (!confirm(`Delete "${t.title || 'this trip'}"? This also removes its linked task.`)) return;
+// An automatic at-home draft deleted by hand stays deleted (its contact visit offers it again).
+if (t.caWindowId && String(t.id).startsWith('home-')) (await import('./homestays.js')).declineHomeTrip(t.caWindowId);
 await deleteTrip(t.id);
 renderTravel();
 });
@@ -1133,11 +1147,13 @@ setTimeout(() => scrollAndFlash(`[data-trip-card="${id}"]`), 60);
 // Cached once: the module that exports tripTasksHtml/bindTripTasks
 // (taskbatches.js, else tasks.js), or null if neither does.
 let tripTasksModulePromise = null;
+let tripTasksModule = null;
 function loadTripTasksModule() {
 if (!tripTasksModulePromise) {
 tripTasksModulePromise = import('./taskbatches.js').catch(() => null)
 .then((m) => (m && typeof m.tripTasksHtml === 'function' ? m : import('./tasks.js').catch(() => null)))
-.then((m) => (m && typeof m.tripTasksHtml === 'function' ? m : null));
+.then((m) => (m && typeof m.tripTasksHtml === 'function' ? m : null))
+.then((m) => { tripTasksModule = m; return m; });
 }
 return tripTasksModulePromise;
 }

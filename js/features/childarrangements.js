@@ -708,8 +708,8 @@ ${settingsHtml()}
 // visits or your rooms changed since the last run.
 let homeTripsKey = '';
 function syncHomeTrips(windows) {
-  const key = JSON.stringify([windows.map((w) => [w.id, w.dates.start, w.dates.end, w.dates.source, w.planStatus, w.tripId, w.range && w.range.start, w.range && w.range.end, w.yearly && w.yearly.id]),
-    (data.airbnbListings || []).map((l) => [l.id, l.ownerConnectionId, l.ownerLabel, l.needsCleaning]), (data.trips || []).filter((t) => t.homeStay).map((t) => [t.id, t.startDate, t.endDate, t.title, t.homeStay.listingIds])]);
+  const key = JSON.stringify([windows.map((w) => [w.id, w.dates.start, w.dates.end, w.dates.source, w.planStatus, w.tripId, !!w.plan.noHomeTrip, w.range && w.range.start, w.range && w.range.end, w.yearly && w.yearly.id]),
+    (data.airbnbListings || []).map((l) => [l.id, l.ownerConnectionId, l.ownerLabel, l.needsCleaning]), (data.trips || []).map((t) => [t.id, t.startDate, t.endDate, t.title, t.caWindowId, t.destinations, (t.people || []).map((p) => [p.name, p.relation]), t.homeStay && t.homeStay.listingIds])]);
   if (key === homeTripsKey) return;
   homeTripsKey = key;
   import('./homestays.js').then((m) => {
@@ -723,6 +723,7 @@ function syncHomeTrips(windows) {
 }
 function homeTripHtml(w) {
   const t = (data.trips || []).find((x) => x.id === `home-${w.id}`);
+  if (!t && w.plan && w.plan.noHomeTrip && !w.tripId) return ` <button class="sync-btn sm inline" type="button" data-ca-home-trip="${escapeHtml(w.id)}" title="You deleted the draft home trip for this visit">Plan at home</button>`;
   if (!t || !tripChip) return '';
   return ` ${tripChip(t)}${t.homeStay && t.homeStay.wide ? ' <span class="ca-sub" title="Spans the widest dates this visit could fall on until the dates are agreed or typed in">widest dates</span>' : ''}`;
 }
@@ -855,7 +856,7 @@ function bindBody(el) {
   if (!el || el.dataset.caBound) return;
   el.dataset.caBound = '1';
   el.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-ca-trip],[data-ca-ai],[data-ca-copy],[data-ca-open],[data-ca-task],[data-ca-tasks-bulk]');
+    const t = e.target.closest('[data-ca-home-trip],[data-ca-trip],[data-ca-ai],[data-ca-copy],[data-ca-open],[data-ca-task],[data-ca-tasks-bulk]');
     if (!t) return;
     if (t.dataset.caTask || t.hasAttribute('data-ca-tasks-bulk')) {
       t.disabled = true;
@@ -865,6 +866,7 @@ function bindBody(el) {
       }).catch(() => { t.disabled = false; });
       return;
     }
+    if (t.dataset.caHomeTrip) { import('./homestays.js').then((m) => { m.restoreHomeTrip(t.dataset.caHomeTrip); renderChildArrangements(); }); return; }
     if (t.dataset.caOpen) return revealWindow(t.dataset.caOpen);
     if (t.dataset.caTrip) { t.disabled = true; createDraftTrip(t.dataset.caTrip); return; }
     if (t.dataset.caAi) return runAiPlan(t.dataset.caAi);

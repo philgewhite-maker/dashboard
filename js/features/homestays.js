@@ -66,6 +66,60 @@ function wantedDates(w) {
   return null;
 }
 
+// ---------- which trip a visit is already planned as ----------
+// The link is plans[<windowId>].tripId (childArrangements), the same one the visit's own "Draft trip" button
+// sets: its dates then are the visit's dates, and no separate home trip is drafted.
+// trip.caWindowId === 'none' means you said the trip is not a contact visit.
+function plans() {
+  const ca = data.childArrangements;
+  if (!ca || typeof ca !== 'object') return {};
+  if (!ca.plans || typeof ca.plans !== 'object') ca.plans = {};
+  return ca.plans;
+}
+const isAutoTrip = (t) => !!(t && t.caWindowId && t.caWindowId !== 'none' && String(t.id).startsWith('home-'));
+const linkedWindowId = (trip) => Object.keys(plans()).find((k) => plans()[k] && plans()[k].tripId === trip.id) || '';
+function overlapsWindow(trip, w) {
+  const { start, end } = tripRangeFor(trip);
+  const r = w.range && w.range.start ? w.range : w.dates;
+  return !!(start && r && r.start && start <= (r.end || r.start) && (end || start) >= r.start);
+}
+// Your own trips that fall inside a visit's dates and aren't spoken for.
+const ownTripsIn = (w) => (data.trips || []).filter((t) => !isAutoTrip(t) && t.caWindowId !== 'none' && !linkedWindowId(t) && overlapsWindow(t, w));
+const homeCityOf = () => String(((data.childArrangements || {}).settings || {}).homeCity || '').trim().toLowerCase();
+const isAtHomeCity = (t) => isHomeTrip(t) || (!!homeCityOf() && (t.destinations || []).some((d) => String(d).trim().toLowerCase() === homeCityOf()));
+const hasChild = (t, childName) => (t.people || []).some((p) => p.relation === 'child' || (childName && String(p.name || '').trim().toLowerCase() === childName.trim().toLowerCase()));
+
+function linkTripToVisit(trip, windowId) {
+  const all = plans();
+  Object.keys(all).forEach((k) => { if (k !== windowId && all[k] && all[k].tripId === trip.id) all[k].tripId = ''; });
+  if (!windowId) { trip.caWindowId = 'none'; queueSave(); return; }
+  if (!all[windowId]) all[windowId] = {};
+  all[windowId].tripId = trip.id;
+  if (trip.caWindowId) trip.caWindowId = '';
+  // The draft's rooms carry over to a trip at home, so a booking in them is still flagged.
+  const draft = (data.trips || []).find((t) => t.id === `home-${windowId}`);
+  if (draft && isHomeTrip(draft) && !isHomeTrip(trip) && (isAtHomeCity(trip) || !(trip.destinations || []).length)) {
+    trip.homeStay = { listingIds: draft.homeStay.listingIds.slice(), wide: false, stale: false };
+  }
+  if (draft && draft !== trip && untouched(draft)) data.trips = data.trips.filter((t) => t !== draft);
+  queueSave();
+}
+function declineHomeTrip(windowId) { const all = plans(); all[windowId] = { ...(all[windowId] || {}), noHomeTrip: true }; queueSave(); }
+function restoreHomeTrip(windowId) { const p = plans()[windowId]; if (p) { delete p.noHomeTrip; queueSave(); } }
+
+// Two devices that work a visit out differently (one on an older build, or still missing a school calendar)
+// would rewrite each other's draft for ever, redrawing every screen each time. The same change to the same
+// trip is made at most twice in ten minutes; after that this device leaves the other's version alone.
+const recentWrites = new Map();
+function mayWrite(id, want) {
+  const key = `${id}|${JSON.stringify(want)}`;
+  const now = Date.now();
+  const times = (recentWrites.get(key) || []).filter((x) => now - x < 600000);
+  if (times.length >= 2) { recentWrites.set(key, times); return false; }
+  recentWrites.set(key, [...times, now]);
+  return true;
+}
+
 const sameList = (a, b) => (a || []).slice().sort().join('|') === (b || []).slice().sort().join('|');
 
 // Makes, refreshes or retires the auto home trips for `windows` (childArrangementWindows()).
@@ -85,11 +139,17 @@ function reconcileHomeTrips(windows, { childName = '', homeCity = '' } = {}) {
     const dates = wantedDates(w);
     // No home trip needed: no dates to go on yet, the visit isn't being taken, or the window
     // already has a trip of its own (a home trip you made, or a trip away instead).
-    const needed = dates && w.planStatus !== 'skipped' && !(w.tripId && w.tripId !== id) && dates.end >= today;
-    if (!needed) { if (trip) changed = retire(trip, today) || changed; return; }
+    // A trip of yours at home with the child, inside this visit's dates, IS the visit: link it. Only when
+    // there is exactly one; anything less certain is asked on the cards instead.
+    if (dates && dates.end >= today && !w.tripId && w.planStatus !== 'skipped') {
+      const mine = ownTripsIn(w).filter((t) => hasChild(t, childName) && isAtHomeCity(t));
+      if (mine.length === 1 && mayWrite(id, ['link', mine[0].id])) { linkTripToVisit(mine[0], w.id); changed = true; return; }
+    }
+    const needed = dates && !(w.plan && w.plan.noHomeTrip) && w.planStatus !== 'skipped' && !(w.tripId && w.tripId !== id) && dates.end >= today;
+    if (!needed) { if (trip && mayWrite(id, 'retire')) changed = retire(trip, today) || changed; return; }
     const title = `${w.title} at home${childName ? ` with ${childName}` : ''}${w.yearly ? ' (incl. yearly visit)' : ''}`;
     if (!trip) {
-      if (!defaults.length) return; // no rooms of your own to plan
+      if (!defaults.length || !mayWrite(id, ['make', dates, title])) return; // no rooms of your own to plan
       data.trips.push(blankTrip({
         id, title, startDate: dates.start, endDate: dates.end, destinations: homeCity ? [homeCity] : [],
         people: childName ? [{ id: `${id}-child`, name: childName, relation: 'child', connectionId: null, autoPlacedDates: [] }] : [],
@@ -107,6 +167,9 @@ function reconcileHomeTrips(windows, { childName = '', homeCity = '' } = {}) {
     const titleOwn = trip.title === auto.title;
     const roomsOwn = sameList(hs.listingIds, auto.listingIds);
     const next = { ...auto };
+    const differs = (datesOwn && (trip.startDate !== dates.start || trip.endDate !== dates.end || hs.wide !== dates.wide))
+      || (!datesOwn && hs.wide) || (titleOwn && trip.title !== title) || (roomsOwn && defaults.length && !sameList(hs.listingIds, defaults)) || hs.stale;
+    if (!differs || !mayWrite(id, [dates, title, defaults])) return;
     if (datesOwn && (trip.startDate !== dates.start || trip.endDate !== dates.end)) { trip.startDate = dates.start; trip.endDate = dates.end; next.start = dates.start; next.end = dates.end; changed = true; }
     if (datesOwn && hs.wide !== dates.wide) { hs.wide = dates.wide; changed = true; }
     if (!datesOwn && hs.wide) { hs.wide = false; changed = true; } // dates you set are not "widest possible"
@@ -118,8 +181,8 @@ function reconcileHomeTrips(windows, { childName = '', homeCity = '' } = {}) {
 
   // Auto trips whose window has gone (passed out of the list, or the order changed).
   data.trips.slice().forEach((t) => {
-    if (!isHomeTrip(t) || !t.caWindowId || byWindow.has(t.caWindowId) || !String(t.id).startsWith('home-')) return;
-    changed = retire(t, today) || changed;
+    if (!isHomeTrip(t) || !isAutoTrip(t) || byWindow.has(t.caWindowId)) return;
+    if (mayWrite(t.id, 'retire')) changed = retire(t, today) || changed;
   });
   if (changed) queueSave();
   return changed;
@@ -205,27 +268,60 @@ function clashRowHtml(clashes) {
 }
 
 // ---------- trip card control ----------
-function homeStayControlHtml(trip) {
+// On an automatic draft: your own trips it may duplicate. On your own trip: which contact visit it is.
+function visitLinkHtml(trip, windows) {
+  if (isAutoTrip(trip)) {
+    const w = windows.find((x) => x.id === trip.caWindowId);
+    const mine = w ? ownTripsIn(w).slice(0, 4) : [];
+    if (!mine.length) return '';
+    loadTravel();
+    return `<div class="hs-dupe"><strong>Already planned?</strong> You have ${mine.length === 1 ? 'a trip' : 'trips'} in these dates. ${mine.map((t) => `<span class="hs-dupe-row">${chip(t)} <button class="sync-btn sm inline" type="button" data-hs-use-trip="${escapeHtml(t.id)}" data-hs-window="${escapeHtml(w.id)}" title="Use that trip for this contact visit and remove this draft">That's this visit</button> <button class="sync-btn sm inline" type="button" data-hs-use-trip="${escapeHtml(t.id)}" data-hs-window="" title="Stop suggesting that trip">Not a contact visit</button></span>`).join(' ')}</div>`;
+  }
+  const linked = linkedWindowId(trip);
+  const options = windows.filter((w) => w.kind !== 'birthday-reminder' && (w.id === linked || ((!w.tripId || w.tripId === trip.id) && overlapsWindow(trip, w))));
+  if (!options.length) return '';
+  return `<label class="hs-toggle">Contact visit <select class="mini" data-hs-visit="${escapeHtml(trip.id)}" title="Which visit under the child arrangements order this trip is. No separate draft is made for a linked visit.">
+${linked || trip.caWindowId === 'none' ? '' : '<option value="" selected>Not said yet</option>'}<option value="none"${!linked && trip.caWindowId === 'none' ? ' selected' : ''}>Not a contact visit</option>${options.map((w) => `<option value="${escapeHtml(w.id)}"${w.id === linked ? ' selected' : ''}>${escapeHtml(w.title)}</option>`).join('')}</select></label>${linked ? ` <span class="inline-goto-link" data-goto-tab="family" data-goto-target="[data-ca-window='${escapeHtml(linked)}']">Open the contact visit</span>` : ''}`;
+}
+
+function homeStayControlHtml(trip, windows = []) {
   if (!trip) return '';
+  const visit = visitLinkHtml(trip, windows);
   const on = isHomeTrip(trip);
   const own = ownListings();
-  if (!own.length && !on) return '';
+  if (!own.length && !on) return visit ? `<div class="hs-control">${visit}</div>` : '';
   const boxes = on ? own.map((l) => `<label class="hs-room"><input type="checkbox" data-hs-room="${escapeHtml(trip.id)}" value="${escapeHtml(l.id)}"${trip.homeStay.listingIds.includes(l.id) ? ' checked' : ''}> ${escapeHtml(l.label || l.prefix || 'Listing')}</label>`).join('') : '';
   const notes = [];
   if (on && trip.homeStay.wide) notes.push('Draft: spans the widest dates this visit could fall on, until the dates are agreed.');
   if (on && trip.homeStay.stale) notes.push('The contact visit this was made for has gone or changed: keep it or delete it.');
-  if (on && trip.caWindowId) notes.push(`<span class="inline-goto-link" data-goto-tab="family" data-goto-target="[data-ca-window='${escapeHtml(trip.caWindowId)}']">Open the contact visit</span>`);
+  if (on && isAutoTrip(trip)) notes.push(`<span class="inline-goto-link" data-goto-tab="family" data-goto-target="[data-ca-window='${escapeHtml(trip.caWindowId)}']">Open the contact visit</span>`);
   return `<div class="hs-control" data-hs-control="${escapeHtml(trip.id)}">
 <label class="hs-toggle"><input type="checkbox" data-hs-toggle="${escapeHtml(trip.id)}"${on ? ' checked' : ''}> &#127968; At home (our own rooms)</label>
 ${on ? `<span class="hs-rooms">${boxes || '<span class="settings-note" style="display:inline;margin:0;">No listings of your own.</span>'}</span>` : ''}
 ${notes.length ? `<div class="settings-note" style="margin:2px 0 0;">${notes.join(' ')}</div>` : ''}
+${visit}
 </div>`;
 }
 let controlsBound = false;
 function bindHomeStayControls(root, rerender) {
   if (controlsBound) return;
   controlsBound = true;
+  const afterLink = () => {
+    if (rerender) rerender();
+    import('./childarrangements.js').then((m) => m.renderChildArrangements()).catch(() => {});
+    import('./airbnb.js').then((m) => m.renderAirbnb && m.renderAirbnb()).catch(() => {});
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-hs-use-trip]');
+    const trip = b && (data.trips || []).find((t) => t.id === b.dataset.hsUseTrip);
+    if (!trip) return;
+    linkTripToVisit(trip, b.dataset.hsWindow);
+    afterLink();
+  });
   document.addEventListener('change', (e) => {
+    const sel = e.target.closest && e.target.closest('[data-hs-visit]');
+    const own = sel && sel.value && (data.trips || []).find((t) => t.id === sel.dataset.hsVisit);
+    if (own) { linkTripToVisit(own, sel.value === 'none' ? '' : sel.value); afterLink(); return; }
     const tog = e.target.closest && e.target.closest('[data-hs-toggle]');
     const room = e.target.closest && e.target.closest('[data-hs-room]');
     if (!tog && !room) return;
@@ -245,4 +341,4 @@ function bindHomeStayControls(root, rerender) {
   });
 }
 
-export { reconcileHomeTrips, isHomeWindow, isHomeTrip, tripClashes, clashBannerHtml, clashMarkHtml, clashRowHtml, homeStayControlHtml, bindHomeStayControls, defaultHomeListingIds, loadTravel };
+export { declineHomeTrip, restoreHomeTrip, linkTripToVisit, reconcileHomeTrips, isHomeWindow, isHomeTrip, tripClashes, clashBannerHtml, clashMarkHtml, clashRowHtml, homeStayControlHtml, bindHomeStayControls, defaultHomeListingIds, loadTravel };

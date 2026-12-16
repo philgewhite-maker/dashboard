@@ -229,7 +229,7 @@ function setupSteps() {
 
 function nextVisitStart() {
   const today = todayStr();
-  const t = (data.trips || []).filter((x) => (x.caWindowId || (x.homeStay && (x.homeStay.listingIds || []).length)) && x.startDate && x.startDate >= today)
+  const t = (data.trips || []).filter((x) => ((x.caWindowId && x.caWindowId !== 'none') || (x.homeStay && (x.homeStay.listingIds || []).length)) && x.startDate && x.startDate >= today)
     .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
   return t ? t.startDate : '';
 }

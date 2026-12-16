@@ -1115,7 +1115,7 @@ leaveDaysOverride: null, // manual day-count override; null = auto-compute (week
 // listingIds: the airbnbListings it uses; wide: a draft spanning the widest dates a contact visit could fall on;
 // stale: its contact visit has gone; auto: the values last written automatically (so your own edits are kept).
 homeStay: null,
-caWindowId: '', // the contact-visit window (childarrangements.js) an automatic home trip was made for
+caWindowId: '', // the contact-visit window (childarrangements.js) an automatic home trip was made for; 'none' on your own trip = not a contact visit
 createdAt: new Date().toISOString(),
 ...fields,
 };
