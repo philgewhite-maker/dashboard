@@ -1114,7 +1114,7 @@ if (chip) openStay(chip.dataset.openStay);
 // and income (an income on a stay is charged to the owner at checkout, so a request that is declined must not leave one).
 function pendingRequestFor(r) {
 if (!isUnconfirmedStay(r)) return null;
-const mine = (data.bookingRequests || []).filter((q) => !q.decision && q.checkin === r.checkin && q.checkout === r.checkout && (!q.listingId || q.listingId === r.listingId));
+const mine = (data.bookingRequests || []).filter((q) => (!q.decision || q.decision === 'preapproved') && q.checkin === r.checkin && q.checkout === r.checkout && (!q.listingId || q.listingId === r.listingId));
 mine.sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt)));
 return mine[0] || null;
 }
@@ -1125,7 +1125,7 @@ const q = pendingRequestFor(r);
 if (q) {
 const who = [q.guestName || 'A guest', q.guestReviews != null ? `${q.guestReviews} review${q.guestReviews === 1 ? '' : 's'}` : '', q.identityVerified ? '' : 'not verified', q.guests ? `${q.guests} guest${q.guests === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
 const money = q.payout != null ? `potential payout £${Math.round(q.payout)}` : (q.nightlyRate != null ? `£${Math.round(q.nightlyRate)} a night` : '');
-return `<div class="cal-event-row"><span class="settings-note" style="margin:0;"><b>Pending ${q.kind === 'enquiry' ? 'enquiry' : 'request'}</b> from <span class="inline-goto-link" data-goto-tab="property" data-goto-target="[data-bkreq='${escapeHtml(q.id)}']" title="Open it in Requests and enquiries">${escapeHtml(who)}</span>${money ? `, ${escapeHtml(money)}` : ''}. Not a booking yet: the name and income are filled in from the confirmation email once you accept it on Airbnb.</span> <button class="sync-btn sm inline" type="button" data-airbnb-eval="${escapeHtml(r.id)}" title="Weigh accepting this against keeping the dates open">Evaluate</button></div>`;
+return `<div class="cal-event-row"><span class="settings-note" style="margin:0;"><b>${q.decision === 'preapproved' ? 'Pre-approved' : 'Pending'} ${q.kind === 'enquiry' ? 'enquiry' : 'request'}</b> from <span class="inline-goto-link" data-goto-tab="property" data-goto-target="[data-bkreq='${escapeHtml(q.id)}']" title="Open it in Requests and enquiries">${escapeHtml(who)}</span>${money ? `, ${escapeHtml(money)}` : ''}. Not a booking yet: the name and income are filled in from the confirmation email once ${q.kind === 'enquiry' ? 'the guest books' : 'you accept it on Airbnb'}.</span> <button class="sync-btn sm inline" type="button" data-airbnb-eval="${escapeHtml(r.id)}" title="Weigh accepting this against keeping the dates open">Evaluate</button></div>`;
 }
 return `<div class="cal-event-row"><span class="settings-note" style="margin:0;"><b>Unconfirmed.</b> On your Airbnb calendar, but no confirmation email, name or income yet. Airbnb also marks dates "Reserved" while it holds them for an enquiry, so this may not be a booking.</span> <button class="sync-btn sm inline" type="button" data-airbnb-eval="${escapeHtml(r.id)}" title="Weigh accepting this against keeping the dates open">Evaluate</button></div>`;
 }

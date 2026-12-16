@@ -9,6 +9,7 @@
 //     guest details and the Airbnb thread id, but no payout or code).
 // Since Dec 2026 enquiries arrive as "<Guest> has sent an enquiry for 18–30 Jun 2027" instead:
 // no listing title in the subject, but the body now has an earnings table (nights x rate, TOTAL).
+// A question about staying tonight is "Same-day enquiry for <listing title> for today until 19 November 2026".
 // "Reminder:" and "RE:" copies are not matched. Any other subject the search finds is named on the
 // panel (unreadEmails), so the next change of wording shows up instead of losing enquiries quietly.
 //
@@ -25,12 +26,15 @@ import { isUnconfirmedStay } from '../icsparse.js';
 const QUERY = 'from:automated@airbnb.com (subject:"Pending: Reservation Request" OR subject:"Enquiry for" OR subject:"has sent an enquiry")';
 const SUBJECT_RE = /^(Pending:\s*Reservation Request at|Enquiry for)\s+(.+)\s+for\s+(\d.+)$/i;
 const SENT_RE = /^(?!(?:re|fwd?|reminder)\s*:)(.+?)\s+has sent an enquiry for\s+(\d.+)$/i;
+const SAME_DAY_RE = /^Same-day enquiry for\s+(.+)\s+for today until\s+(\d.+)$/i;
 const COPY_RE = /^\s*(re|fwd?|reminder)\s*:/i;
 // The parts of a subject we can read, or null: { kind, title, guest, dates }.
 function readSubject(subject) {
   const s = String(subject || '').trim();
   const sent = SENT_RE.exec(s);
   if (sent) return { kind: 'enquiry', title: '', guest: sent[1].trim(), dates: sent[2] };
+  const day = SAME_DAY_RE.exec(s);
+  if (day) return { kind: 'enquiry', title: day[1].trim(), guest: '', dates: '', until: day[2] };
   const m = SUBJECT_RE.exec(s);
   return m ? { kind: /^Enquiry/i.test(m[1]) ? 'enquiry' : 'request', title: m[2].trim(), guest: '', dates: m[3] } : null;
 }
@@ -70,6 +74,16 @@ const checkout = iso(endYear, endMonth + 1, Number(m[4]));
 return checkout > checkin ? { checkin, checkout } : null;
 }
 
+// "today until 19 November 2026": check-in is the London date the email arrived.
+function parseSameDay(until, receivedAt) {
+  const m = /^(\d{1,2})\s+([a-z]+)\s+(\d{4})/i.exec(String(until || '').trim());
+  const month = m ? monthIdx(m[2]) : -1;
+  if (month < 0) return null;
+  const checkin = new Date(receivedAt || Date.now()).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+  const checkout = iso(Number(m[3]), month + 1, Number(m[1]));
+  return checkout > checkin ? { checkin, checkout } : null;
+}
+
 function listingForAirbnbId(airbnbId) {
 if (!airbnbId) return null;
 return (data.airbnbListings || []).find((l) => (String(l.icsUrl || '').match(/ical\/(\d+)/) || [])[1] === airbnbId) || null;
@@ -85,7 +99,7 @@ const sm = readSubject(subject);
 if (!sm) return null;
 const { kind } = sm;
 const receivedIso = String(receivedAt || '').slice(0, 10) || todayStr();
-const range = parseDateRange(sm.dates, receivedIso);
+const range = sm.until ? parseSameDay(sm.until, receivedAt) : parseDateRange(sm.dates, receivedIso);
 if (!range) return null;
 const body = String(bodyText || '');
 // The name is the line just above the guest's avatar link; the "Respond to X's ..."
@@ -262,6 +276,8 @@ if (q.decision === 'accepted' && q.reservationId) {
 const held = allStays.find((s) => s.id === q.reservationId);
 if (held && isUnconfirmedStay(held)) { q.decision = ''; q.reservationId = ''; q.decidedOn = ''; changed++; }
 }
+// An enquiry can only be pre-approved; builds before v1040 recorded that as accepted.
+if (q.kind === 'enquiry' && q.decision === 'accepted' && !q.reservationId && q.evaluation && q.checkin >= today) { q.decision = 'preapproved'; changed++; }
 if (q.decision === 'declined' || q.decision === 'accepted' || q.decision === 'direct' || q.decision === 'withdrawn') return;
 let stay = q.confirmationCode ? stays.find((s) => s.confirmationCode === q.confirmationCode) : null;
 if (!stay) {
@@ -298,7 +314,8 @@ return;
 // It went direct: a direct stay in the same room whose dates overlap, under the same guest name.
 const direct = directs.find((x) => sameRoom(x.listingId) && x.start < q.checkout && x.end > q.checkin && x.guest && q.guestName && nameFits(x.guest, q.guestName));
 if (direct) { q.decision = 'direct'; q.directEntryId = direct.id; q.decidedOn = String(q.receivedAt || '').slice(0, 10); changed++; return; }
-const received = String(q.receivedAt || '').slice(0, 10);
+// A pre-approved enquiry gets its week from the day you pre-approved it.
+const received = (q.decision === 'preapproved' && q.decidedOn) || String(q.receivedAt || '').slice(0, 10);
 const lapsed = q.kind === 'request' ? received && dateStrAdd(received, 2) < today : q.checkin < today || (received && dateStrAdd(received, ENQUIRY_OPEN_DAYS) < today);
 if (lapsed && q.decision !== 'not-booked') { q.decision = 'not-booked'; changed++; }
 });
@@ -326,7 +343,9 @@ return changed;
 
 // ---- List on the Airbnb panel ---------------------------------------------------
 
-const DECISION_LABEL = { '': 'Waiting', accepted: 'Became a stay', 'not-booked': 'Not booked', declined: 'Declined', direct: 'Went direct', withdrawn: 'Withdrawn by guest' };
+// Nothing settled yet: not answered, or an enquiry you pre-approved that the guest hasn't booked.
+const isOpenAsk = (q) => !q.decision || q.decision === 'preapproved';
+const DECISION_LABEL = { '': 'Waiting', preapproved: 'Pre-approved, guest to book', accepted: 'Became a stay', 'not-booked': 'Not booked', declined: 'Declined', direct: 'Went direct', withdrawn: 'Withdrawn by guest' };
 const nightsOf = (q) => Math.round((new Date(`${q.checkout}T00:00:00`) - new Date(`${q.checkin}T00:00:00`)) / 86400000);
 const shortDate = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
@@ -346,10 +365,10 @@ outcome = `<span class="bkreq-outcome accepted">Went direct:</span> ${x ? `<span
 const near = directs.filter((x) => (!q.listingId || !x.listingId || roomOf(x.listingId) === roomOf(q.listingId)) && x.end > dateStrAdd(q.checkin, -60) && x.start < dateStrAdd(q.checkout, 60));
 if (near.length) outcome += ` <select class="mini" data-bkreq-direct="${escapeHtml(q.id)}" title="It was booked direct instead"><option value="">Went direct?</option>${near.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(`${String(x.guest).split(',').pop().trim() || 'Guest'} · ${shortDate(x.start)} – ${shortDate(x.end)}`)}</option>`).join('')}</select>`;
 }
-const waiting = !q.decision && q.checkin >= todayStr();
+const waiting = isOpenAsk(q) && q.checkin >= todayStr();
 const clashes = homeStays && q.checkout >= todayStr() && q.listingId ? homeStays.tripClashes(q) : [];
 const amended = (data.bookingRequests || []).filter((x) => x.supersededBy === q.id).length;
-const mark = waiting ? `<select class="mini" data-bkreq-mark="${escapeHtml(q.id)}" title="Record an answer the inbox doesn't show"><option value="">Mark as…</option><option value="declined">Declined</option><option value="withdrawn">Withdrawn by guest</option></select>` : '';
+const mark = waiting ? `<select class="mini" data-bkreq-mark="${escapeHtml(q.id)}" title="Record an answer the inbox doesn't show"><option value="">Mark as…</option>${q.kind === 'enquiry' && q.decision !== 'preapproved' ? '<option value="preapproved">Pre-approved</option>' : ''}<option value="declined">Declined</option><option value="withdrawn">Withdrawn by guest</option></select>` : '';
 return `<div class="bkreq-row${waiting ? ' waiting' : ''}" data-bkreq="${escapeHtml(q.id)}">
 <div class="bkreq-line">
 <span class="bkreq-kind ${escapeHtml(q.kind)}">${q.kind === 'enquiry' ? 'Enquiry' : 'Request'}</span>
@@ -382,7 +401,7 @@ const directs = directEntries();
 const all = (data.bookingRequests || []).slice().sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt)));
 const today = todayStr();
 const shownAll = all.filter((q) => !q.supersededBy);
-const isWaiting = (q) => !q.decision && q.checkin >= today;
+const isWaiting = (q) => isOpenAsk(q) && q.checkin >= today;
 const waitingList = shownAll.filter(isWaiting);
 const open = shownAll.filter((q) => q.checkout >= today);
 const decided = open.filter((q) => !isWaiting(q));

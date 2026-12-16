@@ -186,7 +186,7 @@ if (!e || !e.block || !e.acceptParts) return;
 if ((e.modelVersion || 1) !== MODEL_VERSION) return;
 if ((e.block.to > today) !== early) return; // the final score waits for every night to pass; the early read takes the ones that have not
 const decided = q.decision;
-if (!decided || decided === '') return;
+if (!decided || decided === 'preapproved') return; // a pre-approval isn't an outcome until the guest books or it lapses
 const room = e.roomKey || roomOf.get(q.listingId);
 const evaluatedOn = String(e.at).slice(0, 10);
 const accepted = decided === 'accepted';

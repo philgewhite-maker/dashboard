@@ -362,11 +362,13 @@ return `<details class="settings-subgroup" open><summary>Three of the simulated 
 function logHtml() {
 const q = state.prefill && state.prefill.requestId ? (data.bookingRequests || []).find((x) => x.id === state.prefill.requestId) : null;
 const saved = q && q.evaluation ? `Saved ${escapeHtml(String(q.evaluation.at).slice(0, 10))} (${escapeHtml(q.evaluation.recommendation)}).` : '';
-const links = q ? `${q.messageId ? `<button class="sync-btn sm inline" type="button" data-be-open-mail="${escapeHtml(q.messageId)}">Open the request email</button>` : ''}<span class="inline-goto-link" data-goto-tab="property" data-goto-target="[data-bkreq='${escapeHtml(q.id)}']">Back to the request</span>` : '';
+const links = q ? `${q.messageId ? `<button class="sync-btn sm inline" type="button" data-be-open-mail="${escapeHtml(q.messageId)}">Open the ${q.kind === 'enquiry' ? 'enquiry' : 'request'} email</button>` : ''}<span class="inline-goto-link" data-goto-tab="property" data-goto-target="[data-bkreq='${escapeHtml(q.id)}']">Back to the ${q.kind === 'enquiry' ? 'enquiry' : 'request'}</span>` : '';
+const enquiry = !!q && q.kind === 'enquiry';
+const noun = enquiry ? 'enquiry' : 'request';
 return `<div class="sync-row" style="margin-top:8px;align-items:center;">
 <button class="sync-btn sm inline" type="button" id="be-sensitivity">What would change the answer?</button>
-<button class="sync-btn sm inline" type="button" id="be-save">${q ? 'Save this verdict on the request' : 'Save to the request log'}</button>
-<button class="sync-btn sm inline" type="button" data-be-decide="accepted">I accepted it</button>
+<button class="sync-btn sm inline" type="button" id="be-save">${q ? `Save this verdict on the ${noun}` : 'Save to the request log'}</button>
+${enquiry ? '<button class="sync-btn sm inline" type="button" data-be-decide="preapproved" title="An enquiry can be pre-approved, not accepted: it is only a booking once the guest books">I pre-approved it</button>' : '<button class="sync-btn sm inline" type="button" data-be-decide="accepted">I accepted it</button>'}
 <button class="sync-btn sm inline" type="button" data-be-decide="declined">I declined it</button>
 ${links}
 <span class="sync-status" id="be-save-status">${saved}</span>
@@ -413,6 +415,7 @@ state.prefill = { requestId: q.id, reservationId: q.reservationId, estimated: fa
 }
 q.evaluation = evaluation;
 if (req.guestRating != null) q.guestRating = req.guestRating;
+if (decision === 'accepted' && q.kind === 'enquiry') decision = 'preapproved';
 if (decision) { q.decision = decision; q.decidedOn = todayStr(); }
 queueSave();
 return q;
@@ -449,9 +452,12 @@ const mailBtn = e.target.closest('[data-be-open-mail]');
 if (mailBtn) { const { openMessage } = await import('./mailviewer.js'); openMessage(mailBtn.dataset.beOpenMail); return; }
 const decide = e.target.closest('[data-be-decide]');
 if (decide) {
-saveToLog(decide.dataset.beDecide); renderResult();
+const logged = saveToLog(decide.dataset.beDecide); renderResult();
+import('./bookingrequests.js').then((m) => m.renderBookingRequests()).catch((err) => console.error('Request list redraw failed:', err));
 const s = document.getElementById('be-save-status');
-if (decide.dataset.beDecide === 'accepted') {
+if (decide.dataset.beDecide === 'preapproved') {
+if (s) s.innerHTML = `Recorded as pre-approved. It turns into a stay here once the guest books and the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-panel">Airbnb sync</span> sees it.${logged ? ` <span class="inline-goto-link" data-goto-tab="property" data-goto-target="[data-bkreq='${escapeHtml(logged.id)}']">Back to the enquiry</span>` : ''}`;
+} else if (decide.dataset.beDecide === 'accepted') {
 // An accepted request becomes a stay in the Airbnb feed and its confirmation email: sync now so it lands.
 const sync = document.getElementById('airbnb-sync-btn');
 if (sync && !sync.disabled) { sync.click(); if (s) s.innerHTML = 'Recorded as accepted. Running the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-panel">Airbnb sync</span>…'; }
