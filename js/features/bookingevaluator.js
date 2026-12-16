@@ -48,7 +48,7 @@ sel.innerHTML = listingOptions().map((l) => `<option value="${escapeHtml(l.id)}"
 if (cur) sel.value = cur;
 }
 
-// An enquiry's email carries no price, so estimate what it would pay you from the booking model's
+// An enquiry's email carried no price before Dec 2026 (and may not again), so estimate what it would pay you from the booking model's
 // own prices for those dates: each night's price (already what reaches you, net of Airbnb's fee),
 // with the short-notice cut for when it was asked, the length-of-stay cut for this stay's own
 // length, the top-rated-guest cut when the guest's rating and reviews are known (Airbnb: 4.8+ with

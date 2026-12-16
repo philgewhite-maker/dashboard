@@ -7,7 +7,10 @@
 //     reservation is £317", and the HM... code the confirmed stay will carry), and
 //   "Enquiry for <listing title> for 27 Nov – 5 Dec 2026" (a question with dates: the same
 //     guest details and the Airbnb thread id, but no payout or code).
-// "Reminder:" and "RE:" copies are not matched (the subject must start with one of the two).
+// Since Dec 2026 enquiries arrive as "<Guest> has sent an enquiry for 18–30 Jun 2027" instead:
+// no listing title in the subject, but the body now has an earnings table (nights x rate, TOTAL).
+// "Reminder:" and "RE:" copies are not matched. Any other subject the search finds is named on the
+// panel (unreadEmails), so the next change of wording shows up instead of losing enquiries quietly.
 //
 // Each becomes a data.bookingRequests record (blankBookingRequest, state.js), including the
 // ones that never became stays: that is the demand the booking evaluator calibrates
@@ -19,8 +22,21 @@ import { nightRateRooms } from './letting.js';
 import { collectStays } from './lettingoccupancy.js';
 import { isUnconfirmedStay } from '../icsparse.js';
 
-const QUERY = 'from:automated@airbnb.com (subject:"Pending: Reservation Request" OR subject:"Enquiry for")';
+const QUERY = 'from:automated@airbnb.com (subject:"Pending: Reservation Request" OR subject:"Enquiry for" OR subject:"has sent an enquiry")';
 const SUBJECT_RE = /^(Pending:\s*Reservation Request at|Enquiry for)\s+(.+)\s+for\s+(\d.+)$/i;
+const SENT_RE = /^(?!(?:re|fwd?|reminder)\s*:)(.+?)\s+has sent an enquiry for\s+(\d.+)$/i;
+const COPY_RE = /^\s*(re|fwd?|reminder)\s*:/i;
+// The parts of a subject we can read, or null: { kind, title, guest, dates }.
+function readSubject(subject) {
+  const s = String(subject || '').trim();
+  const sent = SENT_RE.exec(s);
+  if (sent) return { kind: 'enquiry', title: '', guest: sent[1].trim(), dates: sent[2] };
+  const m = SUBJECT_RE.exec(s);
+  return m ? { kind: /^Enquiry/i.test(m[1]) ? 'enquiry' : 'request', title: m[2].trim(), guest: '', dates: m[3] } : null;
+}
+// Emails the search found but that couldn't be read, by Gmail id, this session only: kept out of the
+// saved data so a later build that can read them does.
+const unreadEmails = new Map();
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const RECENT_LIMIT = 30;
 // The backfill walks back this many months, one month per search, so no single search
@@ -65,16 +81,18 @@ const titleCase = (s) => String(s || '').toLowerCase().replace(/(^|[\s-])(\p{L})
 // Everything one email says, or null when the subject isn't one of the two kinds. Pure,
 // so it can be checked against a real email's text.
 function parseRequestEmail({ subject, bodyText, snippet, receivedAt }) {
-const sm = SUBJECT_RE.exec(String(subject || '').trim());
+const sm = readSubject(subject);
 if (!sm) return null;
-const kind = /^Enquiry/i.test(sm[1]) ? 'enquiry' : 'request';
+const { kind } = sm;
 const receivedIso = String(receivedAt || '').slice(0, 10) || todayStr();
-const range = parseDateRange(sm[3], receivedIso);
+const range = parseDateRange(sm.dates, receivedIso);
 if (!range) return null;
 const body = String(bodyText || '');
 // The name is the line just above the guest's avatar link; the "Respond to X's ..."
 // heading (upper-cased in the text part) and the snippet are fallbacks.
-let guestName = ((/\n([^\n[\]]{1,60}?)\s*\n+\s*\[https?:[^\]]*AVATAR/.exec(body) || [])[1] || '').trim();
+// In the newer layout the name is in the subject, or (upper-cased) on the same line as that link.
+let guestName = sm.guest || titleCase(((/\n([^\n[\]]{1,60}?) https?:\S*AVATAR/.exec(body) || [])[1] || '').trim());
+if (!guestName) guestName = ((/\n([^\n[\]]{1,60}?)\s*\n+\s*\[https?:[^\]]*AVATAR/.exec(body) || [])[1] || '').trim();
 if (!guestName) guestName = ((/Respond to (.+?)'s (?:request|enquiry)/i.exec(decodeEntities(snippet)) || [])[1] || '').trim();
 if (!guestName) guestName = titleCase(((/RESPOND TO (.+?)[’']S (?:REQUEST|ENQUIRY)/.exec(body) || [])[1] || '').trim());
 const reviewsMatch = /(\d+)\s+reviews?\b/i.exec(body.slice(0, 1500));
@@ -87,7 +105,7 @@ return {
 kind,
 listingId: listing ? listing.id : '',
 airbnbListingId,
-listingTitle: sm[2].trim(),
+listingTitle: sm.title,
 checkin: range.checkin,
 checkout: range.checkout,
 guests: guestsMatch ? Number(guestsMatch[1]) + (guestsMatch[2] ? Number(guestsMatch[2]) : 0) : null,
@@ -95,8 +113,8 @@ guestName,
 guestReviews: reviewsMatch ? Number(reviewsMatch[1]) : (newMember ? 0 : null),
 identityVerified: /Identity verified/i.test(body),
 guestCity: cityMatch ? cityMatch[1].trim() : '',
-nightlyRate: num((/rate of £\s*([\d,]+(?:\.\d+)?)\s*per night/i.exec(body) || [])[1]),
-payout: num((/payout for this\s+reservation is £\s*([\d,]+(?:\.\d+)?)/i.exec(body) || [])[1]),
+nightlyRate: num((/rate of £\s*([\d,]+(?:\.\d+)?)\s*per night/i.exec(body) || /\d+\s+nights?\s+x\s+£\s*([\d,]+(?:\.\d+)?)/i.exec(body) || [])[1]),
+payout: num((/payout for this\s+reservation is £\s*([\d,]+(?:\.\d+)?)/i.exec(body) || /POTENTIAL EARNINGS[\s\S]{0,600}?TOTAL \(GBP\)\s*£\s*([\d,]+(?:\.\d+)?)/i.exec(body) || [])[1]),
 confirmationCode: (/reservations\/details\/(HM[A-Z0-9]+)/.exec(body) || [])[1] || '',
 airbnbThreadId: (/hosting\/thread\/(\d+)/.exec(body) || [])[1] || '',
 receivedAt: receivedAt || '',
@@ -108,19 +126,19 @@ receivedAt: receivedAt || '',
 async function readSearch(query, limit) {
 const { fetchMailSearches, getMessageDetail } = await import('../googlemail.js');
 const sections = await fetchMailSearches([{ kind: 'query', value: query, maxDays: 0, maxEvents: limit }], limit);
-if (!Array.isArray(data.prefs.bookingRequestsSkipped)) data.prefs.bookingRequestsSkipped = [];
-const skipped = new Set(data.prefs.bookingRequestsSkipped);
+// The old saved skip list held emails an earlier build couldn't read for good: drop it.
+delete data.prefs.bookingRequestsSkipped;
 const known = new Set((data.bookingRequests || []).map((r) => r.messageId));
 let added = 0;
 let unmatchedListing = 0;
 for (const m of sections[0]?.messages || []) {
-if (known.has(m.id) || skipped.has(m.id)) continue;
-if (!SUBJECT_RE.test(String(m.subject || '').trim())) { skipped.add(m.id); continue; }
+if (known.has(m.id) || unreadEmails.has(m.id) || COPY_RE.test(m.subject || '')) continue;
+if (!readSubject(m.subject)) { unreadEmails.set(m.id, m.subject || ''); continue; }
 let detail;
 try { detail = await getMessageDetail(m.id); } catch (err) { console.error('Booking request email fetch failed:', err); continue; }
 const receivedAt = new Date(m.date).toISOString();
 const parsed = parseRequestEmail({ subject: m.subject, bodyText: detail.bodyText, snippet: m.snippet, receivedAt });
-if (!parsed) { skipped.add(m.id); continue; }
+if (!parsed) { unreadEmails.set(m.id, m.subject || ''); continue; }
 if (!parsed.listingId) unmatchedListing++;
 const { listingTitle, ...fields } = parsed;
 // The id comes from the Gmail message, so two devices (or two runs) reading the same email
@@ -129,7 +147,6 @@ data.bookingRequests.push(blankBookingRequest({ ...fields, id: `req-${m.id}`, me
 known.add(m.id);
 added++;
 }
-data.prefs.bookingRequestsSkipped = [...skipped];
 // v953: a new enquiry is demand the projection should see.
 if (added) import('./bookingprojection.js').then((m) => m.refreshProjection()).catch(() => {});
 return { added, unmatchedListing };
@@ -382,6 +399,7 @@ const waiting = waitingList;
 el.innerHTML = `<summary>Requests and enquiries <span class="settings-note" style="margin:0;">${waiting.length ? `${waiting.length} waiting${open.length > waiting.length ? ', ' : ''}` : ''}${open.length ? `${open.length > waiting.length || !waiting.length ? `${open.length} ` : ''}for upcoming dates` : ''}</span> <button class="sync-btn sm inline" type="button" data-bkreq-sim title="Open the booking simulator: on the newest request still waiting for an answer, or blank if there is none">Simulate</button></summary>
 <div class="settings-note" style="margin:4px 0 6px;">Every booking request and enquiry read from your inbox, including the ones that never became stays: the demand the booking evaluator learns from. ${escapeHtml(summary)}</div>
 <div class="bkreq-list">${waiting.map((q) => requestRowHtml(q, stayChipHtml, directs)).join('') || '<div class="settings-note" style="margin:0;">Nothing waiting for an answer.</div>'}</div>
+${unreadEmails.size ? `<div class="settings-note" style="margin:6px 0 0;"><b>Couldn't read ${unreadEmails.size} Airbnb email${unreadEmails.size === 1 ? '' : 's'}</b> that look${unreadEmails.size === 1 ? 's' : ''} like a request or enquiry: ${[...unreadEmails].slice(0, 5).map(([id, subject]) => `${escapeHtml(subject || 'No subject')} <span class="bkreq-mail" data-bkreq-open="${escapeHtml(id)}" title="Read the email">&#9993;</span>`).join('; ')}</div>` : ''}
 ${decided.length ? `<details style="margin-top:6px;"><summary class="settings-note" style="margin:0;cursor:pointer;">Answered, upcoming dates (${decided.length})</summary><div class="bkreq-list">${decided.map((q) => requestRowHtml(q, stayChipHtml, directs)).join('')}</div></details>` : ''}
 ${past.length ? `<details style="margin-top:6px;"><summary class="settings-note" style="margin:0;cursor:pointer;">Earlier (${past.length})</summary><div class="bkreq-list">${past.slice(0, 200).map((q) => requestRowHtml(q, stayChipHtml, directs)).join('')}</div></details>` : ''}
 <div class="sync-row" style="margin-top:8px;align-items:center;">
