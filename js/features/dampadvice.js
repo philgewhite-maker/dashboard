@@ -232,6 +232,8 @@ return { ...r, options, trend, stuck, later };
 render();
 computeShowers();
 renderShowers();
+computeMvhr(now);
+renderMvhr();
 const sig = JSON.stringify(advice.map((a) => [a.name, Math.round(a.rh), a.stuck, a.options.map((o) => o.kind)]));
 if (sig !== lastSig) { lastSig = sig; window.dispatchEvent(new CustomEvent('damp-updated')); }
 }
@@ -358,6 +360,89 @@ ${r.events.length ? `<ul class="damp-opts">${r.events.map((e) => `<li><strong>${
 </div>`).join('')}<div class="damp-foot">From the NAS's 10-minute log of the last two days. Measured against the water in the ${escapeHtml(showerRows[0].ref || 'room before the shower')} air, which replaces it. A lower bound: wet towels and surfaces keep adding water as it clears. Heat falling much faster than water points at that. ${PART_F_LS} l/s is the Building Regulations minimum for a bathroom on whole-house ventilation, on boost.</div></details>`;
 }
 
+// ---- MVHR unit readout: sensors named "MVHR outdoor/intake/extract/supply" (or "Duct ...") during a test ----------
+// Water is compared in g/m³, not RH, so temperature differences between the ducts don't distort it. Thresholds sit
+// above what two Govee sensors can disagree by (about ±0.3° and ±3% RH, so roughly ±0.5 g/m³ indoors).
+const ROLES = [['outdoor', 'Outdoor', /outdoor|outside/i], ['intake', 'Intake (at the unit)', /intake|fresh/i], ['supply', 'Supply (at a grille)', /supply/i], ['extract', 'Extract (at the unit)', /extract|stale/i]];
+const WET_G = 0.7, WARM_C = 1.5;
+const AVG_H = 6;
+const roleOf = (sensor) => (isDuctSensor(sensor) ? (ROLES.find(([, , re]) => re.test(sensor.name || '')) || [])[0] || null : null);
+
+// v: {outdoor?, intake?, supply?, extract?: {t, rh}}; flowLs: the unit's airflow in l/s, or 0. Pure, for the self-test.
+function mvhrRead(v, flowLs) {
+const g = (x) => rho(x.t, x.rh) * 1000;
+const f = [];
+const { outdoor: o, intake: i, supply: s, extract: e } = v;
+if (o && i) {
+const dt = i.t - o.t, dg = g(i) - g(o);
+if (dg > WET_G) f.push({ bad: true, text: `Intake air holds ${dg.toFixed(1)} g/m³ more water than outdoor air${dt > WARM_C ? ` and is ${dt.toFixed(1)}° warmer` : ''}: used air is probably getting back in, either at the outside grilles (exhaust too close to intake) or through a leak from the extract side.` });
+else if (dt > WARM_C) f.push({ warn: true, text: `Intake air is ${dt.toFixed(1)}° warmer than outdoors with the same water in it: the intake duct is taking heat from the flat on its way in. Check its insulation. A warm intake can also tip the unit into summer bypass, and in cold weather the outer end of that duct may gather condensation.` });
+else f.push({ text: `Intake air matches outdoor air (${dt >= 0 ? '+' : ''}${dt.toFixed(1)}°, ${dg >= 0 ? '+' : ''}${dg.toFixed(1)} g/m³).` });
+}
+if (i && s && e && e.t - i.t > 3) {
+const eff = (s.t - i.t) / (e.t - i.t);
+const cold = o ? o.t : i.t;
+if (eff < 0.2) f.push({ warn: cold < 15, text: `Almost no heat recovered (${Math.round(eff * 100)}%): the unit looks to be in bypass.${cold < 15 ? ` At ${deg(cold)} outside it shouldn't need to be.` : ''}` });
+else f.push({ warn: eff < 0.6, text: `Heat recovery ${Math.round(eff * 100)}% (a healthy unit manages about 75 to 90%).${o && e.t - o.t > 3 ? ` Counting the intake duct from outdoors: ${Math.round(((s.t - o.t) / (e.t - o.t)) * 100)}%.` : ''}` });
+}
+if (i && s) {
+const dg = g(s) - g(i);
+if (dg > WET_G) f.push({ bad: true, text: `Supply air holds ${dg.toFixed(1)} g/m³ more water than the intake: either the core recovers moisture by design (an "enthalpy" core), or used air is leaking into the supply side. Either way, water you extract is coming back.` });
+else f.push({ text: `Supply carries no more water than the intake (${dg >= 0 ? '+' : ''}${dg.toFixed(1)} g/m³): nothing being sent back in.` });
+}
+let water = null, heatW = null;
+const sIn = s || i; // without a supply sensor, the intake's water stands in (the same unless the core recovers moisture)
+if (flowLs > 0 && e && sIn) {
+water = ((flowLs * 3.6 * 24) * (g(e) - g(sIn))) / 1000; // L/day, assuming supply and extract flows are balanced
+heatW = s ? flowLs * 1.2 * 1.005 * (e.t - s.t) : null;
+f.push({ text: `At ${flowLs} l/s it is taking about ${water.toFixed(1)} L of water a day out of the flat (the dehumidifier manages roughly 2 to 3 L on High), ${heatW != null ? `and ${Math.round(heatW)} W of heat with it` : 'measured against the intake, as there is no supply sensor yet'}.` });
+}
+return { findings: f, water, heatW, g: Object.fromEntries(Object.entries(v).filter(([, x]) => x).map(([k, x]) => [k, g(x)])) };
+}
+
+let mvhr = null;
+let mvhrOpen = false;
+function computeMvhr(now = Date.now()) {
+const sensors = ((data.climateReading && data.climateReading.sensors) || []).filter(roleOf);
+if (!sensors.length) { mvhr = null; return; }
+const by = {};
+sensors.forEach((x) => { const r = roleOf(x); if (r && !by[r]) by[r] = x; });
+// Average the last AVG_H hours of steps where every placed sensor has a reading; otherwise use the latest readings.
+const series = (log && log.series) || {};
+const cols = Object.entries(by).map(([r, x]) => [r, series[`govee:${x.id}`]]);
+let v = {}, basis = 'latest readings';
+if (log && cols.every(([, sr]) => sr && Array.isArray(sr.rh))) {
+const n = cols[0][1].rh.length, back = Math.round((AVG_H * 3600) / log.step);
+const sums = {}; let k = 0;
+for (let j = Math.max(0, n - back); j < n; j++) {
+if (!cols.every(([, sr]) => num(sr.temp[j]) && num(sr.rh[j]))) continue;
+k++;
+cols.forEach(([r, sr]) => { sums[r] = sums[r] || { t: 0, rh: 0 }; sums[r].t += Number(sr.temp[j]); sums[r].rh += Number(sr.rh[j]); });
+}
+if (k >= 3) { Object.entries(sums).forEach(([r, x]) => { v[r] = { t: x.t / k, rh: x.rh / k }; }); basis = `average of the last ${Math.round((k * log.step) / 3600 * 10) / 10} h of readings taken together`; }
+}
+if (!Object.keys(v).length) Object.entries(by).forEach(([r, x]) => { if (num(x.tempC) && num(x.rh)) v[r] = { t: Number(x.tempC), rh: Number(x.rh) }; });
+// No outdoor sensor: the weather service's reading for the area, if fetched.
+let outSrc = by.outdoor ? 'sensor' : '';
+if (!v.outdoor && outdoor && outdoor.now && now - outdoor.at < 3 * 3600e3) { v.outdoor = { t: outdoor.now.temp, rh: outdoor.now.rh }; outSrc = 'weather'; }
+const flow = Number((data.prefs || {}).mvhrFlowLs) || 0;
+mvhr = { v, basis, outSrc, flow, ...mvhrRead(v, flow) };
+}
+
+function renderMvhr() {
+const el = document.getElementById('climate-mvhr');
+if (!el || el.contains(document.activeElement)) return;
+el.hidden = !mvhr;
+if (!mvhr) { el.innerHTML = ''; return; }
+const rows = ROLES.filter(([r]) => mvhr.v[r]).map(([r, label]) => `<tr><td>${label}${r === 'outdoor' && mvhr.outSrc === 'weather' ? ' <span class="cc-muted">(weather service)</span>' : ''}</td><td>${deg(mvhr.v[r].t)}</td><td>${Math.round(mvhr.v[r].rh)}%</td><td>${mvhr.g[r].toFixed(1)}</td></tr>`).join('');
+const missing = ROLES.filter(([r]) => !mvhr.v[r]).map(([, l]) => l.split(' (')[0].toLowerCase());
+el.innerHTML = `<details class="damp-shower"${mvhrOpen ? ' open' : ''}><summary>MVHR unit</summary>
+<div class="climate-table-wrap"><table class="climate-table damp-kit"><thead><tr><th>Air</th><th>Temp</th><th>RH</th><th>Water g/m³</th></tr></thead><tbody>${rows}</tbody></table></div>
+<ul class="damp-opts">${mvhr.findings.map((x) => `<li class="${x.bad ? 'damp-bad' : x.warn ? 'damp-warn' : ''}">${escapeHtml(x.text)}</li>`).join('')}</ul>
+<div class="sync-row damp-prices"><label>Unit airflow <input type="number" min="0" max="500" step="1" data-mvhr-flow value="${mvhr.flow || ''}"> l/s</label><span class="cc-muted">(m³/h ÷ 3.6) for how much water and heat it moves</span></div>
+<div class="damp-foot">From the ${escapeHtml(mvhr.basis)}.${missing.length ? ` Not placed yet: ${escapeHtml(missing.join(', '))}.` : ''} Sensors named &ldquo;MVHR&rdquo; or &ldquo;Duct&rdquo; plus outdoor, intake, supply or extract.</div></details>`;
+}
+
 // ---- showing it --------------------------------------------------------------------------------
 const clockAt = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 function trendText(a) {
@@ -413,6 +498,19 @@ panel.addEventListener('toggle', (e) => {
 const k = e.target.dataset && e.target.dataset.dampWhy;
 if (k) { if (e.target.open) openWhy.add(k); else openWhy.delete(k); }
 }, true);
+const mv = document.getElementById('climate-mvhr');
+if (mv) {
+mv.addEventListener('toggle', (e) => { if (e.target.classList.contains('damp-shower')) mvhrOpen = e.target.open; }, true);
+mv.addEventListener('change', (e) => {
+const box = e.target.closest('[data-mvhr-flow]');
+const v = box && Number(box.value);
+if (!box || !(v >= 0 && v <= 500)) return;
+data.prefs.mvhrFlowLs = v || null;
+queueSave();
+box.blur();
+compute();
+});
+}
 const shower = document.getElementById('climate-shower');
 if (shower) {
 shower.addEventListener('change', (e) => {
@@ -509,7 +607,16 @@ ok('shower: one found', d.length === 1, d.length);
 ok('shower: air changes recovered', d[0] && Math.abs(d[0].ach - 1.85) < 0.1, d[0] && d[0].ach);
 ok('shower: heat falls faster than water', d[0] && d[0].tempHalfMin < d[0].halfMin, d[0] && [d[0].halfMin, d[0].tempHalfMin]);
 ok('shower: none in a flat series', showerDecays(refS, null, 600).length === 0);
+// MVHR: an intake warmed by the duct only, a working core, a balanced 30 l/s.
+let mv = mvhrRead({ outdoor: { t: 5, rh: 90 }, intake: { t: 12, rh: 56 }, supply: { t: 18, rh: 39 }, extract: { t: 21, rh: 60 } }, 30);
+ok('mvhr: warm intake, same water: duct heat gain', /taking heat from the flat/.test(mv.findings[0].text), mv.findings[0].text);
+ok('mvhr: heat recovery worked out', /Heat recovery 67%/.test(mv.findings[1].text), mv.findings[1].text);
+ok('mvhr: no water sent back', /nothing being sent back/.test(mv.findings[2].text), mv.findings[2].text);
+ok('mvhr: water moved per day', mv.water > 11 && mv.water < 15, mv.water); // 30 l/s × 86.4 × 5 g/m³
+mv = mvhrRead({ outdoor: { t: 5, rh: 90 }, intake: { t: 14, rh: 80 }, supply: { t: 14.2, rh: 80 }, extract: { t: 21, rh: 60 } }, 0);
+ok('mvhr: wetter intake: used air getting back in', mv.findings[0].bad && /getting back in/.test(mv.findings[0].text), mv.findings[0].text);
+ok('mvhr: bypass spotted in the cold', /bypass/.test(mv.findings[1].text) && mv.findings[1].warn, mv.findings[1].text);
 return res;
 }
 
-export { initDampAdvice, dampAdvice, showForTest, selfTest, showerDecays };
+export { initDampAdvice, dampAdvice, showForTest, selfTest, showerDecays, mvhrRead };

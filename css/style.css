@@ -4819,6 +4819,8 @@ background:var(--slate-bg);color:var(--slate);
 .damp-prices input{width:5em;margin-left:4px;}
 .damp-shower>summary{cursor:pointer;font-weight:600;margin:0 0 6px;}
 .damp-shower input{width:4.5em;}
+.damp-opts li.damp-bad{color:var(--red);}
+.damp-opts li.damp-warn{color:var(--amber);}
 
 /* Room humidity + climate history (climate.js) */
 .heat-rh{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);flex:0 0 auto;min-width:2.6em;text-align:right;}
