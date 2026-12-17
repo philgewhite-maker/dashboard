@@ -1,13 +1,13 @@
 {
   "_about": "Machine-readable twin of docs/data-model.html. js check: import('./docs/check-model.js') from the live site's console. Update when state.js gains/changes a key or a reference.",
-  "verifiedAgainst": "v1033",
+  "verifiedAgainst": "v1048",
   "groups": {
     "people": ["connections","telegramThreads","telegramUnclaimed","pendingImports","importStatus","flagRules","flagRulesSeeded","ratingCategories","reachOutStageDays","dayQueue","myCity","myName","myPhone","myEmail","myAddress"],
     "work": ["tasks","taskContexts","captureInbox","captureDrafts","agentInbox","businessIdeas","enhancementIdeas","readingList","jobs","habits","goals"],
     "planner-travel": ["trips","plannerEntries","plannerActivities","plannerExtraDays","packingModules","packingModulesSeeded","leaveYears","catSittingVisits","marriottAvailability","calendars","calendarStatus","schoolCalendarUpdates","childArrangements","marriottPoints"],
     "letting": ["hotelPrices","priceLedger","airbnbListings","airbnbReservations","airbnbCleaners","airbnbCleanerEvents","airbnbCleanerBlocks","airbnbBlocks","wifiDevices","wifiVisits","wifiPulledAt","airbnbKeys","airbnbKeyAssignments","airbnbRateProposals","bookingRequests","bookingProjections","bookingHindcast","airbnbEarnings","airbnbSyncStatus","airbnbCleanerSyncStatus","lettingLedger","loans"],
     "money": ["providers","financeAccounts","subscriptions","subscriptionLeads","subscriptionScanRules","switchOffers","switchOffersHistory","accountValueReviews","cassParticipants","annualPerks","cashbackRates","cashbackTracked","ebayResaleEstimates","ticker","tickerCache","proxyRefusals","apOrders","apOrdersLastCheckedAt","apRefundsLastCheckedAt","inventory","setCompletionFinds","moneyPlan"],
-    "loyalty-vouchers": ["vouchers","loyaltyPrograms","loyaltyBalances","loyaltyLabelKinds","loyaltyProgramsSeeded","loyaltyProgramsSeededV2","loyaltyProgramsSeededV3","loyaltyProgramsSeededV4","loyaltyProgramsSeededV5","loyaltyProgramsSeededV6","loyaltyContentFiltersSeeded","loyaltyLogosSeeded","loyaltyQuidcoTrackedFilterSeeded","voucherProviderBackfilled","providersConsolidated"],
+    "loyalty-vouchers": ["vouchers","loyaltyPrograms","loyaltyBalances","loyaltyLabelKinds","loyaltyProgramsSeeded","loyaltyProgramsSeededV2","loyaltyProgramsSeededV3","loyaltyProgramsSeededV4","loyaltyProgramsSeededV5","loyaltyProgramsSeededV6","loyaltyContentFiltersSeeded","loyaltyQuidcoTrackedFilterSeeded","voucherProviderBackfilled","providersConsolidated"],
     "media-home": ["heatingReading","climateReading","climateSensorZones","blindLastSent","mediaItems","mediaRecSources","mediaRecCandidates","books","kindleBooks","recipes","recipeRatingCategories","ingredientReference","ingredientAliases"],
     "health": ["healthDaily","renphoDaily","wellnessDaily"],
     "mail": ["mailSearches","mailTopics","mailRules","mailDismissed","mailLedger"],
