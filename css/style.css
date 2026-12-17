@@ -5450,3 +5450,16 @@ pre{overflow-x:auto;max-width:100%;}
   .tb-check{display:inline-flex;align-items:center;gap:6px;}
   .chart-legend-remove,.theme-toggle,.tick-toggle{min-width:28px;min-height:28px;}
 }
+@media (max-width:700px){
+  .tick-label,.tick-toggle,.week .lbl,.panel th,.account-card[data-loyalty-program] .loyalty-settings-summary h3,.expiry-badge,.mini-task-btn{font-size:11px;}
+}
+
+/* Search box on Settings and the Guide (js/pagesearch.js). */
+.page-search{margin:0 0 12px;}
+.page-search>input{width:100%;box-sizing:border-box;}
+.page-search-results:not(:empty){margin-top:6px;max-height:60vh;overflow-y:auto;border:1px solid var(--line);border-radius:8px;}
+.page-search-results>.settings-note{padding:10px 12px;margin:0;}
+.page-search-hit{display:flex;flex-direction:column;gap:2px;width:100%;padding:9px 12px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:14px;text-align:left;cursor:pointer;}
+.page-search-hit:last-child{border-bottom:0;}
+.page-search-hit:hover,.page-search-hit:focus-visible{background:var(--paper);}
+.page-search-where,.page-search-text{font-size:12px;color:var(--muted);overflow-wrap:anywhere;}

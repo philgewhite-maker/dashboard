@@ -25,6 +25,7 @@ import { loadData, setSaveStatusHandler, setExternalUpdateHandler, flushSave } f
 import { renderAll, renderTab, prewarmStaleTabs } from './render-all.js';
 import { whenQuiet } from './drafts.js';
 import { switchTab, setTabRenderer } from './tabs.js';
+import { initPageSearch } from './pagesearch.js';
 import { initHabitForm } from './features/habits.js';
 import { initHeating } from './features/heating.js';
 import { initClimate } from './features/climate.js';
@@ -158,6 +159,7 @@ if (card) setCardCollapsed(card, !card.classList.contains('card-collapsed'));
 
 function initTabs() {
 initPanelCollapse();
+initPageSearch();
 document.querySelectorAll('[data-tab-btn]').forEach((btn) => {
 btn.addEventListener('click', () => switchTab(btn.dataset.tabBtn));
 });

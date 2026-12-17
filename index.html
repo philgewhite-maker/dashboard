@@ -19,7 +19,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1049</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1050</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -3520,7 +3520,7 @@ Photos added before task attachments existed live only on the device that added 
 </div>
 </details>
 
-<details class="settings-item">
+<details class="settings-item" id="backup-settings">
 <summary><h3>Backup</h3></summary>
 <div class="settings-block">
 <div class="backup-row">
@@ -4156,7 +4156,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="panel-head">
 <h2><span class="dot sage"></span>Guide</h2>
 </div>
-<div class="settings-note" style="margin:0 0 14px;">How to get things done, tab by tab. Each section is a set of "How do I &hellip;?" questions with the steps. The book icon (&#128214;) in a panel heading jumps to that panel's part of the guide.</div>
+<div class="settings-note" style="margin:0 0 14px;">How to get things done, tab by tab. Each section is a set of "How do I &hellip;?" questions with the steps. The book icon (&#128214;) in a panel heading jumps to that panel's part of the guide. The search box here and at the top of Settings looks through both: press a result and that section opens.</div>
 
 <div class="settings-pill-row">
 <span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-tasks">Tasks</span>
@@ -5459,6 +5459,38 @@ Finds connections whose cover photo is missing or is really just the small place
 </div>
 </details>
 
+<details class="settings-subgroup" id="guide-property-requests">
+<summary>Booking requests and enquiries</summary>
+
+<div class="guide-task">
+<div class="guide-q">How do I decide whether to accept a request?</div>
+<ol class="guide-steps">
+<li>Open <strong>Requests and enquiries</strong> in the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#airbnb-panel">Airbnb panel</span>. Every request and enquiry email in your inbox is listed, including ones that never became stays.</li>
+<li>Press <strong>Evaluate</strong> beside it. The evaluator compares taking the booking with what those nights might otherwise earn. <strong>Simulate</strong> tries dates nobody has asked for.</li>
+<li>Answer the guest on Airbnb, then record it: <strong>I accepted it</strong> or <strong>I declined it</strong>. The app does not answer the guest for you.</li>
+</ol>
+<div class="guide-tip">Its assumptions are under <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#booking-evaluator-settings">Settings &rarr; Booking evaluator</span>.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">Why does an enquiry say pre-approved and not accepted?</div>
+<ol class="guide-steps">
+<li>An enquiry is a question, not a booking, so Airbnb only lets you pre-approve it. Press <strong>I pre-approved it</strong>.</li>
+<li>It stays open until the guest books, then becomes a stay at the next Sync. If they have not booked after a week it is marked not booked.</li>
+</ol>
+<div class="guide-tip">The payout in an enquiry email leaves out your top-rated-guest discount, so the app takes that off when it applies.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">What if an enquiry is missing?</div>
+<ol class="guide-steps">
+<li>Press <strong>Read past requests from the inbox</strong> at the foot of the list. It is safe to press again.</li>
+<li>An email that looks like a request but can't be read is named in the same list, with a button to open it.</li>
+</ol>
+</div>
+
+</details>
+
 <details class="settings-subgroup" id="guide-finances-letting">
 <summary>Letting income &amp; owner reports</summary>
 
@@ -5559,6 +5591,31 @@ Finds connections whose cover photo is missing or is really just the small place
 <li><strong>Average night rate by listing</strong> is gross minus the cleaning cost, divided by nights. Set what one clean costs in <strong>Cleaning cost &pound;</strong> (it's charged once per stay, plus once more per full 7 nights). <strong>Average</strong> draws a line per listing; <strong>High / Low / Avg</strong> draws a candle per room per month, with occupancy below.</li>
 </ol>
 </div>
+</details>
+
+<details class="settings-subgroup" id="guide-property-home">
+<summary>Heating and blinds</summary>
+
+<div class="guide-task">
+<div class="guide-q">How do I change the heating in a room?</div>
+<ol class="guide-steps">
+<li>Open <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#heating-panel">Property &rarr; Climate</span>. Each room shows its temperature and what it is set to.</li>
+<li><strong>On</strong> takes a room out of standby and back to its schedule.</li>
+<li><strong>Standby</strong> turns a room off until you switch it back on. It does not come back by itself.</li>
+<li><strong>Skip to next</strong> sets the next scheduled temperature now and then carries on with the schedule. The question shows the temperature and time when they are known.</li>
+<li><strong>Boost</strong> holds a temperature for a set time. <strong>Cancel boost</strong> ends it early.</li>
+</ol>
+<div class="guide-tip">At night the next scheduled temperature is usually the warmer morning one, so <strong>Skip to next</strong> then turns the heating up. These buttons go through the home agent on the NAS, so they need it running. <strong>History</strong> charts temperature and humidity.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">How do I move the blinds?</div>
+<ol class="guide-steps">
+<li>Open <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#blinds-panel">Property &rarr; Blinds</span> and press a button beside the blind. The last command you sent is marked.</li>
+<li>If a blind is missing, press <strong>Refresh</strong>.</li>
+</ol>
+</div>
+
 </details>
 
 <details class="settings-subgroup" id="guide-finances-loans">
@@ -5662,6 +5719,16 @@ Finds connections whose cover photo is missing or is really just the small place
 <li>Add subtasks there ("book parking", "buy euros"). They stay in your normal task lists and the trip's project holds them together.</li>
 </ol>
 </div>
+<div class="guide-task">
+<div class="guide-q">How do I stop a contact visit getting its own draft trip?</div>
+<ol class="guide-steps">
+<li>If you have already planned a trip in those dates, the draft shows <strong>Already planned?</strong> Press <strong>That's this visit</strong> beside your trip. The draft goes and your trip is linked.</li>
+<li>If your trip is something else, press <strong>Not a contact visit</strong>.</li>
+<li>You can change this later on your own trip, under <strong>Contact visit</strong>.</li>
+</ol>
+<div class="guide-tip">Tick <strong>At home (our own rooms)</strong> for a stay in your own lettings. Booking requests that clash with it are then flagged.</div>
+</div>
+
 </details>
 
 <details class="settings-subgroup" id="guide-travel-legs">
@@ -7848,6 +7915,22 @@ Finds connections whose cover photo is missing or is really just the small place
 </div>
 </details>
 
+<details class="settings-subgroup" id="guide-media-kindle">
+<summary>Kindle books for the family</summary>
+
+<div class="guide-task">
+<div class="guide-q">How do I get a book onto someone's Kindle?</div>
+<ol class="guide-steps">
+<li>In <span class="inline-goto-link" data-goto-tab="media" data-goto-target="#kindle-panel">Kindle books</span>, type the title, pick who asked and press <strong>Log request</strong>.</li>
+<li>Open the request to find the book: on the NAS, or a free copy with <strong>Free classic?</strong> Press <strong>Use this</strong> on the right one.</li>
+<li>Check the cover, the sample and the line saying whether the file is well-formed, then press <strong>Send to Kindle&hellip;</strong></li>
+<li>If it got there another way, choose <strong>Got there another way&hellip;</strong> so it isn't sent twice.</li>
+</ol>
+<div class="guide-tip">The first time, follow the setup steps at the bottom of the panel. Sending uses your Gmail, and finding books on the NAS needs the home agent.</div>
+</div>
+
+</details>
+
 <details class="settings-subgroup" id="guide-media-reading">
 <summary>Reading list</summary>
 <div class="guide-task">
@@ -7882,8 +7965,10 @@ Finds connections whose cover photo is missing or is really just the small place
 <p class="settings-note" style="margin:0 0 10px;">Settings is organised in three tiers, all collapsible: a coloured <strong>group</strong> (Account &amp; sync, Mail, AI features...) holds several <strong>items</strong>, and the odd item holds its own sub-groups below that &mdash; so only what you're actually looking at needs to be open. The pill row at the top of the Settings tab jumps straight to a group.</p>
 <p class="settings-note" style="margin:0 0 10px;"><strong>Sync:</strong> Account &amp; sync is where your data gets between devices &mdash; a self-hosted server (your own URL + secret, the main path this app is built around) or a Google Drive backup. Connections additionally gets its own lighter per-record sync once that's set up, running alongside the whole-document sync rather than instead of it.</p>
 <p class="settings-note" style="margin:0 0 10px;"><strong>API keys:</strong> a TMDb key (free) powers film/TV/catalogue lookups across Media and the recommendations check; an Anthropic key powers every AI feature &mdash; Smart capture, photo/screenshot import, title resolution, and the rest. Both live under AI features, stored only on this device.</p>
-<p class="settings-note" style="margin:0 0 10px;"><strong>Recently deleted:</strong> when another device deletes records from a list, this device keeps its own copy first (60 days, up to 3,000 rows). Open Settings &rarr; Account &amp; sync &rarr; Self-hosted sync &rarr; <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#record-store-settings">Record store (preview)</span>, press Check, and use <strong>Restore</strong> on a row or <strong>Restore all</strong> in the Recently deleted fold. Large deletions seen on this device are listed there too.</p>
-<p class="settings-note" style="margin:0;"><strong>Backups:</strong> Advanced &rarr; export/import a complete copy of your data as a file, independent of whichever sync method you're using.</p>
+<p class="settings-note" style="margin:0 0 10px;"><strong>Recently deleted:</strong> when another device deletes records from a list, this device keeps its own copy first (60 days, up to 3,000 rows). Open Settings &rarr; Account &amp; sync &rarr; Self-hosted sync &rarr; <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#record-store-settings">Record store (preview)</span>, press <strong>Check record store</strong>, and use <strong>Restore</strong> on a row or <strong>Restore all</strong> in the Recently deleted fold. Large deletions seen on this device are listed there too.</p>
+<p class="settings-note" style="margin:0 0 10px;"><strong>Checking everything is safe:</strong> <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#record-store-settings">Record store (preview)</span> &rarr; <strong>Check record store</strong> compares this device with the server. <strong>Everything matches</strong> means nothing is missing on either side.</p>
+<p class="settings-note" style="margin:0 0 10px;"><strong>Backups:</strong> <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#backup-settings">Settings &rarr; Account &amp; sync &rarr; Self-hosted sync &rarr; Backup</span> saves or loads a complete copy as a file. <strong>Copies kept on this device</strong>, in the same place, holds one a day and one before anything that replaces a lot at once.</p>
+<p class="settings-note" style="margin:0;"><strong>Finding a setting:</strong> type a word or two in the search box at the top of Settings or the Guide. It looks through both.</p>
 </div>
 </details>
 
