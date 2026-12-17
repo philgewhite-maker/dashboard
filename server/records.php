@@ -84,7 +84,7 @@ $ALLOWED_ORIGINS = [
 
 // ---- End of configuration --------------------------------------------
 
-const RECORDS_VERSION = 3;
+const RECORDS_VERSION = 4;
 // Bulk-delete guard: more than this many deletes of one collection by one
 // device within the window, AND more than BULK_DELETE_SHARE of its live rows.
 const BULK_DELETE_MIN = 5;
@@ -636,6 +636,20 @@ $user = rec_user_for($provided, $SECRET);
 if ($user === null) rec_fail(401, 'Bad or missing sync secret');
 $device = rec_device_key($provided);
 $action = (string) ($_GET['action'] ?? '');
+
+// The oldest sync format allowed: the same floor file sync.php keeps (only
+// sync.php raises it; no file means no floor). An app build below it can
+// neither read nor write records, so old code can't put an old shape back.
+// A browser always sends Origin here. Tools that read or restore without one
+// (the NAS backup, the runbook's undelete/rollback) are not app builds.
+$minFormat = is_file(dirname(__DIR__) . '/dashboard-data.format')
+    ? max(0, (int) trim((string) @file_get_contents(dirname(__DIR__) . '/dashboard-data.format'))) : 0;
+$isApp = $origin !== '' || (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $action === '');
+if ($isApp && max(0, (int) ($_GET['format'] ?? 0)) < $minFormat) {
+    http_response_code(426);
+    echo json_encode(['error' => 'This copy of the dashboard is out of date for sync. Reload the page to update it.', 'minFormat' => $minFormat]);
+    exit;
+}
 
 try {
     $pdo = rec_open($STORE_FILE);

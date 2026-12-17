@@ -36,8 +36,11 @@ this.minFormat = minFormat;
 // The version of this build's sync code, sent as ?format= on every request. sync.php refuses (426) any request
 // below the lowest format it still allows. Raise this only when the document's shape changes in a way older
 // code would misread. 2: the collections read from the record store (recordsync.js flippedKeys) are left out
-// of the whole document, which an older build would read as empty lists.
-const SYNC_FORMAT = 2;
+// of the whole document, which an older build would read as empty lists. 3 (v1051): every build before it is shut
+// out, so the data-loss fixes up to v1046 are in all code that can still write; the record store checks it too.
+// How to ship a change every device needs: docs/two-stage-changes.md. An app rolled back to older code must keep
+// this number, as the server's floor never goes down.
+const SYNC_FORMAT = 3;
 // The lowest format the server allows, from its last reply: null until a reply says (an older sync.php never
 // does, and then nothing is left out of the document). Kept in localStorage so a push before this session's
 // first pull already knows.
@@ -50,9 +53,11 @@ if (!Number.isFinite(v)) return;
 serverMinFormat = v;
 try { localStorage.setItem(MIN_FORMAT_LS, String(v)); } catch (e) { /* in memory is enough for this session */ }
 }
-// Whether the server checks formats, so this build may leave record-store collections out of what it sends:
-// it raises the floor to SYNC_FORMAT on that same push, which shuts out older builds first.
+// Whether the server checks formats at all: the next push then raises its floor to SYNC_FORMAT.
 function serverHasFormatGate() { return serverMinFormat !== null; }
+// Has the server confirmed that nothing older than format `n` can read or write? Stage 2 of a change (writing the
+// new shape) waits for this; until then the build reads both shapes and goes on writing the old one.
+function formatReached(n) { return serverMinFormat !== null && serverMinFormat >= n; }
 function withQuery(url, params) {
 const q = Object.entries(params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
 return q ? `${url}${url.includes('?') ? '&' : '?'}${q}` : url;
@@ -240,5 +245,5 @@ return result;
 
 export {
 NotConfiguredError, ConflictError, UpdateRequiredError, SYNC_FORMAT,
-getConfig, isConfigured, getKnownRev, setKnownRev, pullRemote, pushRemote, probeRemoteRev, serverHasFormatGate,
+getConfig, isConfigured, getKnownRev, setKnownRev, pullRemote, pushRemote, probeRemoteRev, serverHasFormatGate, formatReached,
 };

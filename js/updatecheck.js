@@ -93,4 +93,4 @@ setInterval(check, EVERY_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 }
 
-export { initUpdateCheck, check as checkForUpdate, buildNum };
+export { busyEditing, initUpdateCheck, check as checkForUpdate, buildNum };

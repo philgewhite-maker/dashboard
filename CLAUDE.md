@@ -411,6 +411,12 @@ request: `sync.php` answers 426 below the floor kept in
 once. Bump `SYNC_FORMAT` (the next push raises the floor) whenever the
 document's shape changes in a way an older build would misread, e.g. a key
 it relies on stops being sent. A routine deploy does not need it.
+`records.php` checks the same floor.
+
+**Never plan a step that needs every device reloaded together** (the user
+can't do it). Anything older code would misread ships as a two-stage change:
+read both shapes, and write the new one only once `formatReached(N)`. Pattern
+and checklist: `docs/two-stage-changes.md`.
 
 ## Data model doc — keep it current
 

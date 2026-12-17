@@ -18,7 +18,7 @@
 import { bindStoreRestore } from './storerestore.js';
 import { data, setLocalChangeHandler, mergeChatLog, queueSave, flushSave, catchUpWithDisk } from '../state.js';
 import { kvGet, kvSet } from '../db.js';
-import { isConfigured, getConfig } from './selfhost.js';
+import { isConfigured, getConfig, SYNC_FORMAT } from './selfhost.js';
 import { COLLECTIONS, cleanIds, rowsOf, rowIndex, rowId, hashValue, rowLabel, NOT_YET, keyPlace, unregisteredKeys } from './collections.js';
 import { mergeValue } from './merge.js';
 import { whenQuiet } from '../drafts.js';
@@ -111,7 +111,7 @@ return url.replace(/\/sync\.php(\?.*)?$/, '/records.php');
 async function request(method, query, body) {
 const url = await recordsUrl();
 const { secret } = await getConfig();
-const res = await fetch(`${url}${query}`, {
+const res = await fetch(`${url}${query ? `${query}&` : '?'}format=${SYNC_FORMAT}`, {
 method,
 headers: { 'Content-Type': 'application/json', 'X-Sync-Secret': secret },
 body: body === undefined ? undefined : JSON.stringify(body),

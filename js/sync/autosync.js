@@ -12,12 +12,13 @@ import { offerBackup, backupOutcomePhrase } from '../backupgate.js';
 import { kvGet, kvSet, kvDeleteIf } from '../db.js';
 import { mergeDocuments } from './merge.js';
 import { redrawAfterRemote } from '../render-bus.js';
-import { ConflictError, NotConfiguredError, UpdateRequiredError, isConfigured, pullRemote, pushRemote, probeRemoteRev, serverHasFormatGate, setKnownRev, getKnownRev } from './selfhost.js';
+import { ConflictError, NotConfiguredError, UpdateRequiredError, isConfigured, pullRemote, pushRemote, probeRemoteRev, formatReached, setKnownRev, getKnownRev } from './selfhost.js';
 import { LockedError } from '../synccrypto.js';
 import { drainAgentStaging } from './agentstaging.js';
 import { flippedKeys } from './recordsync.js';
 import { takeCopy } from '../localcopies.js';
 import { isMachineWritten, COLLECTIONS } from './collections.js';
+import { busyEditing } from '../updatecheck.js';
 
 const PUSH_DEBOUNCE_MS = 2500;
 // Only fires while the tab is visible (see the visibilitychange handler), so
@@ -70,8 +71,13 @@ return ['connections', 'habits', 'goals', 'jobs', 'vouchers', 'businessIdeas',
 
 // sync.php refused this build as too old (selfhost.js UpdateRequiredError). Unsent edits are already on disk
 // (the sync-dirty marker survives a reload), so the page reloads itself once per session to pick up the new
-// build; if it is still refused after that, the status line says so with a reload link.
+// build; if it is still refused after that, the status line says so with a reload link. Never while something is
+// being typed: what is in an open box isn't saved yet, so the reload is offered instead.
 async function handleUpdateRequired() {
+if (busyEditing()) {
+setStatus('Sync paused: a newer version is needed. Finish what you are typing, then <a href="">reload</a>. Your changes are kept on this device.', 'error', { html: true });
+return;
+}
 let reloaded = false;
 try { reloaded = sessionStorage.getItem('sync-update-reload') === '1'; } catch (e) { reloaded = true; }
 if (!reloaded) {
@@ -107,10 +113,11 @@ await kvSet(BASE_KEY, jsonText);
 if (sigs) baseCache = { text: jsonText, sigs };
 } catch (err) { console.warn('Could not store the sync baseline:', err); }
 }
-// The collections left out of the whole document: those read from the record store, once sync.php checks
-// formats (selfhost.js serverHasFormatGate), which shuts out older builds that would read them as empty.
+// The collections left out of the whole document: those read from the record store, once sync.php has confirmed
+// that it shuts out older builds, which would read them as empty (selfhost.js formatReached).
 // Before that, everything is sent as it always was.
-function strippedKeys() { return serverHasFormatGate() ? flippedKeys() : []; }
+const STRIP_FORMAT = 3; // not SYNC_FORMAT: a later bump must not put the collections back for a while
+function strippedKeys() { return formatReached(STRIP_FORMAT) ? flippedKeys() : []; }
 // docSignatures() of a document as it goes to (or came from) the server: without the stripped collections.
 function outgoingSigs(doc) {
 const sigs = docSignatures(doc);
