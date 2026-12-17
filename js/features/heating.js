@@ -119,7 +119,13 @@ return mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60 ? `${mins % 60} min 
 function confirmText(name, ui) {
 if (ui.action === 'on') return `Switch ${name} on, back to its schedule?`;
 if (ui.action === 'off') return `Put ${name} on standby? It stays off until you press On or Skip to next.`;
-if (ui.action === 'next') return `Move ${name} to its next scheduled temperature now? The schedule then carries on.`;
+if (ui.action === 'next') {
+const n = ui.next;
+if (!n) return `Move ${name} to its next scheduled temperature now? At night that is the morning setting. The schedule then carries on.`;
+const z = findZone(name);
+const warmer = z && (z.standby || (z.target != null && n.temp > z.target));
+return `Move ${name} to ${degLabel(n.temp)} now, the setting due at ${n.at}${n.day ? ` on ${n.day}` : ''}?${warmer ? ' That is warmer than it is set to now.' : ''} The schedule then carries on.`;
+}
 if (ui.action === 'hold') return `Hold ${name} at ${degLabel(ui.temp)} for ${minutesLabel(ui.minutes)}?`;
 return `Cancel the boost on ${name}?`;
 }
@@ -136,7 +142,7 @@ const left = holdLeft(z.holdTime);
 html += `<div class="heat-holdline">Boost to ${degLabel(z.holdTemp != null ? z.holdTemp : z.target)}${left ? ` · ${left}` : ''}</div>`;
 }
 if (ui.pending) {
-html += '<div class="heat-ctl"><span class="sync-status busy">Sending…</span></div>';
+html += `<div class="heat-ctl"><span class="sync-status busy">${ui.asking ? 'Reading the schedule…' : 'Sending…'}</span></div>`;
 } else if (ui.mode === 'confirm') {
 html += `<div class="heat-ctl heat-confirm"><span>${escapeHtml(confirmText(name, ui))}</span>
 <button class="sync-btn sm inline" type="button" data-heat="yes" data-zone="${zAttr}">Yes</button>
@@ -187,6 +193,39 @@ if (!z) return 'nothing for this zone';
 return `${z.standby ? 'standby on' : 'standby off'} and ${z.hold ? `a hold at ${degLabel(z.holdTemp != null ? z.holdTemp : z.target)}` : 'no hold'}`;
 }
 
+// "Skip to next" says what it will set before asking. Each reading carries the next setting (agent 1.30); once that
+// moment has passed the agent is asked again. An older agent can't say, so the question is put without it.
+async function askNext(name) {
+const ui = uiOf(name);
+const z = findZone(name);
+if (z && z.next === undefined) { // a reading from an older agent: asking it would only be a wait
+Object.assign(ui, { mode: 'confirm', action: 'next', next: null, msg: '' });
+render();
+return;
+}
+if (z && z.next && currentReading().fetchedAt + z.next.inMinutes * 60000 > Date.now()) {
+Object.assign(ui, { mode: 'confirm', action: 'next', next: z.next, msg: '' });
+render();
+return;
+}
+Object.assign(ui, { mode: null, action: 'next', next: null, msg: '', pending: true, asking: true });
+render();
+try {
+ui.next = await run('heating.nextInfo', { zone: name }, { timeoutMs: 45000 });
+ui.mode = 'confirm';
+} catch (err) {
+if (/doesn't know the verb|Unknown verb/i.test((err && err.message) || String(err))) ui.mode = 'confirm';
+else {
+ui.msg = `Couldn't read the schedule: ${err instanceof AgentNotConfiguredError ? 'set up sync in Settings first' : shortReason(err)}`;
+ui.msgCls = 'zero';
+}
+} finally {
+ui.pending = false;
+ui.asking = false;
+}
+render();
+}
+
 async function applyAction(name) {
 const ui = uiOf(name);
 const { action, temp, minutes } = ui;
@@ -196,7 +235,7 @@ ui.msg = '';
 render();
 let verb = 'heating.cancelHold';
 let args = { zone: name };
-if (action === 'next') verb = 'heating.next';
+if (action === 'next') { verb = 'heating.next'; if (ui.next) args.expect = { temp: ui.next.temp, at: ui.next.at }; }
 // "Standby" means standby ON; "On" means standby off (back to its schedule).
 if (action === 'on' || action === 'off') { verb = 'heating.standby'; args = { zone: name, on: action === 'off' }; }
 if (action === 'hold') { verb = 'heating.hold'; args = { zone: name, temp, minutes }; }
@@ -205,7 +244,7 @@ const res = await run(verb, args, { timeoutMs: 45000 });
 const r = currentReading();
 if (r && res && res.zone) {
 const i = r.zones.findIndex((z) => z.zone === name);
-if (i >= 0) r.zones[i] = res.zone;
+if (i >= 0) r.zones[i] = { ...res.zone, next: r.zones[i].next };
 queueSave();
 }
 if (res && res.matched) {
@@ -250,10 +289,11 @@ if (ui.pending) return;
 const kind = btn.dataset.heat;
 const z = findZone(name);
 if (kind === 'yes') { applyAction(name); return; }
+if (kind === 'next') { askNext(name); return; }
 if (kind === 'no') ui.mode = null;
 else if (kind === 'boost') { ui.mode = 'boost'; ui.msg = ''; if (!ui.temp) ui.temp = z ? defaultBoostTemp(z) : 21; if (!ui.minutes) ui.minutes = 60; }
 else if (kind === 'boost-go') { ui.mode = 'confirm'; ui.action = 'hold'; }
-else if (kind === 'on' || kind === 'off' || kind === 'next' || kind === 'cancel-hold') { ui.mode = 'confirm'; ui.action = kind; ui.msg = ''; }
+else if (kind === 'on' || kind === 'off' || kind === 'cancel-hold') { ui.mode = 'confirm'; ui.action = kind; ui.msg = ''; }
 render();
 });
 }
