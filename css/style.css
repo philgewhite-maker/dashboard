@@ -5439,3 +5439,14 @@ input[data-gear]::-webkit-calendar-picker-indicator{display:block !important;opa
 .inv-search{margin:0 0 10px;padding:0 0 10px;border-bottom:1px solid var(--line);}
 .hs-dupe{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 10px;border:1px solid var(--line);border-radius:8px;}
 .hs-dupe-row{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;}
+
+/* Phones (v1049): nothing widens the page, and tick boxes are big enough to hit. */
+code{overflow-wrap:anywhere;}
+pre{overflow-x:auto;max-width:100%;}
+@media (max-width:700px){:has(> .limits-table){overflow-x:auto;}}
+@media (pointer:coarse){
+  input[type=checkbox],input[type=radio]{min-width:20px;min-height:20px;}
+  label:has(> input[type=checkbox]),label:has(> input[type=radio]){min-height:28px;}
+  .tb-check{display:inline-flex;align-items:center;gap:6px;}
+  .chart-legend-remove,.theme-toggle,.tick-toggle{min-width:28px;min-height:28px;}
+}
