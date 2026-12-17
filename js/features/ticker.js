@@ -32,6 +32,7 @@ import { travelStripPrograms, labelKindFor } from './loyaltybalances.js';
 import { matchBankLogo } from '../bankLogos.js';
 import { heatingAlerts, heatingOnZones } from './heating.js';
 import { humidityAlerts, machinesRunning, DAMP_RH, DRY_RH } from './climate.js';
+import { dampAdvice } from './dampadvice.js';
 import { allChecks as siteHealthChecks, reportCheck as reportSiteHealth } from './sitehealth.js';
 
 // How often the loyalty tile's own rotation advances (see tileFor's
@@ -557,10 +558,12 @@ return [{ id: 'auto-inv-incomplete', kind: 'inv-incomplete', auto: true, count: 
 function heatingAlertItems() {
 const temps = heatingAlerts(data.heatingReading);
 const on = heatingOnZones();
-const rh = humidityAlerts();
+const damp = dampAdvice();
+// A room with advice says more than the bare "damp" alert, so it replaces it.
+const rh = humidityAlerts().filter((h) => h.kind !== 'damp' || !damp.some((d) => d.room.toLowerCase() === h.room.toLowerCase()));
 const machines = machinesRunning();
-if (!temps.length && !on.length && !rh.length && !machines.length) return [];
-return [{ id: 'auto-climate', kind: 'climate', auto: true, temps, on, rh, machines }];
+if (!temps.length && !on.length && !rh.length && !machines.length && !damp.length) return [];
+return [{ id: 'auto-climate', kind: 'climate', auto: true, temps, on, rh, machines, damp }];
 }
 
 // Your own list plus the travel ones, with duplicates dropped: a trip to
@@ -797,6 +800,11 @@ item.temps.forEach((a) => {
 const word = a.kind === 'cold' ? 'cold' : 'hot';
 parts.push(`<span class="${a.kind === 'cold' ? 'tick-up' : 'tick-down'}">${escapeHtml(a.zone)} ${a.temp.toFixed(1)}° ${word}</span>`);
 lines.push(a.text);
+});
+(item.damp || []).forEach((d, i) => {
+// The most humid room says what to do; any others just their figure, to keep the tile short.
+parts.push(`<span class="${d.bad ? 'tick-down' : 'tick-flat'}">${escapeHtml(d.room)} ${Math.round(d.rh)}%${!i && d.first ? `: ${escapeHtml(d.stuck && d.second ? `${d.first.short}, or ${d.second.short}` : d.first.short)}` : ''}</span>`);
+lines.push(`${d.room} humidity ${Math.round(d.rh)}%${d.first ? `. 1: ${d.first.title}. ${d.first.stop}` : ''}${d.second ? ` 2: ${d.second.title}` : ''}${d.stuck ? ' (not falling)' : ''}`);
 });
 item.rh.forEach((h) => {
 parts.push(`<span class="tick-down">${escapeHtml(h.room)} ${Math.round(h.rh)}% ${h.kind}</span>`);
@@ -1225,6 +1233,7 @@ renderTicker();
 window.addEventListener('claude-usage-updated', renderTicker);
 window.addEventListener('heating-updated', renderTicker);
 window.addEventListener('climate-updated', renderTicker);
+window.addEventListener('damp-updated', renderTicker);
 // After first paint and the initial document pull, like the scheduled
 // syncs: a fetch into a half-loaded app just fails and caches nothing.
 setTimeout(() => refreshTicker(), 3000);

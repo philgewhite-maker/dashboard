@@ -19,7 +19,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1052</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1053</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -614,6 +614,7 @@
 <span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#climate-settings" title="Climate settings: which room each sensor is in">&#9881;</span>
 <span class="count-badge" id="heating-count"></span>
 </div>
+<div id="climate-advice" class="damp-advice" hidden></div>
 <div id="heating-list"></div>
 <div class="sync-row heat-foot">
 <span class="sync-status" id="heating-status"></span>
@@ -3601,6 +3602,8 @@ Photos added before task attachments existed live only on the device that added 
 <div class="settings-block">
 <div class="settings-note" style="margin:0 0 8px;">Which heating zone each Govee sensor sits in, so its humidity and temperature show on that zone's row on the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#heating-panel">Climate panel</span> and its line is paired with the thermostat's in History. A sensor with no zone gets its own row. With nothing chosen, a sensor is matched to a zone whose name contains its own, or the other way round.</div>
 <div id="climate-settings-body"><div class="empty">Not read yet: press Refresh on the Climate panel.</div></div>
+<div class="settings-note" style="margin:12px 0 6px;">What each room has, for the humidity advice on the <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#climate-advice">Climate panel</span>. First guesses come from the sensor names. Tick &ldquo;Dehumidifier nearby&rdquo; for the sensor closest to the hallway.</div>
+<div id="climate-damp-kit"></div>
 </div>
 </details>
 
@@ -5606,6 +5609,18 @@ Finds connections whose cover photo is missing or is really just the small place
 <li><strong>Boost</strong> holds a temperature for a set time. <strong>Cancel boost</strong> ends it early.</li>
 </ol>
 <div class="guide-tip">At night the next scheduled temperature is usually the warmer morning one, so <strong>Skip to next</strong> then turns the heating up. These buttons go through the home agent on the NAS, so they need it running. <strong>History</strong> charts temperature and humidity.</div>
+</div>
+
+<div class="guide-task">
+<div class="guide-q">A room is humid. What should I do?</div>
+<ol class="guide-steps">
+<li>When a sensor reads over 60%, <span class="inline-goto-link" data-goto-tab="property" data-goto-target="#heating-panel">Property &rarr; Climate</span> shows the best two things to do for that room, and the Climate tile in the ticker names the first.</li>
+<li>It compares opening the window, the AC's Dry Mode and the hallway dehumidifier, using the weather outside now.</li>
+<li>Each one says when to stop: a temperature or a humidity on that room's sensor, whichever comes first.</li>
+<li>If you are already doing the first and the humidity isn't falling, do the second.</li>
+<li>Set which rooms have a window, an AC unit or the dehumidifier nearby in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#climate-settings">Climate sensors</span>.</li>
+</ol>
+<div class="guide-tip">In cold weather an open window dries a room even when it is damp outside, but the humidity reading may not drop until the room warms up again. The advice says so when that applies.</div>
 </div>
 
 <div class="guide-task">

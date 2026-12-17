@@ -4803,6 +4803,19 @@ background:var(--slate-bg);color:var(--slate);
 .heat-msg.zero{color:var(--red);}
 .heat-foot{align-items:center;justify-content:space-between;margin-top:8px;}
 
+/* What to do about a humid room (dampadvice.js) */
+.damp-advice{margin:0 0 10px;font-size:13px;}
+.damp-advice[hidden]{display:none;}
+.damp-room{border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:6px;padding:8px 10px;margin:0 0 8px;}
+.damp-room.bad{border-left-color:var(--red);}
+.damp-head{font-variant-numeric:tabular-nums;}
+.damp-name{font-weight:600;}
+.damp-why summary{cursor:pointer;}
+.damp-opts{list-style:none;margin:6px 0;padding:0;display:grid;gap:8px;}
+.damp-why,.damp-foot{color:var(--muted);font-size:12px;}
+.climate-table.damp-kit{width:auto;}
+.climate-table.damp-kit td:not(:first-child){text-align:center;}
+
 /* Room humidity + climate history (climate.js) */
 .heat-rh{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);flex:0 0 auto;min-width:2.6em;text-align:right;}
 .heat-rh.humid{color:var(--amber);}
