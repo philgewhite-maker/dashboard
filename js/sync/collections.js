@@ -184,6 +184,30 @@ const s = String(raw);
 return ROW_ID_RE.test(s) ? s : `x.${Array.from(new TextEncoder().encode(s)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 190)}`;
 }
 
+// Ids go into page markup in hundreds of places, mostly without escaping, because the app's own never hold anything
+// but letters, digits and simple punctuation. One that arrives from the store, a backup file or the server with a
+// quote or an angle bracket in it was not made by the app, so those characters become "_" here, once, as records
+// come in. The same text always becomes the same id, so links between records still match. Changes `value` in place.
+const UNSAFE_ID_RE = /["'`<>]/;
+const ID_KEY_RE = /^id$|Ids?$/;
+const MAIL_MESSAGE_ID_RE = /^<[^\s<>"'`]+>$/; // an email's own Message-ID is written <like@this>
+function cleanId(v) {
+if (typeof v === 'string') return UNSAFE_ID_RE.test(v) && !MAIL_MESSAGE_ID_RE.test(v) ? v.replace(/["'`<>]/g, '_') : v;
+return Array.isArray(v) ? v.map(cleanId) : v;
+}
+function cleanIds(value) {
+if (Array.isArray(value)) { value.forEach(cleanIds); return value; }
+if (!value || typeof value !== 'object') return value;
+Object.keys(value).forEach((k) => {
+const v = value[k];
+if (typeof v === 'string' || Array.isArray(v)) {
+if (ID_KEY_RE.test(k)) { const c = cleanId(v); if (typeof v === 'string' ? c !== v : c.some((x, i) => x !== v[i])) value[k] = c; }
+}
+if (v && typeof v === 'object') cleanIds(value[k]);
+});
+return value;
+}
+
 // Every row of one collection, as Map(rowId -> value). `value` is the
 // document's current value for that key.
 function rowsOf(entry, value) {
@@ -271,4 +295,4 @@ const v = value || {};
 return String(v.title || v.name || v.label || v.guestName || v.note || v.provider || v.date || id).slice(0, 60);
 }
 
-export { NOT_YET, WHOLE_DOC, isMachineWritten, keyPlace, unregisteredKeys, COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel };
+export { cleanIds, NOT_YET, WHOLE_DOC, isMachineWritten, keyPlace, unregisteredKeys, COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel };

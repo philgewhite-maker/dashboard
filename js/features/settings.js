@@ -1203,7 +1203,7 @@ return `<tr${d.revoked ? ' style="opacity:.55;"' : ''}>
 // feature exists to answer, so it is stated rather than left to infer
 // from a list of devices.
 const secretLine = res.masterSecretAllowed
-? `<div class="settings-note" style="margin:6px 0 0;">The shared secret still works${live.length ? ' — once every device you use is listed above, set <code>$DASH_ALLOW_MASTER_SECRET = false</code> in auth.php and any old copy of it stops being a way in' : ''}.</div>`
+? `<div class="settings-note" style="margin:6px 0 0;">The shared secret still works${live.length ? ' — once every device you use is listed above, set <code>&#39;allow_master_secret&#39; =&gt; false</code> in <code>dashboard-config.php</code> on the web host (one folder above <code>public_html</code>) and any old copy of it stops being a way in' : ''}.</div>`
 : '<div class="settings-note" style="margin:6px 0 0;color:var(--sage);">The shared secret has been retired — only the devices above can get in.</div>';
 box.innerHTML = `${rows
 ? `<table class="limits-table"><thead><tr><th>Device</th><th>Last used</th><th></th></tr></thead><tbody>${rows}</tbody></table>`

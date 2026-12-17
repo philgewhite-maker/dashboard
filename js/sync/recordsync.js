@@ -19,7 +19,7 @@ import { bindStoreRestore } from './storerestore.js';
 import { data, setLocalChangeHandler, mergeChatLog, queueSave, flushSave, catchUpWithDisk } from '../state.js';
 import { kvGet, kvSet } from '../db.js';
 import { isConfigured, getConfig } from './selfhost.js';
-import { COLLECTIONS, rowsOf, rowIndex, rowId, hashValue, rowLabel, NOT_YET, keyPlace, unregisteredKeys } from './collections.js';
+import { COLLECTIONS, cleanIds, rowsOf, rowIndex, rowId, hashValue, rowLabel, NOT_YET, keyPlace, unregisteredKeys } from './collections.js';
 import { mergeValue } from './merge.js';
 import { whenQuiet } from '../drafts.js';
 import { takeCopy } from '../localcopies.js';
@@ -225,7 +225,7 @@ return out;
 
 async function remember(state, coll, id, rev, deleted, payload) {
 let hash = null;
-if (!deleted && payload !== null && payload !== undefined) hash = hashValue(await openRow(payload));
+if (!deleted && payload !== undefined) hash = hashValue(payload === null ? null : await openRow(payload)); // an empty value (null) matches an empty value here
 state.rows[`${coll}${SEP}${id}`] = [rev, hash, !!deleted];
 }
 
@@ -303,7 +303,7 @@ return false;
 // Reclaiming after a held-back bulk delete: a row the store still has but
 // this device lost comes back, whatever this device thinks it deleted.
 if (entry && state.reclaim && state.reclaim.includes(ch.coll) && !ch.deleted) {
-const theirsR = await openRow(ch.data);
+const theirsR = cleanIds(await openRow(ch.data));
 if (theirsR !== undefined && rowsOf(entry, data[ch.coll]).get(ch.id) === undefined) {
 putRow(entry, ch.id, theirsR);
 await remember(state, ch.coll, ch.id, ch.rev, ch.deleted, ch.data);
@@ -318,7 +318,13 @@ return false;
 }
 const key = `${ch.coll}${SEP}${ch.id}`;
 const known = state.rows[key];
-const theirs = ch.deleted ? undefined : await openRow(ch.data);
+const theirs = ch.deleted ? undefined : cleanIds(await openRow(ch.data));
+// Its id was not safe to put in a page and has been changed, and the changed record is here already: the old row is
+// only noted, and the next push removes it.
+if (theirs && entry.kind === 'records' && theirs.id && !ch.id.includes('~') && rowId(theirs.id) !== ch.id && rowsOf(entry, data[ch.coll]).has(rowId(theirs.id))) {
+await remember(state, ch.coll, ch.id, ch.rev, ch.deleted, ch.data);
+return false;
+}
 const ours = rowsOf(entry, data[ch.coll]).get(ch.id);
 const dirty = ours === undefined ? !!(known && !known[2]) : (!known || known[1] !== hashValue(ours));
 const base = state.base[key];
@@ -377,15 +383,98 @@ try { const { renderAll } = await import('../render-all.js'); whenQuiet('store',
 // `data` changed.
 let reclaimed = new Map();
 let reclaimNote = '';
-async function pull(state) {
+async function readSince(since) {
 const incoming = [];
-reclaimed = new Map();
-let cursor = state.cursor;
+let cursor = since, mark = 0;
 for (let guard = 0; guard < 200; guard++) {
 const page = await request('GET', `?since=${cursor}`);
 incoming.push(...page.changes);
 cursor = page.seq;
-if (!page.more) break;
+if (page.changes.length) mark = page.seq; // where the last row itself sits; the cursor can move on past it
+if (!page.more) return { incoming, cursor, mark, complete: true };
+}
+return { incoming, cursor, mark, complete: false };
+}
+
+// Is this still the store this device last read? Asked once per page load and then hourly, for one row: the last one
+// read, or a newer one. A store rebuilt or put back from a snapshot has nothing there, or a different row,
+// and asking only "what is new since then" would answer "nothing" for ever. Reading it from the start settles it.
+const PROBE_MS = 60 * 60 * 1000;
+let probedAt = 0;
+async function checkSameStore(state) {
+if (!state.cursor || Date.now() - probedAt < PROBE_MS) return;
+const at = state.mark || state.cursor;
+const page = await request('GET', `?since=${at - 1}&limit=1`);
+const ch = page.changes[0];
+const known = ch && state.rows[`${ch.coll}${SEP}${ch.id}`];
+const same = ch && (page.seq > at || (known && known[0] === ch.rev));
+if (!same) {
+console.warn('Record store: the server no longer holds what this device last read, so it is read again from the start.');
+await takeCopy('Before reading a replaced record store', data);
+state.cursor = 0;
+} else if (flipped.size) {
+// The same store, but is the row saying which lists are read from it still there? If not, restoreFlipRow writes it.
+const flag = await request('GET', '?action=history&coll=meta&id=flipped');
+if (flag && flag.current === null) delete state.rows[`meta${SEP}flipped`];
+}
+probedAt = Date.now();
+}
+
+// A device that has never synced, meeting a store that holds records but has lost the row saying which lists are read
+// from it. Its own lists are blank or defaults, and without that row it would send them over the real ones. It
+// sends nothing, and only looks for the row, until a device that knows the list writes it back (restoreFlipRow).
+const WAITING = 'This device is new and the record store is missing its list of what to read from it, so nothing is sent or read yet. Open the dashboard on a device you have used before and it will be put right.';
+async function newDeviceMustWait(state) {
+const fresh = !state.cursor && !Object.keys(state.rows).length && !flipped.size;
+if (!fresh && !state.waiting) return false;
+const { incoming, cursor } = await readSince(state.waiting || 0);
+const listed = incoming.some((ch) => ch.coll === 'meta' && ch.id === 'flipped');
+const holds = state.waiting || incoming.some((ch) => !ch.deleted);
+state.cursor = 0; state.rows = {}; state.base = {};
+if (listed || !holds) { delete state.waiting; return false; }
+state.waiting = cursor;
+return true;
+}
+
+// The way out when there is no other device: take everything the store holds as what to read from it.
+async function readAllFromStore() {
+await running;
+await withTabLock(async () => {
+const state = await getState();
+if (!state.waiting) return;
+const { incoming } = await readSince(0);
+const keys = [...tracked()].filter((k) => incoming.some((ch) => ch.coll === k && !ch.deleted));
+await takeCopy('Before reading everything from the record store', data);
+state.cursor = 0; state.rows = {}; state.base = {};
+if (!incoming.some((ch) => ch.coll === 'meta' && ch.id === 'flipped') && !(await writeFlipRow(state, new Set(keys), []))) throw new Error('another device has just put it right, press the check again');
+delete state.waiting;
+state.rows = {};
+await kvSet(STATE_KEY, state);
+});
+}
+
+// The store has no row saying which lists are read from it, but this device knows: write it back before sending
+// anything else, so a newly paired device finds it.
+async function restoreFlipRow(state) {
+if (!flipped.size || state.rows[`meta${SEP}flipped`]) return;
+if (await writeFlipRow(state, flipped, state.held || [])) console.warn('Record store: put back the list of what is read from the store.');
+}
+
+async function pull(state) {
+reclaimed = new Map();
+let from = state.cursor;
+let { incoming, cursor, mark, complete } = await readSince(from);
+// A row arriving with a lower revision than the one seen before: this is not the store it was.
+if (from && incoming.some((ch) => ch.rev < ((state.rows[`${ch.coll}${SEP}${ch.id}`] || [0])[0]))) {
+await takeCopy('Before reading a replaced record store', data);
+from = 0;
+({ incoming, cursor, mark, complete } = await readSince(0));
+}
+// Read from the very start, the list is everything the store holds. A row noted here that isn't on it is not in the
+// store, whatever this device remembers sending: forget the note, so the next push sends the record as new.
+if (!from && complete) {
+const there = new Set(incoming.map((ch) => `${ch.coll}${SEP}${ch.id}`));
+Object.keys(state.rows).forEach((key) => { if (!there.has(key)) { delete state.rows[key]; delete state.base[key]; } });
 }
 // The switch-over setting first, so rows in the same batch are treated by
 // the rules that now apply to them.
@@ -421,6 +510,7 @@ console.warn(`Record store: another device deleted ${n} of ${left + n} ${collLab
 });
 }
 state.cursor = cursor;
+if (mark || !from) state.mark = mark;
 if (state.reclaim) {
 if (reclaimed.size) console.warn('Record store: brought back rows this device had lost:', Object.fromEntries(reclaimed));
 reclaimNote = reclaimed.size ? `Brought back from the store: ${[...reclaimed].map(([c, n]) => `${n} ${collLabel(c)}`).join(', ')}.` : '';
@@ -593,7 +683,14 @@ if (serverInfo && state.user && state.user !== serverInfo.user) {
 state.cursor = 0; state.rows = {}; state.base = {};
 }
 state.user = serverInfo ? serverInfo.user : '';
+if (await newDeviceMustWait(state)) {
+await kvSet(STATE_KEY, state);
+lastError = WAITING;
+return { sent: 0, conflicts: 0, changed: false, waiting: true };
+}
+await checkSameStore(state);
 await pull(state);
+await restoreFlipRow(state);
 // Encryption switched on (or off) since the store was filled: rows sent
 // before are still in the old form, so send every row again.
 const enc = await (await crypt()).isEncrypted();
@@ -655,7 +752,10 @@ const job = withTabLock(async () => {
 await catchUpWithDisk();
 const state = await getState();
 recoverFlipped(state);
+if (await newDeviceMustWait(state)) throw new Error(WAITING);
+await checkSameStore(state);
 await pull(state);
+await restoreFlipRow(state);
 if (on) {
 const stale = [...rowsOf(entry, data[key])].filter(([id, value]) => { const known = state.rows[`${key}${SEP}${id}`]; return !known || known[2] || known[1] !== hashValue(value); });
 if (stale.length) throw new Error(`${entry.label}: ${stale.length} row${stale.length === 1 ? '' : 's'} differ from the store, run the check and let it settle first`);
@@ -769,7 +869,7 @@ const btn = document.getElementById('record-store-check-btn');
 const out = document.getElementById('record-store-status');
 if (!btn || !out) return;
 out.addEventListener('click', async (ev) => {
-const t = ev.target.closest('[data-flip-on],[data-flip-off],[data-flip-clear],[data-trash-restore],[data-trash-restore-coll]');
+const t = ev.target.closest('[data-read-all],[data-flip-on],[data-flip-off],[data-flip-clear],[data-trash-restore],[data-trash-restore-coll]');
 if (!t) return;
 t.disabled = true;
 try {
@@ -780,7 +880,8 @@ restoreNote = n ? `Restored ${n} record${n === 1 ? '' : 's'}; they are sent to t
 btn.click();
 return;
 }
-if (t.dataset.flipClear) { setFlippedLocal([]); const s = await getState(); s.flippedKeys = []; await kvSet(STATE_KEY, s); }
+if (t.dataset.readAll) await readAllFromStore();
+else if (t.dataset.flipClear) { setFlippedLocal([]); const s = await getState(); s.flippedKeys = []; await kvSet(STATE_KEY, s); }
 else await setCollectionFlipped(t.dataset.flipOn || t.dataset.flipOff, !!t.dataset.flipOn);
 btn.click();
 } catch (err) {
@@ -789,10 +890,11 @@ out.textContent = `Could not change that: ${err.message || err}`;
 });
 btn.addEventListener('click', async () => {
 btn.disabled = true;
-out.textContent = 'Checking…';
+out.textContent = 'Reading the whole store…';
 try {
 if (active) await runOnce();
 const r = await compareWithStore();
+if (r.waiting) { out.innerHTML = `${esc(r.reason)} <button class="sync-btn sm inline" type="button" data-read-all="1">No other device: read everything from the store</button>`; return; }
 if (!r.active) {
 const stuck = flippedKeys();
 out.innerHTML = `${esc(`Not active: ${r.reason}.${r.error ? ` (${r.error})` : ''}`)} The whole-document sync carries on as before.${stuck.length ? ` <button class="sync-btn sm inline" type="button" data-flip-clear="1">Stop reading ${stuck.length} collection${stuck.length === 1 ? '' : 's'} from the store on this device</button>` : ''}`;
@@ -836,7 +938,8 @@ setTimeout(runOnce, 15000);
 }
 
 // For the Settings check: does the store hold exactly what this document
-// holds? Pulls first (no push), then compares row by row.
+// holds? Reads the whole store again first (no push), rather than trusting this device's
+// notes of what it holds, then compares row by row.
 async function compareWithStore() {
 if (!checkedServer) await ping();
 if (!active) {
@@ -847,10 +950,13 @@ const state = await withTabLock(async () => {
 await catchUpWithDisk();
 const s = await getState();
 recoverFlipped(s);
+if (await newDeviceMustWait(s)) { await kvSet(STATE_KEY, s); return null; }
+s.cursor = 0;
 await pull(s);
 await saveDataThenState(s);
 return s;
 });
+if (!state) return { active: false, waiting: true, error: '', reason: WAITING };
 const local = localRows();
 const byColl = new Map(COLLECTIONS.map((e) => [e.key, { entry: e, local: 0, differ: [], missing: [], extra: [] }]));
 for (const [key, row] of local) {
@@ -865,6 +971,8 @@ const [coll, id] = key.split(SEP);
 const bucket = byColl.get(coll);
 if (bucket && !state.rows[key][2] && !local.has(key)) bucket.extra.push(id);
 });
+// Anything the store turned out to lack is sent on the next run.
+if ([...byColl.values()].some((b) => b.missing.length || b.differ.length || b.extra.length) || (flipped.size && !state.rows[`meta${SEP}flipped`])) schedule();
 return { active: true, user: serverInfo && serverInfo.user, collections: [...byColl.values()], flipped: flippedKeys(), held: state.held || [], autoSwitched: state.autoSwitched || [] };
 }
 

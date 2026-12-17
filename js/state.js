@@ -1,7 +1,7 @@
 import { kvGet, kvSet, kvSetMany, photoDelete } from './db.js';
 import { mergeDocuments } from './sync/merge.js';
 import { takeCopy, hasDailyCopy } from './localcopies.js';
-import { hashValue } from './sync/collections.js';
+import { hashValue, cleanIds } from './sync/collections.js';
 import { uid, todayStr, daysAgoStr, last7Dates, daysSince, daysUntil } from './utils.js';
 import { matchBrandLogo, matchBrandEntry, splitProvider } from './brandLogos.js';
 import { DEFAULT_LETTING_CHANNELS, normaliseChannels, migrateStayChannel, migrateLeoJerry } from './channels.js';
@@ -3033,6 +3033,7 @@ return n;
 }
 
 function migrate() {
+cleanIds(data); // before anything reads an id
 // Same rule as the inventory guard below, learned the same way: a key
 // added after the fact is absent on every existing document, so it gets
 // its default before anything can read it.
