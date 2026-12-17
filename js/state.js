@@ -5,7 +5,6 @@ import { hashValue, cleanIds } from './sync/collections.js';
 import { uid, todayStr, daysAgoStr, last7Dates, daysSince, daysUntil } from './utils.js';
 import { matchBrandLogo, matchBrandEntry, splitProvider } from './brandLogos.js';
 import { DEFAULT_LETTING_CHANNELS, normaliseChannels, migrateStayChannel } from './channels.js';
-import { seedPrivateConfig } from './privateseed.js';
 import { splitLedgerNotes, migrateStays, dedupeStays, unlinkCopiedCodes, repairMigratedBookingDates, migrateVouchers, dedupeAccruals, migrateConnections, linkProviders } from './migrations.js';
 
 const DATA_KEY = 'app-data';
@@ -3986,7 +3985,6 @@ data.mailDismissed = data.mailDismissed.map((d) => ({ ...blankMailDismissal(), .
 // discarding ones already customised. The pre-per-row keys are deliberately
 // left in place rather than deleted — they're what the seeding above reads.
 data.prefs = { ...DEFAULT_PREFS, ...(data.prefs || {}) };
-seedPrivateConfig(data);
 // One level deeper for the booking evaluator's settings object, so a setting added later
 // reaches a device whose prefs already hold an older copy of it.
 data.prefs.lettingChannels = normaliseChannels(data.prefs.lettingChannels);

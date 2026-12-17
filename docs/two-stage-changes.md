@@ -50,6 +50,8 @@ the two stages are two deploys, and the gate is "the server holds the copy", not
 3. Deploy 2 deletes the values from the code. A device that missed deploy 1 gets them by sync; the private details file
    (`js/privatedata.js`) is the fallback.
 
+Worked example: v1052 (copy, with the check shown on screen) and v1055 (delete), for the schools, room rules and home area.
+
 Old commits still hold the values until the repository's history is replaced.
 
 ## Rules

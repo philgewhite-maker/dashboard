@@ -408,15 +408,6 @@ ${update.periods.map((p) => periodRowHtml(update, p)).join('')}
 </div>`;
 }
 
-// Stage 1 only (js/privateseed.js): says when the server holds the copied details, so the copy in the code can go.
-async function showDetailsSaved() {
-if (!schoolSites().length) return;
-let held = false;
-try { held = await (await import('../sync/recordsync.js')).storeHolds('prefs', 'privateConfig'); } catch (e) { /* shown as not yet */ }
-const note = document.getElementById('school-details-saved');
-if (note) note.textContent = held ? 'School details: saved on your server \u2713' : 'School details: on this device, not yet confirmed on your server. This updates after the next sync.';
-}
-
 function renderSchoolCalendar() {
 const el = document.getElementById('school-calendar-list');
 if (!el) return;
@@ -425,10 +416,8 @@ el.innerHTML = (updates.length
 ? updates.map(updateHtml).join('')
 : '<div class="settings-note" style="margin:0;">No changes detected yet -- checked weekly from 1 May each year, no AI involved unless one actually is. Per-site status: <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#site-health-table">Site health</span>.</div>')
 + (schoolSites().length ? '' : `<div class="settings-note" style="margin:8px 0 4px;">No schools are set up. Their names and pages are kept in your synced data, not in the app's public code.</div><div class="sync-row">${privateImportHtml('schools')}</div>`)
-+ schoolFeesHtml()
-+ '<div class="settings-note" id="school-details-saved" style="margin:8px 0 0;"></div>';
++ schoolFeesHtml();
 bindPrivateImport(el, renderSchoolCalendar);
-showDetailsSaved();
 const feesSite = schoolSites().find((x) => feesSiteFor(x));
 if (feesSite) setSchoolFeesSite(feesSite.key);
 bindSchoolFees(el, renderSchoolCalendar, feesSite ? () => runFeesCheck(feesSite, { force: true }) : null);

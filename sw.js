@@ -2,7 +2,7 @@
 // deletes every cache that isn't the current name, so raising the version is
 // what actually evicts a stale copy from a device that has been running the
 // app for a while.
-const CACHE_NAME = 'dashboard-v1054';
+const CACHE_NAME = 'dashboard-v1055';
 const CORE_ASSETS = [
 './',
 './index.html',
@@ -135,7 +135,6 @@ const CORE_ASSETS = [
 './js/data/visitideas.js',
 './js/features/childarrangements.js',
 './js/privatedata.js',
-'./js/privateseed.js',
 './js/features/healthalerts.js', './js/features/deadvoids.js',
 './js/features/marriottpoints.js',
 './js/features/taskbatches.js',
