@@ -803,8 +803,8 @@ lines.push(a.text);
 });
 (item.damp || []).forEach((d, i) => {
 // The most humid room says what to do; any others just their figure, to keep the tile short.
-parts.push(`<span class="${d.bad ? 'tick-down' : 'tick-flat'}">${escapeHtml(d.room)} ${Math.round(d.rh)}%${!i && d.first ? `: ${escapeHtml(d.stuck && d.second ? `${d.first.short}, or ${d.second.short}` : d.first.short)}` : ''}</span>`);
-lines.push(`${d.room} humidity ${Math.round(d.rh)}%${d.first ? `. 1: ${d.first.title}. ${d.first.stop}` : ''}${d.second ? ` 2: ${d.second.title}` : ''}${d.stuck ? ' (not falling)' : ''}`);
+parts.push(`<span class="${d.bad ? 'tick-down' : 'tick-flat'}">${escapeHtml(d.room)} ${Math.round(d.rh)}%${!i && d.first ? `: ${escapeHtml(d.stuck && d.second ? `${d.first.brief} + ${d.second.brief}` : d.first.brief)}` : ''}</span>`);
+lines.push(`${d.room} ${Math.round(d.rh)}%${d.first ? `. 1: ${d.first.brief}` : ''}${d.second ? `. 2: ${d.second.brief}` : ''}${d.stuck ? ' (not falling)' : ''}`);
 });
 item.rh.forEach((h) => {
 parts.push(`<span class="tick-down">${escapeHtml(h.room)} ${Math.round(h.rh)}% ${h.kind}</span>`);

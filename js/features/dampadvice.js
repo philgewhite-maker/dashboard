@@ -7,7 +7,8 @@
 //
 // Readings: data.climateReading (climate.js, every 15 minutes while the app is open) or the NAS log's last step when
 // that is newer. Outdoors: Open-Meteo for central London. Nothing here is stored except which equipment serves which
-// room: data.prefs.dampKit {sensorId: {dehumidifier, dry, window}} (missing = worked out from the sensor's name).
+// room: data.prefs.dampKit {sensorId: {dehumidifier, dry, window}} (missing = worked out from the sensor's name), and the prices
+// the options are costed at: data.prefs.dampCosts {elecP, heatP} (pence per kWh; missing = DEFAULT_COSTS).
 // Nothing is switched on or off by this: it only advises.
 import { snapshot } from '../homeagent.js';
 import { getConfig } from '../sync/selfhost.js';
@@ -23,8 +24,26 @@ const MIN_PURGE_DROP = 4; // RH points an open window must be worth, once the ro
 // Opening a window cools the air faster than the walls, which then warm it back, so a sensor shows about half the cooling
 // that plain mixing would give. An assumption, not a measurement.
 const AIR_COOLING_SHARE = 0.5;
-const HEATING_SEASON_C = 15; // below this outside, heat Dry Mode takes out has to be put back by the heating, at your cost
 const COIL_DEW_C = 12; // Dry Mode only removes water while the room's dew point is above the chilled coil (assumed 12)
+// ---- running costs: each option is costed per litre of water taken out, then for the litres this room needs ----------
+// Assumptions, not measurements. Change them here if better figures turn up.
+const ROOM_M3 = 40; // air in one room
+const BUFFER = 3; // furnishings and walls hold about twice the air's water again, and give it up as the air dries
+const DH_L_DAY = 6; // the dehumidifier's rating, quoted at 30° and 80% and on High
+const DH_LOW = 0.65; // share of that it collects on Low
+const DH_COIL_DEW = 5; // a small compressor unit collects next to nothing once the room's dew point falls to this
+const DH_W = 180; // what a cheap 6 L/day compressor unit draws
+const DRY_SHARE = 0.15; // Dry Mode's cooling as a share of the AC's rating: a low setting, and these units underperform
+const DRY_FAN_W = 40;
+const LATENT_KWH_L = 0.68; // heat given off when a litre of water vapour condenses
+const AIR_WH_M3K = 0.335; // heat to warm a cubic metre of air by one degree
+const BALANCE_C = 15.5; // the UK degree-day base: below this outside, heat taken from a room is put back by the heating
+const TIME_P_PER_H = 1; // each hour longer counts as 1p, so near-ties go to the quicker option (a preference, not physics)
+const SLOW_H = 4; // longer than this on its own: suggest running the second option too
+const DEFAULT_COSTS = { elecP: 25, heatP: 15 }; // pence per kWh: electricity, and heat through the HIU meter
+const acKw = (where) => (/master/i.test(where) ? 5 : 7);
+const costs = () => ({ ...DEFAULT_COSTS, ...((data.prefs || {}).dampCosts || {}) });
+
 const KIT = [['window', 'Window'], ['dry', 'AC with Dry Mode'], ['dehumidifier', 'Dehumidifier nearby']];
 
 let outdoor = null; // {at, now:{temp,rh,gust,rain}, hours:[{t,temp,rh}]}
@@ -41,6 +60,9 @@ const vp = (t, rh) => (satVp(t) * rh) / 100;
 const rhAt = (e, t) => (100 * e) / satVp(t);
 const num = (v) => v != null && Number.isFinite(Number(v));
 const deg = (t) => `${t.toFixed(1)}°`;
+const rho = (t, rh) => (vp(t, rh) * 100) / (461.5 * (t + 273.15)); // water in the air, kg (so litres) per m³
+const money = (p) => (p < 0.5 ? 'under 1p' : p < 99.5 ? `${Math.round(p)}p` : `£${(p / 100).toFixed(2)}`);
+const hrs = (h) => (h < 0.75 ? `${Math.max(10, Math.round((h * 60) / 5) * 5)} min` : `${Math.round(h * 2) / 2} h`);
 
 // Letting outdoor air in: how far to go, what the sensor will read at that point, and what it settles at once warm again.
 function purge(room, out) {
@@ -54,31 +76,43 @@ const wanted = eIn > eOut ? Math.max(0, (eIn - (TARGET_RH / 100) * satVp(room.te
 const f = Math.min(most, wanted);
 const e = eIn + f * (eOut - eIn);
 const tempThen = room.temp - f * perAir;
-return { drop: room.rh - rhAt(e, room.temp), settles: rhAt(e, room.temp), reads: rhAt(e, tempThen), tempThen, limit, cooler };
+return { f, drop: room.rh - rhAt(e, room.temp), settles: rhAt(e, room.temp), reads: rhAt(e, tempThen), tempThen, limit, cooler };
 }
 
 // ---- options for one room ------------------------------------------------------------------
-// room: {name, temp, rh, target?, heating?, kit:{...}}; others: the other rooms' {name, kit}. Pure, for the self-test.
-function optionsFor(room, out, others = []) {
+// room: {name, temp, rh, target?, heating?, kit:{...}}; others: the other rooms' {name, kit}; c: prices. Pure, for the self-test.
+// Ranked by what it costs to bring the room to TARGET_RH, plus TIME_P_PER_H for each hour it takes.
+function optionsAt(room, out, others = [], c = costs()) {
 const opts = [];
 const dew = dewPoint(room.temp, room.rh);
 const elsewhere = (k) => others.filter((r) => r.kit[k]).map((r) => r.name);
 const place = (k) => (room.kit[k] ? { near: true, where: room.name } : elsewhere(k).length ? { near: false, where: elsewhere(k).join(' or ') } : null);
+// Water still being added (showers, cooking, breathing), from how fast this room's humidity has been rising: an option
+// has to beat this before it gains any ground.
+const gain = Math.max(0, Number(room.gainLph) || 0);
+const net = (lph) => lph - gain;
+const need = Math.max(0.05, ROOM_M3 * BUFFER * (rho(room.temp, room.rh) - rho(room.temp, TARGET_RH)));
+// Heat taken out of the flat is put back by the heating (at c.heatP) in the heating season; outside it, it costs nothing.
+const heatBack = room.heating || !!(out && num(out.temp) && out.temp < BALANCE_C);
+const add = (o, perL, hours) => opts.push({ ...o, perL, hours, cost: perL * need, rank: perL * need + TIME_P_PER_H * Math.min(hours, 48) });
 
-if (room.kit.window && out && num(out.temp) && num(out.rh)) {
+if (room.kit.window && out && num(out.temp) && num(out.rh) && !(out.rain > 2)) {
 const p = purge(room, out);
 if (p.drop >= MIN_PURGE_DROP && !(out.gust >= 60)) {
 const gap = Math.abs(room.temp - out.temp);
 const mins = gap > 10 ? '10 to 15 minutes' : gap > 5 ? '20 to 30 minutes' : 'up to an hour';
+const litres = p.f * ROOM_M3 * (rho(room.temp, room.rh) - rho(out.temp, out.rh));
+const lostKwh = heatBack ? (p.f * ROOM_M3 * AIR_WH_M3K * Math.max(0, room.temp - out.temp)) / 1000 : 0;
+const perL = (lostKwh * c.heatP) / Math.max(0.01, litres);
 // In cold weather the RH reading can hold or rise while the room cools, though the air is drying: then only temperature is a fair guide.
 const rhHelps = p.reads <= room.rh - 3;
-opts.push({
+add({
 kind: 'window', short: 'open windows', title: `Open the window in ${room.name}`,
-score: 30 + 4 * Math.min(p.drop, 16) - (out.rain > 0.5 ? 10 : 0) - (out.gust >= 45 ? 10 : 0),
-why: `Outdoor air (${deg(out.temp)}, ${Math.round(out.rh)}%) would be ${Math.round(rhAt(vp(out.temp, out.rh), room.temp))}% at room temperature. Free and quickest.`,
+brief: `Window to ${rhHelps ? `${Math.round(p.reads)}% or ` : ''}${Math.round(p.tempThen)}°`,
+why: `Outdoor air (${deg(out.temp)}, ${Math.round(out.rh)}%) would be ${Math.round(rhAt(vp(out.temp, out.rh), room.temp))}% at room temperature. One airing takes out about ${litres.toFixed(2)} L${lostKwh ? ` and lets out ${lostKwh.toFixed(2)} kWh of heat the heating puts back: ${money(perL)} a litre` : ', at no cost'}.`,
 stop: `Until the sensor reads ${deg(p.tempThen)}${rhHelps ? ` or ${Math.round(p.reads)}%` : ''}, roughly ${mins}. Once shut and back to ${deg(room.temp)}, expect about ${Math.round(p.settles)}%.${rhHelps ? '' : ' Go by temperature: the humidity reading may not fall until the room warms up again.'}`,
 care: `Turn the dehumidifier and Dry Mode off first${room.heating ? ', and the heating in this room' : ''}.${out.rain > 0.5 ? ' It is raining.' : ''}`,
-});
+}, perL, gap > 10 ? 0.2 : gap > 5 ? 0.4 : 0.8);
 }
 }
 
@@ -88,32 +122,47 @@ const floor = Math.max(18.5, Math.min(room.target || 20, room.temp) - 1.5);
 const low = Math.min(floor, room.temp - 1);
 // Dry Mode cools, so a thermostat set above where it stops would switch the heating on against it.
 const fights = !room.heating && num(room.target) && low < room.target - 0.5;
-// In the heating season the heat it removes comes back from the heating later, even if not straight away.
-const cold = !!(out && num(out.temp) && out.temp < HEATING_SEASON_C);
-const reheat = room.heating || fights || cold;
-opts.push({
+const reheat = heatBack || fights;
+const kw = acKw(ac.where) * DRY_SHARE;
+const latent = Math.min(0.5, Math.max(0.05, (dew - COIL_DEW_C) / 8)); // the wetter the air, the more of the coil's work goes on water
+const lph = ((kw * latent) / LATENT_KWH_L) * (ac.near ? 1 : 0.5);
+const coolKwhL = (LATENT_KWH_L * (1 - latent)) / latent;
+const perL = (DRY_FAN_W / 1000 / lph) * c.elecP + (reheat ? coolKwhL * c.heatP : 0);
+const hours = net(lph) > 0 ? need / net(lph) : Infinity;
+add({
 kind: 'dry', short: 'AC Dry Mode', title: `AC on Dry Mode in ${ac.where}${ac.near ? '' : ', doors open'}`,
-score: 58 + Math.min(20, (dew - COIL_DEW_C) * 4) + (room.temp > 23 ? 10 : 0) - (room.temp < 20.5 ? 12 : 0) - (room.heating ? 25 : reheat ? 20 : 0) - (ac.near ? 0 : 25),
-why: `The air holds enough water for the coil to take out (dew point ${deg(dew)}). You pay for the fan only, not the communal compressor.${reheat ? ' But it also cools the room, and in this weather your heating will have to put that heat back.' : ''}`,
-stop: `Until the sensor reads ${TARGET_RH}% or cools to ${deg(low)}.`,
+brief: `Dry Mode to ${TARGET_RH}% or ${Math.round(low)}°`,
+why: `The air holds enough water for the coil to take out (dew point ${deg(dew)}): about ${lph.toFixed(2)} L an hour. You pay for the fan, not the communal compressor${reheat ? `, but it also takes about ${coolKwhL.toFixed(1)} kWh of heat out per litre, which your heating puts back` : ''}: ${money(perL)} a litre, ${money(perL * need)} to get to ${TARGET_RH}%.`,
+stop: `Until the sensor reads ${TARGET_RH}% or cools to ${deg(low)}.${slowText(hours, gain)}`,
 care: `Windows shut.${room.heating ? ' The heating is on here and would work against it: put it on Standby meanwhile.' : fights ? ' Put the heating here on Standby meanwhile, or it will come on against it.' : ''} If the air isn't cool after 10 minutes, the building's chilled supply may be off: use the other option.`,
-});
+}, perL, hours);
 }
 
 const dh = place('dehumidifier');
 if (dh && room.temp >= 10) {
 const high = Math.max(25, room.temp + 1.5);
-// It gives off all the power it uses as heat, which is useful while the heating would be on anyway.
-const warmthUseful = room.heating || !!(out && num(out.temp) && out.temp < HEATING_SEASON_C);
-opts.push({
-kind: 'dehumidifier', short: 'dehumidifier', title: dh.near ? 'Dehumidifier in the hallway' : `Dehumidifier in the hallway, door to ${room.name} open`,
-score: 50 + (warmthUseful ? 8 : 0) + (room.temp < 20.5 ? 10 : 0) - (room.temp > 24 ? 10 : 0) - (room.temp < 16 ? 15 : 0) - (dh.near ? 0 : 25),
-why: `Works whatever the weather${dh.near ? ', and also catches the main bathroom' : ', but it is small and not in this room'}. Slower and uses your electricity, ${warmthUseful ? 'but that comes back as heat the room needs now.' : 'and warms the room slightly.'}`,
-stop: `Until the sensor reads ${TARGET_RH}% or ${deg(high)}. Allow a few hours.`,
-care: 'Windows shut, tank emptied.',
-});
+const share = Math.min(1, (dew - DH_COIL_DEW) / (dewPoint(30, 80) - DH_COIL_DEW));
+const lph = (DH_L_DAY / 24) * share * (dh.near ? 1 : 0.5);
+if (lph >= 0.01) {
+const kwhL = DH_W / 1000 / lph;
+// All the power it draws ends up as heat in the flat, plus the heat from the water condensing.
+const perL = kwhL * c.elecP - (heatBack ? (kwhL + LATENT_KWH_L) * c.heatP : 0);
+const hours = net(lph) > 0 ? need / net(lph) : Infinity;
+add({
+kind: 'dehumidifier', short: 'dehumidifier', title: dh.near ? 'Dehumidifier in the hallway, on High' : `Dehumidifier in the hallway on High, door to ${room.name} open`,
+brief: `Dehumidifier High to ${TARGET_RH}%${Number.isFinite(hours) ? `, ~${hrs(hours)}` : ''}`,
+why: `Works whatever the weather${dh.near ? ', and also catches the main bathroom' : ', but it is small and not in this room'}: about ${lph.toFixed(2)} L an hour here, using ${kwhL.toFixed(1)} kWh a litre${heatBack ? ', which comes back as heat the heating would otherwise supply' : ' and warming the room slightly'}: ${money(perL)} a litre, ${money(perL * need)} to get to ${TARGET_RH}%.`,
+stop: `Until the sensor reads ${TARGET_RH}% or ${deg(high)}, then back to Low.${slowText(hours, gain) || ` About ${hrs(hours)}.`}`,
+care: `Windows shut, tank emptied (it holds 2 L). Low collects only about ${Math.round(DH_LOW * 100)}% as much, roughly ${(lph * DH_LOW * 24).toFixed(1)} L a day here.`,
+}, perL, hours);
 }
-return opts.sort((a, b) => b.score - a.score).slice(0, 2);
+}
+return opts.sort((a, b) => a.rank - b.rank).slice(0, 2);
+}
+
+function slowText(hours, gain) {
+if (!Number.isFinite(hours)) return ` It can't keep up on its own: the room is gaining about ${gain.toFixed(2)} L an hour. Run both.`;
+return hours > SLOW_H ? ` On its own about ${hrs(hours)}: run the other option as well if that is too slow.` : '';
 }
 
 // The first hour in the next 24 when a window becomes worth opening, for a room where it isn't now.
@@ -173,8 +222,9 @@ function compute(now = Date.now()) {
 const rooms = currentRooms(now);
 const out = outdoor && now - outdoor.at < 3 * 3600e3 ? outdoor : null;
 advice = rooms.filter((r) => r.rh > WARN_RH).sort((a, b) => b.rh - a.rh).map((r) => {
-const options = optionsFor(r, out && out.now, rooms.filter((x) => x.id !== r.id));
 const trend = r.logged ? trendOf(r.logged.rh, log.step, r.rh) : null;
+const gainLph = trend && trend.change > 0 ? (ROOM_M3 * BUFFER * (rho(r.temp, r.rh) - rho(r.temp, r.rh - trend.change))) / 1.5 : 0;
+const options = optionsAt({ ...r, gainLph }, out && out.now, rooms.filter((x) => x.id !== r.id));
 const stuck = !!trend && trend.hours >= 3 && trend.change != null && trend.change > -1;
 const later = out && !options.some((o) => o.kind === 'window') ? nextPurgeHour(r, out.hours, now) : null;
 return { ...r, options, trend, stuck, later };
@@ -257,6 +307,10 @@ const kit = kitFor(s);
 const name = s.name || 'Sensor';
 return `<tr><td>${escapeHtml(name)}</td>${KIT.map(([k, l]) => `<td><input type="checkbox" data-damp-kit="${escapeHtml(s.id)}" data-damp-what="${k}" aria-label="${escapeHtml(`${name}: ${l}`)}"${kit[k] ? ' checked' : ''}></td>`).join('')}</tr>`;
 }).join('')}</tbody></table></div>` : '';
+const c = costs();
+el.insertAdjacentHTML('beforeend', `<div class="sync-row damp-prices">Prices for costing the options, pence per kWh:
+<label>electricity <input type="number" min="0" step="0.1" data-damp-cost="elecP" value="${c.elecP}"></label>
+<label>heat (HIU meter) <input type="number" min="0" step="0.1" data-damp-cost="heatP" value="${c.heatP}"></label></div>`);
 }
 
 function initDampAdvice() {
@@ -268,6 +322,15 @@ if (k) { if (e.target.open) openWhy.add(k); else openWhy.delete(k); }
 }, true);
 const kit = document.getElementById('climate-damp-kit');
 if (kit) kit.addEventListener('change', (e) => {
+const price = e.target.closest('[data-damp-cost]');
+if (price) {
+const v = Number(price.value);
+if (!(v >= 0)) return;
+data.prefs.dampCosts = { ...(data.prefs.dampCosts || {}), [price.dataset.dampCost]: v };
+queueSave();
+compute();
+return;
+}
 const box = e.target.closest('[data-damp-kit]');
 const s = box && ((data.climateReading || {}).sensors || []).find((x) => x.id === box.dataset.dampKit);
 if (!s) return;
@@ -293,8 +356,13 @@ const ok = (name, pass, got) => res.push({ name, pass: !!pass, got });
 const all = { window: true, dry: true, dehumidifier: true };
 const kinds = (o) => o.map((x) => x.kind).join(',');
 const k = (o) => ({ name: 'Kitchen', temp: 21, rh: 65, kit: all, ...o });
+const optionsFor = (r, out, others) => optionsAt(r, out, others, DEFAULT_COSTS);
 let o = optionsFor(k(), { temp: 5, rh: 85 });
 ok('winter: window first, dehumidifier second (Dry Mode heat would need replacing)', kinds(o) === 'window,dehumidifier', kinds(o));
+ok('winter: dehumidifier cheaper per litre than Dry Mode', o[1].perL < optionsFor(k({ kit: { window: false, dry: true, dehumidifier: false } }), { temp: 5, rh: 85 })[0].perL, o[1].perL);
+const g = optionsFor(k({ gainLph: 0.3, kit: { window: false, dry: false, dehumidifier: true } }), { temp: 5, rh: 85 });
+ok('room gaining faster than the dehumidifier: says run both', /can't keep up/.test(g[0].stop), g[0].stop);
+ok('ticker line is short', o.every((x) => x.brief.length <= 32), o.map((x) => x.brief));
 ok('winter: told to go by temperature', /Go by temperature/.test(o[0].stop), o[0].stop);
 o = optionsFor(k({ heating: true }), { temp: 5, rh: 85 });
 ok('winter with heating on: dehumidifier beats Dry Mode', kinds(o) === 'window,dehumidifier', kinds(o));
