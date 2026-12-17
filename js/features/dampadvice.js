@@ -29,10 +29,10 @@ const COIL_DEW_C = 12; // Dry Mode only removes water while the room's dew point
 // Assumptions, not measurements. Change them here if better figures turn up.
 const ROOM_M3 = 40; // air in one room
 const BUFFER = 3; // furnishings and walls hold about twice the air's water again, and give it up as the air dries
-const DH_L_DAY = 6; // the dehumidifier's rating, quoted at 30° and 80% and on High
+const DH_L_DAY = 6; // from its label: at 30° and 80%, on High
 const DH_LOW = 0.65; // share of that it collects on Low
 const DH_COIL_DEW = 5; // a small compressor unit collects next to nothing once the room's dew point falls to this
-const DH_W = 180; // what a cheap 6 L/day compressor unit draws
+const DH_W = 150; // from its label
 const DRY_SHARE = 0.15; // Dry Mode's cooling as a share of the AC's rating: a low setting, and these units underperform
 const DRY_FAN_W = 40;
 const LATENT_KWH_L = 0.68; // heat given off when a litre of water vapour condenses
@@ -355,17 +355,19 @@ const res = [];
 const ok = (name, pass, got) => res.push({ name, pass: !!pass, got });
 const all = { window: true, dry: true, dehumidifier: true };
 const kinds = (o) => o.map((x) => x.kind).join(',');
+const set = (o) => o.map((x) => x.kind).sort().join(','); // the two chosen, in either order (window and dehumidifier cost pennies apart in winter)
+const pick = (o, kind) => o.find((x) => x.kind === kind) || {};
 const k = (o) => ({ name: 'Kitchen', temp: 21, rh: 65, kit: all, ...o });
 const optionsFor = (r, out, others) => optionsAt(r, out, others, DEFAULT_COSTS);
 let o = optionsFor(k(), { temp: 5, rh: 85 });
-ok('winter: window first, dehumidifier second (Dry Mode heat would need replacing)', kinds(o) === 'window,dehumidifier', kinds(o));
-ok('winter: dehumidifier cheaper per litre than Dry Mode', o[1].perL < optionsFor(k({ kit: { window: false, dry: true, dehumidifier: false } }), { temp: 5, rh: 85 })[0].perL, o[1].perL);
+ok('winter: window and dehumidifier, not Dry Mode (its heat would need replacing)', set(o) === 'dehumidifier,window', kinds(o));
+ok('winter: dehumidifier cheaper per litre than Dry Mode', pick(o, 'dehumidifier').perL < optionsFor(k({ kit: { window: false, dry: true, dehumidifier: false } }), { temp: 5, rh: 85 })[0].perL, pick(o, 'dehumidifier').perL);
 const g = optionsFor(k({ gainLph: 0.3, kit: { window: false, dry: false, dehumidifier: true } }), { temp: 5, rh: 85 });
 ok('room gaining faster than the dehumidifier: says run both', /can't keep up/.test(g[0].stop), g[0].stop);
 ok('ticker line is short', o.every((x) => x.brief.length <= 32), o.map((x) => x.brief));
-ok('winter: told to go by temperature', /Go by temperature/.test(o[0].stop), o[0].stop);
+ok('winter: told to go by temperature', /Go by temperature/.test(pick(o, 'window').stop), pick(o, 'window').stop);
 o = optionsFor(k({ heating: true }), { temp: 5, rh: 85 });
-ok('winter with heating on: dehumidifier beats Dry Mode', kinds(o) === 'window,dehumidifier', kinds(o));
+ok('winter with heating on: dehumidifier beats Dry Mode', set(o) === 'dehumidifier,window', kinds(o));
 o = optionsFor(k({ target: 20, kit: { window: false, dry: true, dehumidifier: true } }), { temp: 8, rh: 95 });
 ok('winter, no window, heating off: dehumidifier beats Dry Mode', kinds(o) === 'dehumidifier,dry', kinds(o));
 o = optionsFor(k(), { temp: 18, rh: 95 });
