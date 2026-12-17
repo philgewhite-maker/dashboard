@@ -23,6 +23,7 @@ const MIN_PURGE_DROP = 4; // RH points an open window must be worth, once the ro
 // Opening a window cools the air faster than the walls, which then warm it back, so a sensor shows about half the cooling
 // that plain mixing would give. An assumption, not a measurement.
 const AIR_COOLING_SHARE = 0.5;
+const HEATING_SEASON_C = 15; // below this outside, heat Dry Mode takes out has to be put back by the heating, at your cost
 const COIL_DEW_C = 12; // Dry Mode only removes water while the room's dew point is above the chilled coil (assumed 12)
 const KIT = [['window', 'Window'], ['dry', 'AC with Dry Mode'], ['dehumidifier', 'Dehumidifier nearby']];
 
@@ -87,10 +88,13 @@ const floor = Math.max(18.5, Math.min(room.target || 20, room.temp) - 1.5);
 const low = Math.min(floor, room.temp - 1);
 // Dry Mode cools, so a thermostat set above where it stops would switch the heating on against it.
 const fights = !room.heating && num(room.target) && low < room.target - 0.5;
+// In the heating season the heat it removes comes back from the heating later, even if not straight away.
+const cold = !!(out && num(out.temp) && out.temp < HEATING_SEASON_C);
+const reheat = room.heating || fights || cold;
 opts.push({
 kind: 'dry', short: 'AC Dry Mode', title: `AC on Dry Mode in ${ac.where}${ac.near ? '' : ', doors open'}`,
-score: 58 + Math.min(20, (dew - COIL_DEW_C) * 4) + (room.temp > 23 ? 10 : 0) - (room.temp < 20.5 ? 12 : 0) - (room.heating ? 25 : fights ? 8 : 0) - (ac.near ? 0 : 25),
-why: `The air holds enough water for the coil to take out (dew point ${deg(dew)}). You pay for the fan only, not the communal compressor.`,
+score: 58 + Math.min(20, (dew - COIL_DEW_C) * 4) + (room.temp > 23 ? 10 : 0) - (room.temp < 20.5 ? 12 : 0) - (room.heating ? 25 : reheat ? 20 : 0) - (ac.near ? 0 : 25),
+why: `The air holds enough water for the coil to take out (dew point ${deg(dew)}). You pay for the fan only, not the communal compressor.${reheat ? ' But it also cools the room, and in this weather your heating will have to put that heat back.' : ''}`,
 stop: `Until the sensor reads ${TARGET_RH}% or cools to ${deg(low)}.`,
 care: `Windows shut.${room.heating ? ' The heating is on here and would work against it: put it on Standby meanwhile.' : fights ? ' Put the heating here on Standby meanwhile, or it will come on against it.' : ''} If the air isn't cool after 10 minutes, the building's chilled supply may be off: use the other option.`,
 });
@@ -99,10 +103,12 @@ care: `Windows shut.${room.heating ? ' The heating is on here and would work aga
 const dh = place('dehumidifier');
 if (dh && room.temp >= 10) {
 const high = Math.max(25, room.temp + 1.5);
+// It gives off all the power it uses as heat, which is useful while the heating would be on anyway.
+const warmthUseful = room.heating || !!(out && num(out.temp) && out.temp < HEATING_SEASON_C);
 opts.push({
 kind: 'dehumidifier', short: 'dehumidifier', title: dh.near ? 'Dehumidifier in the hallway' : `Dehumidifier in the hallway, door to ${room.name} open`,
-score: 50 + (room.temp < 20.5 ? 10 : 0) - (room.temp > 24 ? 10 : 0) - (room.temp < 16 ? 15 : 0) - (dh.near ? 0 : 25),
-why: `Works whatever the weather${dh.near ? ', and also catches the main bathroom' : ', but it is small and not in this room'}. Slower, uses your electricity and warms the room slightly.`,
+score: 50 + (warmthUseful ? 8 : 0) + (room.temp < 20.5 ? 10 : 0) - (room.temp > 24 ? 10 : 0) - (room.temp < 16 ? 15 : 0) - (dh.near ? 0 : 25),
+why: `Works whatever the weather${dh.near ? ', and also catches the main bathroom' : ', but it is small and not in this room'}. Slower and uses your electricity, ${warmthUseful ? 'but that comes back as heat the room needs now.' : 'and warms the room slightly.'}`,
 stop: `Until the sensor reads ${TARGET_RH}% or ${deg(high)}. Allow a few hours.`,
 care: 'Windows shut, tank emptied.',
 });
@@ -288,10 +294,14 @@ const all = { window: true, dry: true, dehumidifier: true };
 const kinds = (o) => o.map((x) => x.kind).join(',');
 const k = (o) => ({ name: 'Kitchen', temp: 21, rh: 65, kit: all, ...o });
 let o = optionsFor(k(), { temp: 5, rh: 85 });
-ok('winter: window first, Dry Mode second', kinds(o) === 'window,dry', kinds(o));
+ok('winter: window first, dehumidifier second (Dry Mode heat would need replacing)', kinds(o) === 'window,dehumidifier', kinds(o));
 ok('winter: told to go by temperature', /Go by temperature/.test(o[0].stop), o[0].stop);
 o = optionsFor(k({ heating: true }), { temp: 5, rh: 85 });
 ok('winter with heating on: dehumidifier beats Dry Mode', kinds(o) === 'window,dehumidifier', kinds(o));
+o = optionsFor(k({ target: 20, kit: { window: false, dry: true, dehumidifier: true } }), { temp: 8, rh: 95 });
+ok('winter, no window, heating off: dehumidifier beats Dry Mode', kinds(o) === 'dehumidifier,dry', kinds(o));
+o = optionsFor(k(), { temp: 18, rh: 95 });
+ok('mild, no thermostat call: Dry Mode first', kinds(o)[0] === 'd' && o[0].kind === 'dry', kinds(o));
 o = optionsFor(k({ temp: 25, rh: 66 }), { temp: 23, rh: 80 });
 ok('muggy summer: no window, Dry Mode first', kinds(o) === 'dry,dehumidifier', kinds(o));
 o = optionsFor(k({ temp: 18, rh: 68 }), { temp: 16, rh: 95 });
