@@ -268,8 +268,25 @@ return out;
 // that (and for an enquiry, which has none) by the same room, the same check-in or
 // check-out, and a guest name that fits. With no stay, a request is 'not-booked' two days
 // after it arrived (Airbnb gives 24 hours to answer) and an enquiry once its check-in has
-// passed or a week after it arrived (one that turns into a stay later is still matched to it). A decision you set yourself ('declined') is left alone.
-const ENQUIRY_OPEN_DAYS = 7; // ASSUMPTION: an enquiry still unanswered by a request or a stay after a week is not coming
+// passed or 24 hours after it arrived, when Airbnb expires it (one that turns into a stay later is still matched to it). A decision you set yourself ('declined') is left alone.
+const ENQUIRY_OPEN_MS = 24 * 3600 * 1000;
+function askLapsed(q, now = Date.now()) {
+  const today = todayStr();
+  if (q.kind === 'request') { const on = String(q.receivedAt || '').slice(0, 10); return !!on && dateStrAdd(on, 2) < today; }
+  if (q.checkin < today) return true;
+  // A pre-approval also lasts 24 hours, but only its day is kept, so it stays to the end of the next day.
+  if (q.decision === 'preapproved' && q.decidedOn) return dateStrAdd(q.decidedOn, 1) < today;
+  const at = Date.parse(q.receivedAt || '');
+  return Number.isFinite(at) && now - at > ENQUIRY_OPEN_MS;
+}
+// Enquiries past their 24 hours leave the waiting list when it is drawn, without waiting for the next Sync. Requests are left to
+// the Sync, which first looks for the stay they became.
+function lapseEnquiries() {
+  let n = 0;
+  (data.bookingRequests || []).forEach((q) => { if (q.kind === 'enquiry' && isOpenAsk(q) && askLapsed(q)) { q.decision = 'not-booked'; n++; } });
+  if (n) queueSave();
+  return n;
+}
 function resolveRequestOutcomes() {
 const heldBefore = (data.bookingRequests || []).length;
 data.bookingRequests = mergeEvaluatorCopies(data.bookingRequests || []);
@@ -326,10 +343,7 @@ return;
 // It went direct: a direct stay in the same room whose dates overlap, under the same guest name.
 const direct = directs.find((x) => sameRoom(x.listingId) && x.start < q.checkout && x.end > q.checkin && x.guest && q.guestName && nameFits(x.guest, q.guestName));
 if (direct) { q.decision = 'direct'; q.directEntryId = direct.id; q.decidedOn = String(q.receivedAt || '').slice(0, 10); changed++; return; }
-// A pre-approved enquiry gets its week from the day you pre-approved it.
-const received = (q.decision === 'preapproved' && q.decidedOn) || String(q.receivedAt || '').slice(0, 10);
-const lapsed = q.kind === 'request' ? received && dateStrAdd(received, 2) < today : q.checkin < today || (received && dateStrAdd(received, ENQUIRY_OPEN_DAYS) < today);
-if (lapsed && q.decision !== 'not-booked') { q.decision = 'not-booked'; changed++; }
+if (askLapsed(q) && q.decision !== 'not-booked') { q.decision = 'not-booked'; changed++; }
 });
 // Several requests that became the same stay (a guest who changed the dates and sent a new request): the one whose
 // dates match the stay, else the newest, stands for it; the others point at it and drop out of the list and the model.
@@ -412,6 +426,7 @@ const { stayChipHtml, bindStayChips } = await import('./airbnb.js');
 bindStayChips();
 try { homeStays = await import('./homestays.js'); await homeStays.loadTravel(); } catch (e) { homeStays = null; }
 const directs = directEntries();
+lapseEnquiries();
 const all = (data.bookingRequests || []).slice().sort((a, b) => String(b.receivedAt).localeCompare(String(a.receivedAt)));
 const today = todayStr();
 const shownAll = all.filter((q) => !q.supersededBy);
@@ -501,4 +516,4 @@ if (status()) status().textContent = r.error ? `Stopped: ${r.error}` : `Read ${r
 }
 }
 
-export { parseRequestEmail, parseDateRange, syncBookingRequestsFromEmail, backfillBookingRequests, resolveRequestOutcomes, renderBookingRequests };
+export { askLapsed, lapseEnquiries, parseRequestEmail, parseDateRange, syncBookingRequestsFromEmail, backfillBookingRequests, resolveRequestOutcomes, renderBookingRequests };
