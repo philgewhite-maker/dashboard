@@ -855,6 +855,15 @@ return restored;
 async function recentlyDeleted() { return (await loadTrash(true)).slice(); }
 
 // For health alerts: is the record store syncing, and when did it last succeed?
+// Does the store hold this record exactly as it is here? (As last heard from the server: no request is made.)
+async function storeHolds(collKey, id) {
+const entry = COLLECTIONS.find((e) => e.key === collKey);
+if (!entry) return false;
+const value = rowsOf(entry, data[collKey]).get(rowId(id));
+const known = (await getState()).rows[`${collKey}${SEP}${rowId(id)}`];
+return value !== undefined && !!known && !known[2] && known[1] === hashValue(value);
+}
+
 function recordSyncHealth() {
 let lastOk = '';
 try { lastOk = localStorage.getItem(LAST_OK_LS) || ''; } catch { /* no storage */ }
@@ -976,4 +985,4 @@ if ([...byColl.values()].some((b) => b.missing.length || b.differ.length || b.ex
 return { active: true, user: serverInfo && serverInfo.user, collections: [...byColl.values()], flipped: flippedKeys(), held: state.held || [], autoSwitched: state.autoSwitched || [] };
 }
 
-export { reportHtml, initRecordSync, runOnce as syncRecordsNow, compareWithStore, flippedKeys, setCollectionFlipped, keepBothSides, deletionLog, dismissDeletionLog, recentlyDeleted, restoreDeleted, recordSyncHealth };
+export { reportHtml, initRecordSync, runOnce as syncRecordsNow, compareWithStore, flippedKeys, setCollectionFlipped, keepBothSides, deletionLog, dismissDeletionLog, recentlyDeleted, restoreDeleted, recordSyncHealth, storeHolds };

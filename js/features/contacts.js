@@ -141,7 +141,7 @@ return;
 // Exact-name candidates first, then the looser pass appended. The wider
 // search runs even when an exact name DID match, because an exact match
 // is not necessarily the right one: "Katya" matching a contact saved as
-// "Katya PDN" shouldn't hide the "Kat" who is actually her. Offering both
+// "Katya Work" shouldn't hide the "Kat" who is actually her. Offering both
 // and letting you choose beats silently picking the tidier-looking one.
 const suggestions = [];
 const seen = new Set(conn.contactRejected || []); // turned down with "None of these"

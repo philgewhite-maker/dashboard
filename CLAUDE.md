@@ -418,6 +418,13 @@ can't do it). Anything older code would misread ships as a two-stage change:
 read both shapes, and write the new one only once `formatReached(N)`. Pattern
 and checklist: `docs/two-stage-changes.md`.
 
+## No personal details in the code (the repo is public)
+
+No family, guest, tenant or contact names, schools, postcodes, booking codes, order or membership numbers, or real
+amounts in code, comments, tests, docs or commit messages. Use made-up examples ("Jane Smith"). Values the app needs
+live in the saved data, read through `js/privatedata.js` (`schoolSites()`, `roomForOwner()`, `privateConfig()`), and are
+loaded from the private details file kept outside the repo.
+
 ## Data model doc — keep it current
 
 `docs/data-model.html` (published as the "Dashboard data model" artifact,

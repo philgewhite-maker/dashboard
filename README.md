@@ -680,7 +680,7 @@ Suggestions come from two passes, and **both** run even when the first
 succeeds: an exact-name pass, then a wider one catching shortenings in
 either direction ("Katya" ↔ "Kat"), substrings, and misspellings within two
 letters. An exact match isn't necessarily the right one — a "Katya" saved in
-Google as "Katya PDN" shouldn't hide the "Kat" who is actually her.
+Google as "Katya Work" shouldn't hide the "Kat" who is actually her.
 
 Choosing is done on the connection's own card, next to their photo, age and
 stage, since that's the context the decision needs. Each candidate shows its

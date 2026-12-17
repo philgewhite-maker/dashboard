@@ -227,40 +227,8 @@ function extendLongLet(doc, stayId, addIds, todayIso) {
   return { stay, plan };
 }
 
-// Leo & Jerry: one direct contract signed up front, 27 Sep 2024 -> 23 May 2025 (238 nights), 17 fortnightly payments of
-// £1,105 (8 on the user's own En-Suite listing, then 9 on the other owner's En-Suite listing at £552.50 owner share each). Acts only when it finds
-// exactly that; anything else returns { done: false, reason } and changes nothing (the manual merge is then the route).
-const LJ = { start: '2024-09-27', end: '2025-05-23', nights: 238, payments: 17, gross: 1105, phil: 8, lewis: 9, lewisShare: 552.5 };
-function migrateLeoJerry(doc, blank, todayIso) {
-  const no = (reason) => ({ done: false, reason });
-  const hasWord = (e, w) => new RegExp(`\\b${w}\\b`, 'i').test([e.guest, e.note, e.description].filter(Boolean).join(' '));
-  const listingOf = (e) => (doc.airbnbListings || []).find((l) => l.id === e.listingId);
-  const rows = (doc.lettingLedger || []).filter((e) => {
-    if (e.kind !== 'earned') return false;
-    const s = ledgerRowSpan(e);
-    return s && s.start >= LJ.start && s.end <= LJ.end && (hasWord(e, 'leo') || hasWord(e, 'jerry'));
-  });
-  if (!rows.length) return no('no matching rows');
-  const first = rows.map((e) => e.id).sort()[0];
-  if ((doc.airbnbReservations || []).some((r) => r.letType === 'long' && (r.paymentIds || []).some((id) => rows.some((e) => e.id === id)))) return no('already merged');
-  if (rows.length !== LJ.payments) return no(`expected ${LJ.payments} rows, found ${rows.length}`);
-  if (rows.some((e) => Number(e.gross) !== LJ.gross)) return no('a row is not £1,105');
-  const label = (e) => String((listingOf(e) || {}).label || '');
-  const phil = rows.filter((e) => /en-?suite\s*[-–]\s*phil/i.test(label(e)));
-  const lewis = rows.filter((e) => /en-?suite\s*[-–]\s*lewis/i.test(label(e)));
-  if (phil.length !== LJ.phil || lewis.length !== LJ.lewis) return no(`expected ${LJ.phil} on your own En-Suite listing and ${LJ.lewis} on the other owner's, found ${phil.length} and ${lewis.length}`);
-  if (lewis.some((e) => Math.abs(Number(e.amount) - LJ.lewisShare) > 0.005)) return no('an other-owner row is not £552.50');
-  const plan = planLongLet(doc, rows.map((e) => e.id));
-  if (!plan.ok) return no(plan.error);
-  if (plan.start !== LJ.start || plan.end !== LJ.end || plan.nights !== LJ.nights) return no(`rows cover ${plan.start} to ${plan.end} (${plan.nights} nights)`);
-  const listingId = phil.slice().sort((a, b) => (ledgerRowSpan(a).start < ledgerRowSpan(b).start ? -1 : 1))[0].listingId;
-  const r = createLongLet(doc, { paymentIds: plan.ids, listingId, guestName: 'Leo & Jerry', channel: 'wordofmouth' }, blank, todayIso);
-  if (r.error) return no(r.error);
-  return { done: r.created, stayId: r.stay.id, payments: plan.ids.length, first };
-}
-
 export {
   CHANNEL_GROUPS, CHANNEL_GROUP_LABEL, DEFAULT_LETTING_CHANNELS, BUILTIN_CHANNEL_IDS,
   normaliseChannels, platformForChannel, channelById, channelName, channelChoices, newChannelId, applyStayChannel, migrateStayChannel,
-  ledgerRowSpan, linkedPaymentIds, longLetFor, longLetCandidates, planLongLet, createLongLet, adjoiningPayments, extendLongLet, migrateLeoJerry,
+  ledgerRowSpan, linkedPaymentIds, longLetFor, longLetCandidates, planLongLet, createLongLet, adjoiningPayments, extendLongLet,
 };

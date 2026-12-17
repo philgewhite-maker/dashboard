@@ -157,9 +157,9 @@ const listing = (data.airbnbListings || []).find((l) => ownerKeyFor(l) === key);
 return shareRuleAt(listing, today()).pct;
 }
 
-// A refund's own note is the first name Airbnb's email carries ("Eduardo"),
+// A refund's own note is the first name Airbnb's email carries ("Jane"),
 // while the stay it relates to is recorded under the full booker name
-// ("Eduardo Martinez Escalante"). Shown under the fuller name when a
+// ("Jane Mary Smith"). Shown under the fuller name when a
 // nearby entry for the same owner has it, so the two read as one person.
 function ledgerNoteFor(e) {
 const note = String(e.note || '').trim();

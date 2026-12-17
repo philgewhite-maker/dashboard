@@ -464,7 +464,7 @@ const PROFILE_SCHEMA_VERSION = 11;
 // 1568-visual-token budget (28x28px patches); anything past either limit
 // is silently downscaled server-side before the model reads it. A fixed
 // 4000px band height was well past that on the long edge alone -- for a
-// real 540-wide, 8712-tall profile screenshot (a "Jenra" Bumble profile,
+// real 540-wide, 8712-tall profile screenshot (a Bumble profile,
 // root-caused from the actual file rather than guessed at), each 4000px
 // band was getting downscaled to roughly 210px wide, past where already-
 // small profile text stays legible. That screenshot came back with the
@@ -1598,8 +1598,8 @@ name: String(first.name || ''), retailer: String(first.retailer || ''), price: S
 const RATE_REVIEW_MODEL = useModel('claude-sonnet-5-5');
 const RATE_REVIEW_MAX_TOKENS = 8000;
 const RATE_REVIEW_EFFORT = 'medium';
-function airbnbRateReviewPrompt({ listings, windowStart, windowEnd, alreadyProposed, count }) {
-return `You're helping a London host review short-let pricing for ${listings.length} premium room listing(s) (£150+/night normally) near London Bridge, SE1 4GT.
+function airbnbRateReviewPrompt({ listings, windowStart, windowEnd, alreadyProposed, count, area }) {
+return `You're helping a London host review short-let pricing for ${listings.length} premium room listing(s) (£150+/night normally) ${area ? `near ${area}` : 'in London'}.
 
 Find up to ${count} specific date ranges, between ${windowStart} and ${windowEnd}, where real demand in London would justify a price increase above the normal rate: major concerts/gigs at venues a visitor would travel in for (The O2, Wembley Stadium/Arena, Tottenham Hotspur Stadium, Emirates Stadium, large London arenas/stadiums generally), England international matches, Wimbledon, other major sporting finals held in or near London, New Year's Eve, and any other genuinely demand-driving event or bank holiday weekend you can CONFIRM with a real search.
 
@@ -1611,7 +1611,7 @@ ${alreadyProposed.length ? alreadyProposed.map((p) => `- ${p.reason}, ${p.startD
 
 The real point of each proposal is the WHY behind the SIZE of the uplift -- not just "there's an event", but why THIS much, for THIS listing's actual location. A reader should be able to tell a small bump from a big one and see the reasoning, not just the number. In "notes", cover:
 1. What makes the demand big or small -- the event's own real scale (a stadium's capacity, whether it's a one-off or a short residency, how far fans typically travel for it, how it compares to a similar past event if you can find one) -- not an assumed "big event = big uplift".
-2. The actual journey from SE1 4GT to the venue/area -- which line, how many stops or minutes -- since that's what makes THIS location relevant to THAT event specifically, not a generic "London is handy for everything".
+2. The actual journey from ${area || 'the listing'} to the venue/area -- which line, how many stops or minutes -- since that's what makes THIS location relevant to THAT event specifically, not a generic "London is handy for everything".
 3. Any real, search-confirmed data point backing the number -- a reported price surge for the same or a similar past event, a sell-out/high-demand signal, typical hotel/short-let pricing behaviour around it -- cited plainly, never invented. If you can't find a supporting data point, say the uplift is a judgement call based on (1) and (2) alone rather than implying evidence that isn't there.
 
 HARD REQUIREMENTS:
@@ -1622,7 +1622,7 @@ HARD REQUIREMENTS:
 
 Respond with ONLY a JSON object, no other text, no markdown fences: {"proposals":[{"listing":"","startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD","reason":"","upliftPct":null,"upliftAmount":null,"minStayNights":null,"notes":""}]}. "reason" is a short label for the event itself (e.g. "Oasis at Wembley Stadium"); "notes" is where the WHY above goes, in full. "listing" must exactly match one of the listing names given above. Use upliftPct OR upliftAmount, never both non-null. If you can't confirm anything real for a slot, return fewer than ${count} rather than padding with a guess.`;
 }
-async function generateAirbnbRateReview({ listings, windowStart, windowEnd, alreadyProposed, count }) {
+async function generateAirbnbRateReview({ listings, windowStart, windowEnd, alreadyProposed, count, area }) {
 const tools = [{
 type: 'web_search_20260209', name: 'web_search', max_uses: 8, allowed_callers: ['direct'],
 user_location: { type: 'approximate', country: 'GB' },
@@ -1630,7 +1630,7 @@ user_location: { type: 'approximate', country: 'GB' },
 type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 4, allowed_callers: ['direct'],
 }];
 const { data: raw } = await callAnthropic(
-[{ type: 'text', text: airbnbRateReviewPrompt({ listings, windowStart, windowEnd, alreadyProposed, count }) }],
+[{ type: 'text', text: airbnbRateReviewPrompt({ listings, windowStart, windowEnd, alreadyProposed, count, area }) }],
 RATE_REVIEW_MAX_TOKENS, RATE_REVIEW_MODEL, 'Airbnb rate review', tools, RATE_REVIEW_EFFORT,
 );
 const proposals = Array.isArray(raw && raw.proposals) ? raw.proposals : [];
@@ -2591,8 +2591,8 @@ return picks
 // was the actual cause of empty termRanges on two of the three sites:
 // 'low' effort is right for plain mechanical extraction (see
 // WELLNESS_MAX_TOKENS's own comment) but wrong here, where picking the
-// right termRanges genuinely requires judgement (UNBC's table has
-// separate "Last Day of Classes"/"Last Day of Exams" columns; Leeds
+// right termRanges genuinely requires judgement (one table has
+// separate "Last Day of Classes"/"Last Day of Exams" columns; another
 // lists both a "Terms" section and an unrelated "Semesters" breakdown
 // of the same year) -- exactly the ambiguity 'low' effort skips
 // thinking through, while breaks/holidays (no ambiguity to resolve)

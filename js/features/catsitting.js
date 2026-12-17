@@ -188,7 +188,7 @@ bindCatSitting(mount);
 // Oct 2026 / Owner: Name / Sitter: Name / You paid: £34.50" -- each field
 // on its own line, no whitespace traps, BOTH dates carry their own year
 // (no year-inference needed, unlike the Airbnb cancellation template).
-// Four more real examples (Alfryd, Hayley, different dates/amounts)
+// Four more real examples (different dates/amounts)
 // confirmed the same shape holds. No booking/reservation id anywhere in
 // the email, so a trip is matched purely by whether the stay's dates fall
 // entirely within a trip's own away-dates -- genuinely ambiguous (none,

@@ -32,7 +32,7 @@ import { travelStripPrograms, labelKindFor } from './loyaltybalances.js';
 import { matchBankLogo } from '../bankLogos.js';
 import { heatingAlerts, heatingOnZones } from './heating.js';
 import { humidityAlerts, machinesRunning, DAMP_RH, DRY_RH } from './climate.js';
-import { CHECKS as SITE_HEALTH_CHECKS, reportCheck as reportSiteHealth } from './sitehealth.js';
+import { allChecks as siteHealthChecks, reportCheck as reportSiteHealth } from './sitehealth.js';
 
 // How often the loyalty tile's own rotation advances (see tileFor's
 // `kind: 'loyalty'` branch) -- reported directly as too slow at 2
@@ -480,7 +480,7 @@ return [{ id: 'auto-yearlyperk', kind: 'yearlyperk', auto: true, count: live.len
 // looking at first.
 function siteHealthFailureItems() {
 const health = data.siteHealth || {};
-const failing = SITE_HEALTH_CHECKS
+const failing = siteHealthChecks()
 .map((c) => ({ check: c, row: health[c.id] }))
 .filter((x) => x.row && x.row.ok === false)
 .sort((a, b) => (a.row.brokenSince || '').localeCompare(b.row.brokenSince || ''));

@@ -39,6 +39,19 @@ build, then merges and sends them.
 7. Remove the old-shape reading in a later deploy. No hurry: nothing below N
    can write.
 
+## When the code itself is what has to go
+
+Personal details in this public code can't wait behind `formatReached`: the code is readable the moment it ships. So
+the two stages are two deploys, and the gate is "the server holds the copy", not the format floor.
+
+1. Deploy 1 copies the values from the code into the saved data when they are missing (same result on every device) and
+   reads them only from there. Keep the saved keys as they are: nothing older misreads them, so no `SYNC_FORMAT` bump.
+2. Check that the server holds the copy (`storeHolds` in recordsync.js).
+3. Deploy 2 deletes the values from the code. A device that missed deploy 1 gets them by sync; the private details file
+   (`js/privatedata.js`) is the fallback.
+
+Old commits still hold the values until the repository's history is replaced.
+
 ## Rules
 
 - Never gate stage 2 on a date, a build number seen, or "all devices reloaded".

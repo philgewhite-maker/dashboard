@@ -2,7 +2,7 @@
 //
 //   "Stacey has left a 5-star review!"  -> the rating is in the subject; the body carries the stay dates
 //                                          ("5-8 Nov 2026"). Sets the stay's reviewRating.
-//   "Helmut has written you a review"   -> Airbnb hides the rating until both sides have reviewed, so this only says
+//   "Guest has written you a review"   -> Airbnb hides the rating until both sides have reviewed, so this only says
 //                                          a review exists. Marks the stay reviewSeen (shown as a hollow star with ?).
 //
 // A stay is found by its exact check-in and check-out dates (the guest's name only breaks a tie, since two rooms can

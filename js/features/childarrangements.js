@@ -28,7 +28,8 @@
 // While school holiday dates are unknown a window is "provisional"
 // (typical dates); once the school calendar check (schoolcalendar.js) has
 // found the matching holiday it becomes "school dates known".
-import { data, queueSave, SCHOOL_CALENDAR_SITES } from '../state.js';
+import { data, queueSave } from '../state.js';
+import { schoolSites } from '../privatedata.js';
 import { uid, escapeHtml, todayStr, dateStrAdd, daysUntil, scrollAndFlash, MISSING_KEY_LINK_HTML } from '../utils.js';
 // --- visit ideas hook (js/data/visitideas.js) ---
 import { tripRangeFor } from './planner.js';
@@ -629,7 +630,7 @@ function needsActionHtml(windows) {
 
 function schoolStatusHtml() {
   const u = schoolUpdate();
-  const site = SCHOOL_CALENDAR_SITES.find((s) => s.key === settings().schoolSiteKey);
+  const site = schoolSites().find((s) => s.key === settings().schoolSiteKey);
   const link = '<span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-panel">School calendar</span>';
   return u
     ? `School holidays: from the ${escapeHtml(site ? site.label : 'school')} check of ${escapeHtml(fmtDate(String(u.foundAt || '').slice(0, 10)))}, in ${link}. Windows it covers show “School dates known”.`
@@ -646,7 +647,7 @@ ${items.map((it) => { const c = clause(it.ref); return `<li>${escapeHtml(it.text
 
 function settingsHtml() {
   const s = settings();
-  const sites = ['<option value="">None</option>', ...SCHOOL_CALENDAR_SITES.map((x) => `<option value="${escapeHtml(x.key)}"${x.key === s.schoolSiteKey ? ' selected' : ''}>${escapeHtml(x.label)}</option>`)].join('');
+  const sites = ['<option value="">None</option>', ...schoolSites().map((x) => `<option value="${escapeHtml(x.key)}"${x.key === s.schoolSiteKey ? ' selected' : ''}>${escapeHtml(x.label)}</option>`)].join('');
   const summer = (order().rules || []).find((r) => r.type === 'summer-block');
   let daysSel = '';
   if (summer) {

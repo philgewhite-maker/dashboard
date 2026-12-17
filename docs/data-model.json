@@ -1,6 +1,6 @@
 {
   "_about": "Machine-readable twin of docs/data-model.html. js check: import('./docs/check-model.js') from the live site's console. Update when state.js gains/changes a key or a reference.",
-  "verifiedAgainst": "v1048",
+  "verifiedAgainst": "v1052",
   "groups": {
     "people": ["connections","telegramThreads","telegramUnclaimed","pendingImports","importStatus","flagRules","flagRulesSeeded","ratingCategories","reachOutStageDays","dayQueue","myCity","myName","myPhone","myEmail","myAddress"],
     "work": ["tasks","taskContexts","captureInbox","captureDrafts","agentInbox","businessIdeas","enhancementIdeas","readingList","jobs","habits","goals"],
@@ -27,7 +27,7 @@
     ["bookingRequests","listingId","airbnbListings"],["bookingRequests","reservationId","airbnbReservations"],["bookingRequests","supersededBy","bookingRequests"],["airbnbEarnings","listingId","airbnbListings"],["airbnbEarnings","ownerKey","connections"],
     ["vouchers","sourceLoyaltyReadingIds","loyaltyBalances"],["loyaltyBalances","programId","loyaltyPrograms"],["loyaltyLabelKinds","programId","loyaltyPrograms"],
     ["subscriptions","accountId","financeAccounts"],["subscriptionLeads","subscriptionId","subscriptions"],
-    ["vouchers","providerId","providers"],["loyaltyPrograms","providerId","providers"],["subscriptions","providerId","providers"],["financeAccounts","providerId","providers"],["prefs.lettingChannels","providerId","providers"],
+    ["vouchers","providerId","providers"],["loyaltyPrograms","providerId","providers"],["subscriptions","providerId","providers"],["financeAccounts","providerId","providers"],["prefs.lettingChannels","providerId","providers"],["schoolCalendarUpdates","siteKey","prefs.privateConfig.schoolSites"],
     ["financeAccounts","cassFromAccountId","financeAccounts"],["financeAccounts","repaymentFromAccountId","financeAccounts"],["financeAccounts","fundingFromAccountId","financeAccounts"],
     ["switchOffers","suggestedFromAccountId","financeAccounts"],["switchOffers","taskId","tasks"],["switchOffers","newAccountId","financeAccounts"],
     ["businessIdeas","taskId","tasks"],

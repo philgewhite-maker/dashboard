@@ -30,6 +30,7 @@
 //     implemented" rather than omitted, so this list is also the TODO
 //     for it, not just a status board for what already exists.
 import { data, queueSave } from '../state.js';
+import { schoolSites } from '../privatedata.js';
 
 const WEEK_MS = 7 * 24 * 3600000;
 
@@ -121,32 +122,20 @@ id: 'mse-cashback-section', label: 'MoneySavingExpert — ongoing cashback secti
 note: 'Reported by checkAccountValue() (switchoffers.js, the "Ongoing account value" check) whenever it runs -- a SEPARATE page anchor (#cashback) from the one mse-bank-switch already watches (#switch), extracted the same sibling-walk way, so the two sections can break independently of each other.',
 run: null, reportedExternally: true,
 },
-// Three fixed sites (state.js's SCHOOL_CALENDAR_SITES), not a dynamic
-// list -- a 4th child/school is a code change, so plain static entries
-// here are the right shape, same as every other hand-maintained check
-// above rather than mediarecs.js's own generated-rows exception (built
-// for a genuinely user-configurable, variable-length source list,
-// which this isn't). Reported by runSchoolCalendarCheck() (schoolcalendar.js)
-// whenever its own weekly/May-window gate actually lets a check run --
-// this row doubles as the "did that opportunistic app-open trigger
-// actually keep happening" signal the user asked for, since a gap here
-// reads as stale the same way health-sync's own staleness check does.
-{
-id: 'school-calendar-charlotte', label: 'British School Zagreb — term dates', site: 'britishschool-zagreb.hr',
-note: 'Weekly (1 May -- found each year) content-hash check, no AI; reports in from schoolcalendar.js whenever it actually runs, not from a run() here.',
-run: null, reportedExternally: true,
-},
-{
-id: 'school-calendar-zara', label: 'UNBC — semester dates', site: 'unbc.ca',
-note: 'Same weekly/May-window hash check as the other two school-calendar rows, reported from schoolcalendar.js.',
-run: null, reportedExternally: true,
-},
-{
-id: 'school-calendar-lewis', label: 'University of Leeds — term dates', site: 'leeds.ac.uk',
-note: 'Same weekly/May-window hash check as the other two school-calendar rows, reported from schoolcalendar.js.',
-run: null, reportedExternally: true,
-},
 ];
+
+// The family's school and university pages (privatedata.js schoolSites(), from the saved data). Reported by
+// runSchoolCalendarCheck() (schoolcalendar.js) whenever its own weekly/May-window gate lets a check run, so a gap
+// here shows that the check stopped happening.
+function schoolChecks() {
+return schoolSites().map((s) => ({
+id: `school-calendar-${s.key}`, label: `${s.label} — term dates`, site: hostOf(s.url),
+note: 'Weekly content-hash check (1 May until found each year), no AI; reports in from schoolcalendar.js whenever it runs.',
+run: null, reportedExternally: true,
+}));
+}
+const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+const allChecks = () => [...CHECKS, ...schoolChecks()];
 
 function store() {
 if (!data.siteHealth || typeof data.siteHealth !== 'object') data.siteHealth = {};
@@ -290,7 +279,7 @@ const el = document.getElementById('site-health-table');
 if (!el) return;
 el.innerHTML = `<table class="limits-table">
 <thead><tr><th>Check</th><th>Status</th><th></th></tr></thead>
-<tbody>${CHECKS.map((c) => `<tr id="site-health-row-${escapeHtmlLocal(c.id)}">
+<tbody>${allChecks().map((c) => `<tr id="site-health-row-${escapeHtmlLocal(c.id)}">
 <td>${escapeHtmlLocal(c.label)}<div class="settings-note" style="margin:0;">${escapeHtmlLocal(c.note)}</div></td>
 <td>${statusHtml(c)}</td>
 <td>${c.run ? `<button class="sync-btn sm" type="button" data-health-run="${escapeHtmlLocal(c.id)}">Run now</button>` : ''}</td>
@@ -306,4 +295,4 @@ renderSiteHealth();
 });
 }
 
-export { CHECKS, reportCheck, runCheck, runAllChecks, renderSiteHealth, healthSyncDetail };
+export { allChecks, reportCheck, runCheck, runAllChecks, renderSiteHealth, healthSyncDetail };

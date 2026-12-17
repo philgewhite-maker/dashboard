@@ -1876,7 +1876,7 @@ return candidates.length === 1 ? candidates[0] : null;
 //
 // Self-contained from the email alone, NOT dependent on a surviving
 // reservation record -- confirmed real need, not a hypothetical one:
-// the first real cancellation this feature saw (HMEDC2S4QB, 14-25 Oct)
+// the first real cancellation this feature saw (an October stay)
 // went unposted because the reservation it needed was already gone by
 // the time Sync ran. Two separate things can delete it first: the ICS
 // sync right after this one in initAirbnbSync (syncAllAirbnbListings'
@@ -1918,16 +1918,16 @@ const CANCELLATION_LISTING_ID_RE = /Listing\s*#\s*(\d+)/i;
 const CANCELLATION_GUEST_RE = /your\s+guest\s+(.+?)\s+had\s+to\s+cancel/i;
 
 // Real example confirmed live (Gmail connector, "automated@airbnb.com",
-// 22 Oct 2026 message): subject "You've sent Timo money", body (real
+// 22 Oct 2026 message): subject "You've sent Guest money", body (real
 // text/plain part, not derived from HTML) "YOU'VE SENT £200 GBP TO
-// TIMO" then, a few lines down, "22 Oct – 2 Nov 2026" -- the stay's own
+// GUEST" then, a few lines down, "22 Oct – 2 Nov 2026" -- the stay's own
 // check-in/check-out range, with no listing id or reservation code
 // anywhere in the email (unlike the cancellation template above). The
 // link in the email itself (resolutions/CLA-...,
 // claims/resolution_center/to_responder_offer_money) confirms this is
 // specifically a Resolution Center payout -- money the host sent BACK
-// to a guest, not income. Four more real examples (Alfryd, Eduardo, a
-// non-Latin name, Sandra) confirmed the same subject/body shape holds
+// to a guest, not income. Four more real examples (one a
+// non-Latin name) confirmed the same subject/body shape holds
 // across different guests and amounts.
 const REFUND_SUBJECT_RE = /^You've sent (.+?) money$/i;
 const REFUND_QUERY = 'from:(automated@airbnb.com) subject:"You\'ve sent"';
@@ -2832,7 +2832,7 @@ calendarDrift.delete(group[0].id);
 const range = eventDayRange(event);
 const r0 = data.airbnbReservations.find((x) => x.id === group[0].id) || group[0];
 // The event was written by pushReservation as "<prefix> — <guest name>", so a stay whose name has gone
-// blank since (confirmed live: three stays with "ES-L — Jt Dhaliwal" etc. on the calendar and no name in
+// blank since (confirmed live: three stays with "ES-L — Guest Name" etc. on the calendar and no name in
 // the dashboard) takes it back from there. Only fills a blank, never overwrites, and skips the
 // "Guest" placeholder a stay pushed without a name gets.
 if (!r0.guestName) {

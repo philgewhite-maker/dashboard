@@ -174,7 +174,7 @@ return conn;
 // export -- "DataExport_2026-08-18" today, a different date next time).
 //
 // A chat past a few hundred messages splits across messages.html,
-// messages2.html, messages3.html... (confirmed: Vanessa Torres' 5768-message
+// messages2.html, messages3.html... (confirmed: a 5768-message
 // chat is nowhere near one file) -- every page for a chat is collected and
 // sorted here so applyImport() can walk them in order rather than silently
 // reading only the first.

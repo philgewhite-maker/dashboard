@@ -11,6 +11,7 @@
 // Stays come from four places (see collectStays), because a booking leaves
 // the live list the moment it ends or is cancelled.
 import { data, queueSave } from '../state.js';
+import { roomForOwner, plainRoom } from '../privatedata.js';
 import { createViewGate } from '../viewstamp.js';
 import { escapeHtml, dateStrAdd, todayStr, uid } from '../utils.js';
 import { listingColorVar, resolveColor, addMonths, monthLabel, ownerKeyFor, ownerNameFor, lettingChartMonthTotal, lettingIncomeItems, nightRateRooms, money0 } from './letting.js';
@@ -169,18 +170,17 @@ return stays;
 }
 
 // A cancellation payout from before the room was stored on it. Its owner's only
-// room is the answer; failing that, since Aug 2026 one other owner's payouts belong to
-// the double room and the other's to the ensuite.
+// room is the answer; failing that, since Aug 2026 the owner's room in the saved private
+// details (privatedata.js roomForOwner).
 const ROOM_RULES_FROM = '2026-08-01';
-const ROOM_BY_OWNER = [{ owner: /zara/i, room: /double/i }, { owner: /lewis/i, room: /en-?suite/i }];
 function roomForCancellation(e, ownerListings) {
 if (e.listingId) return e.listingId;
 const mine = ownerListings.get(e.ownerKey) || ownerListings.get(String(e.ownerKey || '').toLowerCase()) || [];
 if (mine.length === 1) return mine[0].id;
 if (e.date && e.date >= ROOM_RULES_FROM) {
-const rule = ROOM_BY_OWNER.find((r) => r.owner.test(ownerNameFor(e.ownerKey)));
-if (rule) {
-const hits = (mine.length ? mine : (data.airbnbListings || [])).filter((l) => rule.room.test(l.label || ''));
+const room = roomForOwner(ownerNameFor(e.ownerKey));
+if (room) {
+const hits = (mine.length ? mine : (data.airbnbListings || [])).filter((l) => plainRoom(l.label).includes(room));
 if (hits.length === 1) return hits[0].id;
 }
 }

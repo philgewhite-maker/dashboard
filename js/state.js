@@ -4,7 +4,8 @@ import { takeCopy, hasDailyCopy } from './localcopies.js';
 import { hashValue, cleanIds } from './sync/collections.js';
 import { uid, todayStr, daysAgoStr, last7Dates, daysSince, daysUntil } from './utils.js';
 import { matchBrandLogo, matchBrandEntry, splitProvider } from './brandLogos.js';
-import { DEFAULT_LETTING_CHANNELS, normaliseChannels, migrateStayChannel, migrateLeoJerry } from './channels.js';
+import { DEFAULT_LETTING_CHANNELS, normaliseChannels, migrateStayChannel } from './channels.js';
+import { seedPrivateConfig } from './privateseed.js';
 import { splitLedgerNotes, migrateStays, dedupeStays, unlinkCopiedCodes, repairMigratedBookingDates, migrateVouchers, dedupeAccruals, migrateConnections, linkProviders } from './migrations.js';
 
 const DATA_KEY = 'app-data';
@@ -192,9 +193,6 @@ homeLinks: [
 // Where a stay came from (js/channels.js): [{id, name, group:'platform'|'ownsite'|'personal', feePct, countsAsDemand,
 // longLetDefault, active}]. Edited in Settings -> Finances -> Booking evaluator. Built-in ids can be deactivated, not removed.
 lettingChannels: DEFAULT_LETTING_CHANNELS.map((c) => ({ ...c })),
-// Set once the Leo & Jerry long-let migration (js/channels.js migrateLeoJerry) has made, or found, its stay, so a
-// deliberate "Split back" is not undone by the migration on the next load.
-leoJerryLongLetDone: false,
 calendarEventCount: 1,
 mailResultCount: 5,
 airbnbCalendarId: '', // which Google Calendar "Push to Google Calendar" targets -- picked once, remembered
@@ -1876,33 +1874,6 @@ createdAt: new Date().toISOString(),
 // empty.
 const KEY_CUSTODIAN_TYPES = ['me', 'concierge', 'guest', 'cleaner', 'workman', 'other'];
 
-// Site keys are stable ids stored in data; labels name the school only.
-// Fixed, hand-maintained -- a 4th school/university is a code change
-// (a new row here), not something a settings UI needs to manage, same
-// spirit as OTHER_KINDS in tasks.js. holidaySource says where
-// js/features/schoolcalendar.js gets that site's public holidays from,
-// since the three pages don't all publish their own: 'own-page' means
-// the site's own text already lists them (UNBC does, for BC); anything
-// else names an external, deterministic (non-AI) feed.
-const SCHOOL_CALENDAR_SITES = [
-{ key: 'charlotte', label: "British School Zagreb", url: 'https://www.britishschool-zagreb.hr/school-calendar', holidaySource: 'nager:HR', calendarPrefix: 'BHZ' },
-// UNBC's own "Academic Dates" table lists, per semester: Orientation Day,
-// First Day of Classes, Fees Due, Add/Drop Date, Withdrawal Date, Last
-// Day of Classes, First Day of Exams, Last Day of Exams -- confirmed
-// live the generic prompt alone picked "Last Day of Classes" as the
-// term end, which leaves exams (when the student is still genuinely at uni,
-// not free) marked as a break. Spelled out explicitly per the user's
-// own correction rather than left to the model to infer from the table.
-{ key: 'zara', label: "UNBC", url: 'https://www.unbc.ca/calendar/undergraduate/semester-dates', holidaySource: 'own-page', calendarPrefix: 'UNBC',
-guidance: "UNBC's \"Academic Dates\" table lists, per semester, Orientation Day, First Day of Classes, Fees Due, Add/Drop Date, Withdrawal Date, Last Day of Classes, First Day of Exams, Last Day of Exams. Use \"First Day of Classes\" through \"Last Day of Exams\" as each semester's termRange -- NOT \"Last Day of Classes\": exams are still part of the enrolled period, not free time. Ignore the Orientation/Fees Due/Add-Drop/Withdrawal rows entirely -- they are not start/end boundaries. The May semester's own row in that table (\"2027 May - Full Semester Only\") is a SUMMARY of the separate \"Spring and Summer Intersession Academic Dates\" table further down the page, which splits it into a Spring (May-June) and a Summer (July-August) intersession, each with its own First Day of Classes/Last Day of Exams -- use those two intersession ranges as two separate termRanges, not the single \"Full Semester\" row, since the real gap between them (after Spring's own exams end, before Summer's own classes begin) is itself not-at-school time." },
-// Leeds' own page lists BOTH a "Terms" section (Autumn/Spring/Summer --
-// the actual student term dates, matching the page's own URL/title) and
-// a separate "Semesters"+"Examinations" breakdown of the SAME academic
-// year from a different angle -- confirmed live the generic prompt,
-// faced with two competing structures on one page, extracted neither.
-{ key: 'lewis', label: "University of Leeds", url: 'https://www.leeds.ac.uk/term-dates', holidaySource: 'govuk:england-and-wales', calendarPrefix: 'Leeds',
-guidance: "This page lists both a \"Terms\" section (Autumn/Spring/Summer -- the real student term dates) and a separate \"Semesters\"/\"Examinations\" breakdown of the SAME academic year, from a different angle. Use the \"Terms\" section's three ranges as termRanges. Ignore \"Semesters\" and \"Examinations\" entirely -- they'd double up or mis-split the same dates." },
-];
 function blankAirbnbKey(fields = {}) {
 return {
 id: uid(),
@@ -3842,7 +3813,7 @@ if (copied.length) console.info('Booking code copied onto a second stay, cleared
 // One accrual row per stay, on every load (a device on old code can charge a
 // stay a second time under another id; see dedupeAccruals).
 // Duplicate ledger rows (9 Dec 2026): the same row stored twice under one id (loan interest re-posted after its
-// "done" list was lost), and one cancellation payout recorded by two devices under two ids (7 Dec, Christopher).
+// "done" list was lost), and one cancellation payout recorded by two devices under two ids (7 Dec).
 // The first copy is kept. New cancellations now get an id from what they are, so two devices write the same row.
 if (Array.isArray(data.lettingLedger)) {
 const seenId = new Set(), seenCancel = new Set();
@@ -3861,14 +3832,6 @@ return true;
 if (Array.isArray(data.lettingLedger)) {
 const dupes = dedupeAccruals(data);
 if (dupes.length) console.info('Duplicate Letting income rows removed:', dupes);
-}
-// Leo & Jerry's 17 fortnightly payments become one long let (js/channels.js). Acts only on exactly the expected rows;
-// the id comes from the first payment, so every device makes the same record. Income rows are not touched.
-// Runs until it has made (or found) the stay once; after that the marker keeps a later "Split back" split.
-if (Array.isArray(data.lettingLedger) && data.lettingLedger.length && !(data.prefs && data.prefs.leoJerryLongLetDone)) {
-const lj = migrateLeoJerry(data, blankAirbnbReservation);
-if (lj.done) console.info('Long let created from ledger rows:', lj);
-if (lj.stayId || lj.reason === 'already merged') { data.prefs = data.prefs || {}; data.prefs.leoJerryLongLetDone = true; }
 }
 // Backfills `nights` onto an older accrual row that predates the
 // average-night-rate feature (letting.js's nightRateFor) -- derived
@@ -4023,6 +3986,7 @@ data.mailDismissed = data.mailDismissed.map((d) => ({ ...blankMailDismissal(), .
 // discarding ones already customised. The pre-per-row keys are deliberately
 // left in place rather than deleted — they're what the seeding above reads.
 data.prefs = { ...DEFAULT_PREFS, ...(data.prefs || {}) };
+seedPrivateConfig(data);
 // One level deeper for the booking evaluator's settings object, so a setting added later
 // reaches a device whose prefs already hold an older copy of it.
 data.prefs.lettingChannels = normaliseChannels(data.prefs.lettingChannels);
@@ -5165,7 +5129,7 @@ blankPackingItem, blankPackingModule, blankTripPacking, blankPackingListItem, PA
 blankMarriottAvailability, pruneMarriottAvailability,
 blankLoyaltyProgram, blankLoyaltyBalance, blankVoucher,
 blankPlannerEntry, blankPlannerActivity,
-blankAirbnbListing, blankAirbnbReservation, blankBookingRequest, mergeEvaluatorCopies, blankBookingProjection, blankAirbnbEarning, blankAirbnbKey, blankAirbnbKeyAssignment, blankWifiDevice, blankWifiVisit, KEY_CUSTODIAN_TYPES, blankFinanceAccount, SCHOOL_CALENDAR_SITES,
+blankAirbnbListing, blankAirbnbReservation, blankBookingRequest, mergeEvaluatorCopies, blankBookingProjection, blankAirbnbEarning, blankAirbnbKey, blankAirbnbKeyAssignment, blankWifiDevice, blankWifiVisit, KEY_CUSTODIAN_TYPES, blankFinanceAccount,
 CONTACT_STATUS_LABELS, CONTACT_MATCH_MIN_STAGE,
 DEFAULT_RATING_CATEGORIES, slugifyField, DEFAULT_RECIPE_RATING_CATEGORIES,
 FLAG_FIELD_DEFS, DEFAULT_FLAG_RULES, computeFlags, valueColorForField, stripSharedSuffix, suggestedAction, suggestedQuestions, isTravelPaused, ACTIONS, distanceMiles, heightCm,

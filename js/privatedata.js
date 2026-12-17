@@ -6,10 +6,34 @@
 //
 // File shape: { kind: 'dashboard-private-details', version: 1,
 //   moneyPlan?: { child?: {name, dob}, maintenance?: {...}, schoolFees?: {fallback} },
-//   childArrangements?: { order: {...}, settings: {...} } }
+//   childArrangements?: { order: {...}, settings: {...} },
+//   privateConfig?: { v, schoolSites: [{key, label, url, holidaySource, calendarPrefix, guidance, feesUrl,
+//     feesGuidance}], roomRules: [{owner, room}], homeArea } }  -- saved as data.prefs.privateConfig
 import { data, queueSave } from './state.js';
 
 const KIND = 'dashboard-private-details';
+
+// The family's schools, whose cancellation payouts belong to which room, and where the flat is. Always read through
+// these; each copes with nothing loaded yet. A site's `key` is a stable id used across the saved data
+// (schoolCalendarUpdates.siteKey, prefs.schoolCalendarChecks, childArrangements.settings.schoolSiteKey).
+// holidaySource: 'own-page' (the page lists its own public holidays), 'nager:<country>' or 'govuk:<division>'.
+function privateConfig() {
+  const c = data.prefs && data.prefs.privateConfig;
+  return c && typeof c === 'object' ? c : {};
+}
+function schoolSites() {
+  const s = privateConfig().schoolSites;
+  return Array.isArray(s) ? s.filter((x) => x && x.key && x.url) : [];
+}
+// 'En-Suite', 'en suite' and 'Ensuite' read the same.
+const plainRoom = (text) => String(text || '').toLowerCase().replace(/[\s-]/g, '');
+// The room an owner's cancellation payouts belong to, as plainRoom text; '' when no rule names them.
+function roomForOwner(ownerName) {
+  const name = String(ownerName || '').toLowerCase();
+  const rules = privateConfig().roomRules;
+  const r = name && Array.isArray(rules) ? rules.find((x) => x && x.owner && x.room && name.includes(String(x.owner).toLowerCase())) : null;
+  return r ? plainRoom(r.room) : '';
+}
 
 async function importPrivateFile(file) {
   if (!file) throw new Error('No file chosen.');
@@ -27,6 +51,10 @@ async function importPrivateFile(file) {
     const ca = data.childArrangements || (data.childArrangements = { plans: {}, settings: {} });
     if (j.childArrangements.order) { ca.order = j.childArrangements.order; loaded.push('child arrangements order'); }
     if (j.childArrangements.settings) { ca.settings = { ...(ca.settings || {}), ...j.childArrangements.settings }; loaded.push('child arrangements settings'); }
+  }
+  if (j.privateConfig && typeof j.privateConfig === 'object') {
+    data.prefs.privateConfig = { ...privateConfig(), ...j.privateConfig };
+    loaded.push('schools and rooms');
   }
   if (!loaded.length) throw new Error('The file had nothing to load.');
   queueSave();
@@ -61,4 +89,4 @@ function bindPrivateImport(root, after) {
   });
 }
 
-export { importPrivateFile, privateDetailsLoaded, privateImportHtml, bindPrivateImport };
+export { privateConfig, schoolSites, roomForOwner, plainRoom, importPrivateFile, privateDetailsLoaded, privateImportHtml, bindPrivateImport };

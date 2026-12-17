@@ -13,6 +13,7 @@
 // survival (deleting the task later must not silently reopen the
 // event to be re-suggested).
 import { data, queueSave } from '../state.js';
+import { privateConfig } from '../privatedata.js';
 import { uid, daysSince } from '../utils.js';
 
 const RATE_REVIEW_RECHECK_DAYS = 91; // ~quarterly, same "approx" the user asked for, not a calendar-exact boundary
@@ -59,7 +60,7 @@ const alreadyProposed = data.airbnbRateProposals.map((p) => ({ reason: p.reason,
 let proposals;
 try {
 const { generateAirbnbRateReview } = await import('../ai.js');
-proposals = await generateAirbnbRateReview({ listings, windowStart: today, windowEnd, alreadyProposed, count });
+proposals = await generateAirbnbRateReview({ listings, windowStart: today, windowEnd, alreadyProposed, count, area: privateConfig().homeArea || '' });
 } catch (err) {
 console.error('Airbnb rate review failed:', err);
 reportCheck('airbnb-rate-review', false, err.message || String(err));

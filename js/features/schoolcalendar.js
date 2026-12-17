@@ -1,5 +1,5 @@
 // Weekly, no-AI watch for the three school/university term-date pages
-// (one per child -- state.js's SCHOOL_CALENDAR_SITES), registered
+// (one per child -- privatedata.js's schoolSites()), registered
 // into scheduled.js exactly like mediarecs.js's own monthly check: a
 // function task with its own internal staleness gate, not that file's
 // ordinary hours-scale cadence.
@@ -16,7 +16,8 @@
 // exactly the kind of varied real-world content a hand-rolled regex
 // parser per site would be the wrong, fragile tool for.
 import { safeHref } from '../utils.js';
-import { data, queueSave, SCHOOL_CALENDAR_SITES } from '../state.js';
+import { data, queueSave } from '../state.js';
+import { schoolSites, privateImportHtml, bindPrivateImport } from '../privatedata.js';
 import { escapeHtml, uid, todayStr, dateStrAdd, daysSince, stripHtmlForExtraction, MISSING_KEY_LINK_HTML } from '../utils.js';
 import { fetchPageHtml } from '../files.js';
 import { canAttemptGoogleAction, hasCalendarWrite } from '../sync/googleauth.js';
@@ -24,22 +25,13 @@ import { checkSchoolFees, schoolFeesHtml, bindSchoolFees, setSchoolFeesSite } fr
 
 const CHECK_INTERVAL_DAYS = 7;
 
-// The fees page per site, kept here rather than on SCHOOL_CALENDAR_SITES
-// (state.js) so a site entry there can still override it with its own
-// feesUrl. Only one school's fees feed the money plan.
+// A site with a fees page (feesUrl, feesGuidance) has its fees read too.
+// Only one school's fees feed the money plan.
 // Fees are checked on their own cycle: weekly from 1 March (the school
 // publishes next year's fees ahead of its 1 May re-enrolment deadline)
 // until that year's page has been read, with the same no-AI hash gate.
-const SITE_FEES = {
-charlotte: {
-feesUrl: 'https://www.britishschool-zagreb.hr/fees',
-feesGuidance: 'Tuition is quoted per "Years (Grades)" band with MONTHLY and ANNUALLY columns, paid in ten monthly instalments; the enrolment fee table has PRIMARY SCHOOL and HIGH SCHOOL columns -- use the RE-ENROLLMENT (RETURNING PUPILS) row, mapping primary to Years 1-8 and high school to Years 9-13.',
-},
-};
 function feesSiteFor(site) {
-const extra = SITE_FEES[site.key] || {};
-const feesUrl = site.feesUrl || extra.feesUrl;
-return feesUrl ? { ...site, ...extra, feesUrl, feesGuidance: site.feesGuidance || extra.feesGuidance || '' } : null;
+return site.feesUrl ? { ...site, feesGuidance: site.feesGuidance || '' } : null;
 }
 function feesDue(site) {
 const today = todayStr();
@@ -123,7 +115,7 @@ return events.map((e) => ({ label: e.title, date: e.date }));
 // Holidays for whichever calendar years a site's own term ranges
 // actually touch -- an academic year usually crosses a calendar year
 // boundary, so this asks for every distinct year rather than assuming
-// one. 'own-page' sites (UNBC, which already lists BC's own statutory
+// one. 'own-page' sites (which already list their own statutory
 // holidays directly) use nothing but what the AI extraction already
 // found on the page itself -- no external call at all.
 async function holidaysForSite(site, extracted) {
@@ -197,7 +189,7 @@ return mergePeriods(plain);
 // not the page itself named it as a break -- confirmed live as a real
 // gap, not just a defensive fallback: one university's own page names only its
 // office closures (far narrower than the actual student gap between
-// terms), and UNBC's page states a "Winter Break" window that starts
+// terms), and one university's page states a "Winter Break" window that starts
 // three days after the real last exam. Computed purely from the
 // extracted term boundaries, so a page whose named breaks already
 // cover the full gap just produces an exact duplicate that mergePeriods
@@ -322,7 +314,7 @@ return { changed: true, firstRun, periods };
 // of a blanket "Done." (the weekly background run ignores the return).
 async function runSchoolCalendarCheck({ force = false } = {}) {
 const results = [];
-for (const site of SCHOOL_CALENDAR_SITES) {
+for (const site of schoolSites()) {
 if (!force && !isDueForSite(site)) continue;
 const { reportCheck } = await import('./sitehealth.js');
 try {
@@ -338,7 +330,7 @@ reportCheck(`school-calendar-${site.key}`, false, err.message || String(err));
 results.push({ label: site.label, state: 'failed', error: err.message || String(err), missingKey: err.name === 'MissingKeyError' });
 }
 }
-for (const site of SCHOOL_CALENDAR_SITES) {
+for (const site of schoolSites()) {
 if (!feesSiteFor(site) || (!force && !feesDue(site))) continue;
 const { reportCheck } = await import('./sitehealth.js');
 try {
@@ -400,7 +392,7 @@ const ranges = update.termRanges || [];
 // further not-at-school period in it.
 const text = ranges.length
 ? ranges.map((r) => `${escapeHtml(r.start)} &rarr; ${escapeHtml(r.end)}`).join(' &nbsp;&middot;&nbsp; ')
-: 'none found -- the page may need its own extraction guidance adjusted (js/state.js SCHOOL_CALENDAR_SITES)';
+: 'none found -- the page may need its own extraction guidance adjusted in the private details file';
 return `<div class="settings-note" style="margin:2px 0 6px;">Term dates read: ${text}</div>`;
 }
 
@@ -416,15 +408,28 @@ ${update.periods.map((p) => periodRowHtml(update, p)).join('')}
 </div>`;
 }
 
+// Stage 1 only (js/privateseed.js): says when the server holds the copied details, so the copy in the code can go.
+async function showDetailsSaved() {
+if (!schoolSites().length) return;
+let held = false;
+try { held = await (await import('../sync/recordsync.js')).storeHolds('prefs', 'privateConfig'); } catch (e) { /* shown as not yet */ }
+const note = document.getElementById('school-details-saved');
+if (note) note.textContent = held ? 'School details: saved on your server \u2713' : 'School details: on this device, not yet confirmed on your server. This updates after the next sync.';
+}
+
 function renderSchoolCalendar() {
 const el = document.getElementById('school-calendar-list');
 if (!el) return;
 const updates = data.schoolCalendarUpdates || [];
 el.innerHTML = (updates.length
 ? updates.map(updateHtml).join('')
-: '<div class="settings-note" style="margin:0;">No changes detected yet -- checked weekly from 1 May each year, no AI involved unless one actually is. Per-site status: <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#site-health-row-school-calendar-charlotte">Site health</span>.</div>')
-+ schoolFeesHtml();
-const feesSite = SCHOOL_CALENDAR_SITES.find((x) => feesSiteFor(x));
+: '<div class="settings-note" style="margin:0;">No changes detected yet -- checked weekly from 1 May each year, no AI involved unless one actually is. Per-site status: <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#site-health-table">Site health</span>.</div>')
++ (schoolSites().length ? '' : `<div class="settings-note" style="margin:8px 0 4px;">No schools are set up. Their names and pages are kept in your synced data, not in the app's public code.</div><div class="sync-row">${privateImportHtml('schools')}</div>`)
++ schoolFeesHtml()
++ '<div class="settings-note" id="school-details-saved" style="margin:8px 0 0;"></div>';
+bindPrivateImport(el, renderSchoolCalendar);
+showDetailsSaved();
+const feesSite = schoolSites().find((x) => feesSiteFor(x));
 if (feesSite) setSchoolFeesSite(feesSite.key);
 bindSchoolFees(el, renderSchoolCalendar, feesSite ? () => runFeesCheck(feesSite, { force: true }) : null);
 el.querySelectorAll('[data-school-push]').forEach((btn) => {

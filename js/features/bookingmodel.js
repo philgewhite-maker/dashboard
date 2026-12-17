@@ -574,14 +574,14 @@ const guestsByCode = new Map();
 (data.airbnbReservations || []).forEach((r) => { if (r.confirmationCode && Number(r.guests) > 0) guestsByCode.set(r.confirmationCode, Number(r.guests)); });
 (data.lettingLedger || []).forEach((e) => { if (e.confirmationCode && Number(e.guests) > 0 && !guestsByCode.has(e.confirmationCode)) guestsByCode.set(e.confirmationCode, Number(e.guests)); });
 // A stay amended after booking (shortened, say) keeps its Reservation row at the ORIGINAL payout while its dates show the
-// new length; Airbnb takes the difference back on a separate "Adjustment" row with the same confirmation code (Yuhan,
-// HMX4EZDZCY: £774.67 for 5 nights, cut to 3, -£267.61). Those rows are netted into the stay's Amount, so its nightly rate
+// new length; Airbnb takes the difference back on a separate "Adjustment" row with the same confirmation code (5 nights
+// cut to 3, say). Those rows are netted into the stay's Amount, so its nightly rate
 // is what the nights actually stayed paid. "Resolution Adjustment" rows (Resolution Centre claims) are not room rate and
 // are left out, as are cancellation fees. A stay is never netted below nothing.
 const adjustByCode = new Map();
 (data.airbnbEarnings || []).forEach((e) => { if (String(e.type).toLowerCase() === 'adjustment' && e.confirmationCode && Number.isFinite(Number(e.amount))) adjustByCode.set(e.confirmationCode, (adjustByCode.get(e.confirmationCode) || 0) + Number(e.amount)); });
 // A cancelled booking can still have a Reservation row: its Amount is the share of the payout you kept under the
-// cancellation policy (Andrea, HMSPF92D5R: 100%; HMEDC2S4QB and HM4B4XN58X: 50%), not a nightly rate. Such rows are
+// cancellation policy (100% or 50%), not a nightly rate. Such rows are
 // flagged by the stay record being cancelled (your letting ledger's cancellation entry, or the reservation's status),
 // and calibrate leaves them out of the price; they still count as demand (asksFor), since the booking was made.
 const cancelledCodes = new Set(stays.filter((x) => x.status === 'cancelled' && x.code).map((x) => x.code));
@@ -793,7 +793,7 @@ if (start < since) return;
 // The clean this stay's guest paid: the listing's fee for a stay of this length (the short-stay fee up to its night
 // limit), as received after Airbnb's fee, from Settings -> Guest price; else the fee the export rows show (median).
 // v941: before, every such stay took the export's usual per-stay fee, so a 2-night stay lost the full fee, not the
-// short-stay one (Alan Croft, Double, 23-25 Nov 2026, HMFNA8AZSZ: £184.25 - £67.56 = £58.34 a night, not £69.74).
+// short-stay one (which made its night rate too high).
 const lfx = guestPriceSettings(s).cleaningFees[x.listingId];
 const shortFee = lfx && lfx.shortStay != null && lfx.shortStay !== '' && n <= (Number(lfx.shortStayMaxNights) || 0) ? Number(lfx.shortStay) : null;
 const listedFee = shortFee != null ? shortFee : lfx && Number(lfx.perStay) > 0 ? Number(lfx.perStay) : null;
@@ -3408,7 +3408,7 @@ const q1 = projectVoids(testContext({ occupancy: 0.5 }), { from: '2026-11-01', t
 const q2 = projectVoids(testContext({ occupancy: 0.5 }), { from: '2026-11-01', to: '2026-12-01', runs: 40 });
 check('Projection is deterministic', q1.total.expected === q2.total.expected, `${q1.total.expected} / ${q2.total.expected}`);
 
-// 10. Raw nightly rate: the payout with the cleaning fee out, discounts undone (Stacey Smith, Josie Wilson from your export).
+// 10. Raw nightly rate: the payout with the cleaning fee out, discounts undone (two stays from your export).
 const disc10 = { shortNotice: [{ days: 10, pct: 5 }, { days: 5, pct: 10 }], length: [] };
 const stacey = rawNightlyRate({ amount: 433.55, cleaning: 95, nights: 3, leadDays: 13 }, disc10);
 const josie = rawNightlyRate({ amount: 1847.99, cleaning: 70, nights: 16, leadDays: 128 }, disc10);

@@ -12,7 +12,7 @@
 // The order-confirmation email is a rigid, repeating template (not
 // freeform prose), so this is a deterministic regex parser, not an AI
 // call -- verified directly against the REAL fetched HTML of order
-// #5000289577 (not a pasted/pretty-printed copy) before writing the
+// #5000000001 (not a pasted/pretty-printed copy) before writing the
 // regex below. Two load-bearing facts that shaped it, confirmed from
 // that real body:
 //   - "Colour:" and its value sit on two separate physical lines in
@@ -57,10 +57,10 @@ const d = new Date(dateHeader);
 return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
 }
 
-// Real example confirmed live (Gmail connector, order #5000289577):
-// "Order number:</b></td><td> #5000289577</td>" and "Order placed:
+// Real example confirmed live (Gmail connector, order #5000000001):
+// "Order number:</b></td><td> #5000000001</td>" and "Order placed:
 // </b></td><td>04/10/2026</td>" -- both label/value pairs collapse to
-// "Order number:\s*#5000289577" / "Order placed:\s*04/10/2026" once
+// "Order number:\s*#5000000001" / "Order placed:\s*04/10/2026" once
 // stripped to text, same `\s*`-bridges-tag-boundary idiom every other
 // extractor in this app already relies on. DD/MM/YYYY, confirmed from
 // the same real email (04/10/2026 = 4 October 2026, not 10 April).
@@ -166,7 +166,7 @@ return null;
 
 // "We have processed your refund request": the returned lines, then a refund block
 // ("Discount amount -£955.50 / Delivery refunded £0.00 / Giftcard refunded / Value
-// refunded £2,889.50"). Real example: order #5000289044, 28 Oct 2026.
+// refunded £2,889.50"). Real example: order #5000000002, 28 Oct 2026.
 function parseApRefundEmail(bodyText) {
 const text = String(bodyText || '');
 const orderNumberMatch = text.match(/Order number:\s*\|?\s*#(\d+)/i);

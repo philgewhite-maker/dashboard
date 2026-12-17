@@ -202,8 +202,8 @@ function dedupeStays(doc) {
 
 // ---- Letting ledger: who it was, separate from what it says -----------------
 //
-// A ledger row used to keep everything in one `note`: the guest ("Eduardo"), a sentence about it
-// ("Refund split: Eduardo £30.00 refund on 2026-10-19 was charged in full; 50% share is theirs"),
+// A ledger row used to keep everything in one `note`: the guest ("Jane"), a sentence about it
+// ("Refund split: Jane £30.00 refund on 2026-10-19 was charged in full; 50% share is theirs"),
 // and for a stay "room, guest". Rows now carry `guest` (a person) and `description` (what happened)
 // as fields; `note` stays as it was, because other code still matches on it. This is the one place
 // that knows how to read an old note, used to fill the fields on load and as the display fallback.

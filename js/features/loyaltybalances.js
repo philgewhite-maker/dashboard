@@ -44,7 +44,7 @@ const CADENCE_DAYS = 28;
 // precise as-of date (Marriott does); otherwise the caller falls back
 // to the email's own Date header.
 
-// Real example: "BLUE\nMEMBERSHIP 10975336\n188,672\nAVIOS750\nTIER
+// Real example: "BLUE\nMEMBERSHIP 12345678\n188,672\nAVIOS750\nTIER
 // POINTS5,864\nLIFETIME TIER POINTS". Each stat tile is VALUE then
 // LABEL, but the next tile's value runs on with no separator -- so
 // "750" (tier points) is stuck to the end of the "AVIOS" label, and
@@ -105,7 +105,7 @@ const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
 return m ? `${Number(m[1]) + years}-${m[2]}-${m[3]}` : '';
 }
 
-// Real example: "...| 46,089 points | Platinum Elite | | | XXXXX5970
+// Real example: "...| 46,089 points | Platinum Elite | | | XXXXX1234
 // |...| 18 nights this year as of 09/10/2026 |". The `.{0,30}?`
 // non-greedy gap bridges whatever this account's own stripHtml()
 // render puts between the number and the tier word -- a literal "|",
@@ -191,11 +191,11 @@ return `${year}-${String(idx + 1).padStart(2, '0')}-${String(day).padStart(2, '0
 // Two genuinely different real BA eVoucher templates, confirmed from
 // two real fetched emails sent the SAME day (one replaced the other):
 // an ISSUED voucher has a clean "Redeem your eVoucher" block --
-// "Number: 125-4262603242\nName: White\nEmail Address: ...\nValue:
+// "Number: 125-0000000001\nName: Smith\nEmail Address: ...\nValue:
 // GBP 401.45\nExpiry: 22 Nov 2026" (real value AND expiry, genuinely
 // the richer of the two) -- checked FIRST since it's the one worth
 // having. A USED voucher has no value/expiry at all, just "the
-// British Airways eVoucher: 125-4252052359, ... has been used" --
+// British Airways eVoucher: 125-0000000002, ... has been used" --
 // confirmed live: my first version only matched THIS shape (a bare
 // "eVoucher:" + "£" check), silently missing the issued one entirely
 // because its real format uses "Number:"/"Value: GBP" instead.
@@ -220,7 +220,7 @@ if (issued) {
 const currency = issued[2].toUpperCase();
 return {
 membershipNumber: '', tier: '', date: '',
-// The voucher's own number (e.g. "125-4262603242") -- captured as
+// The voucher's own number (e.g. "125-0000000001") -- captured as
 // `reference` so the Vouchers-panel linking review can tell two
 // DIFFERENT eVouchers apart (a second one from an unrelated flight
 // delay must never get matched against the first just because they

@@ -19,7 +19,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1051</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1052</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -7496,7 +7496,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <li>Sign in to Google in the bar at the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#google-bar">top of Overview</span>.</li>
 <li>Once, tick <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#calendar-write-toggle">Allow creating events in Google Calendar</span> in Settings, then sign out and back in.</li>
 <li>In the <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-picker">Push to&hellip;</span> box on <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-panel">School &amp; uni calendars</span>, choose the calendar the dates should go on.</li>
-<li>When a school's dates have been found, each period of days off is listed with its start and end. Press <strong>Push</strong> on a period. It becomes <strong>Pushed &#10003;</strong> and appears in that calendar as an all-day event titled with the school's short name and the period, such as "BHZ: Easter break", "UNBC: &hellip;" or "Leeds: &hellip;".</li>
+<li>When a school's dates have been found, each period of days off is listed with its start and end. Press <strong>Push</strong> on a period. It becomes <strong>Pushed &#10003;</strong> and appears in that calendar as an all-day event titled with the school's short name and the period, such as "School: Easter break".</li>
 </ol>
 <div class="guide-tip">Each period can be pushed once; after that it shows Pushed. To take it off the calendar again, press <strong>Remove from calendar</strong> beside it. The last period of the year has no end date yet: type the real last day in the date box beside <strong>Push</strong> once the school publishes it, or push it as a one-day marker. <strong>Dismiss</strong> on a school's block clears its result from the list without touching events already pushed.</div>
 </div>
@@ -7504,7 +7504,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-q">When does it look for new dates, and how do I look now?</div>
 <ol class="guide-steps">
 <li>Each year from 1 May, the app reads each school's term-date page about once a week while the app is open, until that year's dates are found. Nothing runs before 1 May, and a school stops being checked once its dates for the year are found.</li>
-<li>To look straight away, press <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-check-btn">Check now</span>. This reads all three pages whether or not they changed, and each page it reads uses the AI once.</li>
+<li>To look straight away, press <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-check-btn">Check now</span>. This reads every page whether or not they changed, and each page it reads uses the AI once.</li>
 <li>For each school the panel shows a link to its page (<strong>View page</strong>), the term dates it read, and the days not at school or university: breaks, the gaps between terms, and public holidays during term, each stretched to include the weekend next to it.</li>
 </ol>
 <div class="guide-tip">Check the term dates line against the school's page before pushing. A school whose line says <strong>none found</strong> had a page the reader could not make sense of. Per-school results, and any error, are in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#site-health-table">Site health</span>; the line beside Check now also says, school by school, whether dates were found, nothing changed, or the check failed and why. Pressing Check now again after pushing keeps the periods you already pushed rather than listing them twice.</div>
@@ -7513,7 +7513,7 @@ Finds connections whose cover photo is missing or is really just the small place
 
 <details class="settings-subgroup panel-about">
 <summary>About the Family tab</summary>
-<p class="settings-note" style="margin:0 0 6px;">The three schools and universities are fixed: British School Zagreb, UNBC and the University of Leeds. Public holidays come from the Croatian public calendar for the first, from the UNBC page itself for the second, and from the England and Wales bank holidays for the third.</p>
+<p class="settings-note" style="margin:0 0 6px;">The schools and universities come from your private details, kept in your synced data and not in the app's public code. Public holidays come from each country's public calendar, or from the page itself when it lists them.</p>
 <p class="settings-note" style="margin:0;">Only books are kept per child so far. Tasks, travel, media and Airbnb by person are not on this tab yet.</p>
 </details>
 </div>

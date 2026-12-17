@@ -13,7 +13,7 @@ export async function checkModel() {
   const dangling = [];
   model.fks.forEach(([src, field, tgt]) => {
     const at = (p) => p.split('.').reduce((o, k) => (o == null ? o : o[k]), data);
-    const targets = new Set((at(tgt) || []).map((x) => x.id));
+    const targets = new Set((at(tgt) || []).map((x) => (x.id === undefined ? x.key : x.id)));
     let refs = 0; let bad = 0;
     // A source may be a list of records or a single object (a singleton);
     // a dotted field like "plans.tripId" walks into it, and an object map on

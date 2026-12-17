@@ -20,7 +20,7 @@ import { tripRangeFor } from './planner.js';
 // module's own cache just avoids a second network round-trip for the
 // SAME england-and-wales division schoolcalendar.js may also have asked
 // for. Hardcoded to england-and-wales -- there's no data.prefs country/
-// locale field to key off, and it matches the user's own existing Leeds
+// locale field to key off, and it matches the user's own existing UK
 // school-site config.
 let bankHolidaysCache = null;
 let bankHolidaysLoading = null;
