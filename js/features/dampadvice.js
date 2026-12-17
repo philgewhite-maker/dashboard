@@ -230,6 +230,8 @@ const later = out && !options.some((o) => o.kind === 'window') ? nextPurgeHour(r
 return { ...r, options, trend, stuck, later };
 });
 render();
+computeShowers();
+renderShowers();
 const sig = JSON.stringify(advice.map((a) => [a.name, Math.round(a.rh), a.stuck, a.options.map((o) => o.kind)]));
 if (sig !== lastSig) { lastSig = sig; window.dispatchEvent(new CustomEvent('damp-updated')); }
 }
@@ -263,6 +265,97 @@ try { outdoor = await fetchOutdoorNow(); outdoorError = ''; } catch (e) { outdoo
 }
 } catch (e) { console.warn('[damp] check failed', e); } finally { busy = false; }
 compute();
+}
+
+// ---- shower clear-out: how fast a wet room's extra water leaves -----------------------------------
+// After a shower, the water above what the incoming air carries (the Kitchen sensor's, as most of the replacement air
+// comes from there) should fall away exponentially at the room's air-change rate. That rate times the room's volume is
+// the extract actually working. A lower bound: wet towels and surfaces keep giving water back, which slows the fall.
+// Temperature is fitted alongside as a cross-check only: walls and the heated floor take up and give back heat too, so
+// it falls for reasons other than the air leaving. Humidity falling much slower than temperature points at wet surfaces.
+const WET_RE = /bath|shower|en-?suite/i;
+const WET_M3_DEFAULT = 15.6; // a 2.5 m cube
+const PART_F_LS = 8; // Approved Document F: minimum high-rate extract from a bathroom on continuous mechanical ventilation
+const wetM3 = (id) => Number(((data.prefs || {}).wetRoomM3 || {})[id]) || WET_M3_DEFAULT;
+
+function fitDecay(pts) { // [[hours, excess]] -> {k per hour, r2}
+const xs = pts.map((q) => q[0]), ys = pts.map((q) => Math.log(q[1]));
+const mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length;
+let sxy = 0, sxx = 0, syy = 0;
+xs.forEach((x, i) => { sxy += (x - mx) * (ys[i] - my); sxx += (x - mx) ** 2; syy += (ys[i] - my) ** 2; });
+const slope = sxy / sxx;
+return { k: -slope, r2: syy ? (sxy * sxy) / (sxx * syy) : 1 };
+}
+
+// wet, ref: {temp:[], rh:[]} on the same steps (ref may be null); stepS: seconds per step. Pure, for the self-test.
+function showerDecays(wet, ref, stepS) {
+const n = (wet.rh || []).length;
+const at = (sr, i) => (sr && num(sr.temp[i]) && num(sr.rh[i]) ? rho(Number(sr.temp[i]), Number(sr.rh[i])) * 1000 : null); // g/m³
+const found = [];
+const rise = Math.max(1, Math.round(1800 / stepS));
+for (let p = 1; p < n - 3; p++) {
+const rp = Number(wet.rh[p]);
+if (!num(wet.rh[p]) || (num(wet.rh[p - 1]) && Number(wet.rh[p - 1]) > rp) || !(num(wet.rh[p + 1]) && Number(wet.rh[p + 1]) <= rp)) continue;
+const from = Math.max(0, p - rise);
+let lo = Infinity;
+for (let j = from; j < p; j++) if (num(wet.rh[j])) lo = Math.min(lo, Number(wet.rh[j]));
+if (!(rp - lo >= 10)) continue; // a rise of 10 points or more within half an hour, peaking here
+const before = at(wet, from), tBefore = Number(wet.temp[from]);
+const base = (j) => at(ref, j) ?? before;
+const baseT = (j) => (ref && num(ref.temp[j]) ? Number(ref.temp[j]) : tBefore);
+const peak = at(wet, p) - base(p);
+if (!(peak >= 2)) continue;
+// From the step after the peak: the shower may still have been running at the peak.
+const water = [], heat = [];
+let low = Infinity, end = p;
+for (let j = p + 1; j < Math.min(n, p + 1 + Math.round(10800 / stepS)); j++) {
+const a = at(wet, j), b = base(j);
+if (a == null || b == null) break;
+const x = a - b;
+if (x > low + 0.5) break; // another shower
+low = Math.min(low, x);
+if (x < peak * 0.2) break;
+water.push([((j - p) * stepS) / 3600, x]);
+const tx = Number(wet.temp[j]) - baseT(j);
+if (num(wet.temp[j]) && num(tx) && tx > 0.3 && heat.length === water.length - 1) heat.push([((j - p) * stepS) / 3600, tx]);
+end = j;
+}
+if (water.length < 3) continue;
+const w = fitDecay(water), h = heat.length >= 2 ? fitDecay(heat) : null; // heat often clears within two readings
+if (!(w.k > 0)) continue;
+found.push({ i: p, peakRh: rp, peakG: peak, ach: w.k, r2: w.r2, n: water.length, halfMin: (Math.LN2 / w.k) * 60, tempHalfMin: h && h.k > 0 ? (Math.LN2 / h.k) * 60 : null });
+p = end;
+}
+return found;
+}
+
+let showerRows = [];
+let showerOpen = false;
+function computeShowers() {
+const sensors = (data.climateReading && data.climateReading.sensors) || [];
+const series = (log && log.series) || {};
+const wets = sensors.filter((x) => WET_RE.test(`${x.name || ''} ${zoneOfSensor(x) || ''}`));
+const ref = sensors.find((x) => /kitchen/i.test(`${x.name || ''} ${zoneOfSensor(x) || ''}`) && !wets.includes(x));
+showerRows = wets.map((x) => {
+const sr = series[`govee:${x.id}`];
+const m3 = wetM3(x.id);
+const refSr = ref && series[`govee:${ref.id}`];
+const events = sr && Array.isArray(sr.rh) ? showerDecays(sr, refSr || null, log.step).map((e) => ({ ...e, at: (log.t0 + e.i * log.step) * 1000, ls: (e.ach * m3) / 3.6 })) : [];
+return { id: x.id, name: x.name || 'Sensor', m3, ref: ref ? ref.name || 'Kitchen' : '', logged: !!sr, events: events.slice(-5).reverse() };
+});
+}
+
+function renderShowers() {
+const el = document.getElementById('climate-shower');
+if (!el || el.contains(document.activeElement)) return;
+el.hidden = !showerRows.length;
+if (!showerRows.length) { el.innerHTML = ''; return; }
+const when = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+el.innerHTML = `<details class="damp-shower"${showerOpen ? ' open' : ''}><summary>Shower clear-out (MVHR check)</summary>${showerRows.map((r) => `<div class="damp-room${r.events.some((e) => e.ls < PART_F_LS * 0.75) ? ' bad' : ''}">
+<div class="damp-head"><span class="damp-name">${escapeHtml(r.name)}</span> <label class="cc-muted">volume <input type="number" min="2" max="80" step="0.1" data-wet-m3="${escapeHtml(r.id)}" value="${r.m3}"> m³</label></div>
+${r.events.length ? `<ul class="damp-opts">${r.events.map((e) => `<li><strong>${when(e.at)}</strong>, peak ${Math.min(100, Math.round(e.peakRh))}%: half the extra water gone in ${Math.round(e.halfMin)} min${e.tempHalfMin ? `, half the extra heat in ${Math.round(e.tempHalfMin)} min` : ''}. Extract working out at about <strong>${e.ls.toFixed(1)} l/s</strong> (${e.ach.toFixed(1)} air changes an hour)${e.ls < PART_F_LS * 0.75 ? `, well under the ${PART_F_LS} l/s minimum` : e.ls < PART_F_LS ? `, a little under the ${PART_F_LS} l/s minimum` : ''}.${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">Rough: few or uneven readings.</span>' : ''}</li>`).join('')}</ul>`
+: `<div class="damp-why">${r.logged ? 'No shower seen in the last two days.' : 'Not in the NAS log yet.'}</div>`}
+</div>`).join('')}<div class="damp-foot">From the NAS's 10-minute log of the last two days. Measured against the water in the ${escapeHtml(showerRows[0].ref || 'room before the shower')} air, which replaces it. A lower bound: wet towels and surfaces keep adding water as it clears. Heat falling much faster than water points at that. ${PART_F_LS} l/s is the Building Regulations minimum for a bathroom on whole-house ventilation, on boost.</div></details>`;
 }
 
 // ---- showing it --------------------------------------------------------------------------------
@@ -320,6 +413,19 @@ panel.addEventListener('toggle', (e) => {
 const k = e.target.dataset && e.target.dataset.dampWhy;
 if (k) { if (e.target.open) openWhy.add(k); else openWhy.delete(k); }
 }, true);
+const shower = document.getElementById('climate-shower');
+if (shower) {
+shower.addEventListener('change', (e) => {
+const box = e.target.closest('[data-wet-m3]');
+const v = box && Number(box.value);
+if (!box || !(v >= 2 && v <= 80)) return;
+data.prefs.wetRoomM3 = { ...(data.prefs.wetRoomM3 || {}), [box.dataset.wetM3]: v };
+queueSave();
+box.blur();
+compute();
+});
+shower.addEventListener('toggle', (e) => { if (e.target.classList.contains('damp-shower')) showerOpen = e.target.open; }, true);
+}
 const kit = document.getElementById('climate-damp-kit');
 if (kit) kit.addEventListener('change', (e) => {
 const price = e.target.closest('[data-damp-cost]');
@@ -389,7 +495,21 @@ ok('purge settles drier than now', p.settles < 65 && p.settles > 40, p.settles);
 const t = trendOf([50, 58, 61, 62, null, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63], 600, 63);
 ok('trend: length of the spell across a gap', Math.abs(t.hours - 13 / 6) < 0.01 && t.change === 0, JSON.stringify(t));
 ok('trend: a spell that just ended is zero', trendOf([65, 65, 59], 600, 59).hours === 0);
+// A shower in a 15.6 m³ bathroom with 8 l/s of extract: 1.85 air changes an hour.
+const kitG = rho(21, 55) * 1000;
+const wetS = { temp: [], rh: [] }, refS = { temp: [], rh: [] };
+for (let i = 0; i < 30; i++) {
+const t = i >= 6 ? ((i - 6) * 600) / 3600 : null;
+const g = i < 5 ? kitG + 1 : i === 5 ? kitG + 6 : kitG + 12 * Math.exp(-1.85 * t);
+const temp = i < 5 ? 21.5 : 21 + 3 * (i === 5 ? 0.5 : Math.exp(-4 * t));
+wetS.temp.push(temp); wetS.rh.push((100 * g) / (rho(temp, 100) * 1000)); refS.temp.push(21); refS.rh.push(55);
+}
+const d = showerDecays(wetS, refS, 600);
+ok('shower: one found', d.length === 1, d.length);
+ok('shower: air changes recovered', d[0] && Math.abs(d[0].ach - 1.85) < 0.1, d[0] && d[0].ach);
+ok('shower: heat falls faster than water', d[0] && d[0].tempHalfMin < d[0].halfMin, d[0] && [d[0].halfMin, d[0].tempHalfMin]);
+ok('shower: none in a flat series', showerDecays(refS, null, 600).length === 0);
 return res;
 }
 
-export { initDampAdvice, dampAdvice, showForTest, selfTest };
+export { initDampAdvice, dampAdvice, showForTest, selfTest, showerDecays };
