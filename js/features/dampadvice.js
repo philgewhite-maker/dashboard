@@ -14,7 +14,7 @@ import { snapshot } from '../homeagent.js';
 import { getConfig } from '../sync/selfhost.js';
 import { data, queueSave, onDataChange } from '../state.js';
 import { escapeHtml } from '../utils.js';
-import { HOME, WARN_RH, DAMP_RH, dewPoint, zoneOfSensor } from './climate.js';
+import { HOME, WARN_RH, DAMP_RH, dewPoint, zoneOfSensor, isDuctSensor } from './climate.js';
 
 const TARGET_RH = 55; // stop here rather than at 60, so the advice doesn't come straight back
 const CHECK_MS = 15 * 60 * 1000;
@@ -199,7 +199,7 @@ return { window: !/bath|shower|ensuite wc|hall(?!.*kitchen)/.test(n), dry: livin
 function currentRooms(now = Date.now()) {
 const r = data.climateReading;
 const zones = (data.heatingReading && data.heatingReading.zones) || [];
-return ((r && r.sensors) || []).map((s) => {
+return ((r && r.sensors) || []).filter((s) => !isDuctSensor(s)).map((s) => {
 let { tempC: temp, rh } = s;
 let at = s.online === false ? 0 : Number(r.fetchedAt) || 0;
 const ser = log && log.series && log.series[`govee:${s.id}`];
@@ -332,7 +332,7 @@ return found;
 let showerRows = [];
 let showerOpen = false;
 function computeShowers() {
-const sensors = (data.climateReading && data.climateReading.sensors) || [];
+const sensors = ((data.climateReading && data.climateReading.sensors) || []).filter((x) => !isDuctSensor(x));
 const series = (log && log.series) || {};
 const wets = sensors.filter((x) => WET_RE.test(`${x.name || ''} ${zoneOfSensor(x) || ''}`));
 const ref = sensors.find((x) => /kitchen/i.test(`${x.name || ''} ${zoneOfSensor(x) || ''}`) && !wets.includes(x));

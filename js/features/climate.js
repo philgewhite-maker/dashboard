@@ -476,12 +476,15 @@ function showHistoryForTest(hist, outdoor) { histCache[range] = { at: Date.now()
 // v950: rooms whose humidity is out of range, for the ticker's Climate tile. High is DAMP_RH
 // (70%), low is DRY_RH (35%). A read older than a day gives nothing; over 2 h says "as of".
 const DRY_RH = 35;
+// A sensor placed in the ventilation for a test (named with "duct" or "MVHR") measures air, not a room: no room alerts.
+const isDuctSensor = (s) => /duct|mvhr/i.test(`${(s && s.name) || ''}`);
+
 function humidityAlerts(now = Date.now()) {
 const r = reading();
 if (!r || !r.fetchedAt || now - r.fetchedAt > 24 * 3600 * 1000) return [];
 const zones = zoneNames();
-return (r.sensors || []).filter((s) => s.online !== false && s.rh != null && (s.rh >= DAMP_RH || s.rh < DRY_RH))
+return (r.sensors || []).filter((s) => s.online !== false && !isDuctSensor(s) && s.rh != null && (s.rh >= DAMP_RH || s.rh < DRY_RH))
 .map((s) => ({ room: zoneOfSensor(s, zones) || s.name || 'Sensor', rh: s.rh, kind: s.rh >= DAMP_RH ? 'damp' : 'dry', old: now - r.fetchedAt > 2 * 3600 * 1000 }));
 }
 
-export { HOME, WARN_RH, zoneOfSensor, machineRowsHtml, machinesRunning, humidityAlerts, DAMP_RH, DRY_RH, showHistoryForTest, initClimate, refreshClimate, zoneHumidityHtml, climateExtraRowsHtml, climateStatusText, dewPoint };
+export { isDuctSensor, HOME, WARN_RH, zoneOfSensor, machineRowsHtml, machinesRunning, humidityAlerts, DAMP_RH, DRY_RH, showHistoryForTest, initClimate, refreshClimate, zoneHumidityHtml, climateExtraRowsHtml, climateStatusText, dewPoint };
