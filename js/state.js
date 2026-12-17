@@ -2809,6 +2809,8 @@ heatingReading: null,
 climateReading: null,
 // Which heating zone each Govee sensor is in: {sensorId: zoneName | '-'} ('-' = none). No entry = matched by name.
 climateSensorZones: {},
+// What was happening, noted by hand for the humidity analysis [{id, kind, value, room, from, to}] (epoch ms, room '' = whole flat), js/features/climatenotes.js.
+climateNotes: [],
 // Last command the dashboard sent each blind {blindId: {cmd, at}}, js/features/blinds.js: shown on RTS blinds' buttons, which can't report a position.
 blindLastSent: {},
 // Hindcast seed for the bled-in demand factor (modelbacktest.js hindcastSeed): {modelVersion, madeAt, today, asOf[], runs, rows:[{roomKey, date, p}], perDate[]}, or null.
@@ -3044,6 +3046,8 @@ if (!data.tickerCache || typeof data.tickerCache !== 'object') data.tickerCache 
 if (data.heatingReading === undefined) data.heatingReading = null;
 if (data.climateReading === undefined) data.climateReading = null;
 if (!data.climateSensorZones || typeof data.climateSensorZones !== 'object') data.climateSensorZones = {};
+if (!Array.isArray(data.climateNotes)) data.climateNotes = [];
+data.climateNotes = data.climateNotes.filter((n) => n && n.id && Number.isFinite(n.from) && Number.isFinite(n.to));
 if (!data.blindLastSent || typeof data.blindLastSent !== 'object') data.blindLastSent = {};
 if (data.bookingHindcast && (typeof data.bookingHindcast !== 'object' || !Array.isArray(data.bookingHindcast.rows))) data.bookingHindcast = null;
 if (!data.proxyRefusals || typeof data.proxyRefusals !== 'object') data.proxyRefusals = {};

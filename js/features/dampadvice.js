@@ -15,6 +15,7 @@ import { getConfig } from '../sync/selfhost.js';
 import { data, queueSave, onDataChange } from '../state.js';
 import { escapeHtml } from '../utils.js';
 import { HOME, WARN_RH, DAMP_RH, dewPoint, zoneOfSensor, isDuctSensor } from './climate.js';
+import { notesText, roomOf } from './climatenotes.js';
 
 const TARGET_RH = 55; // stop here rather than at 60, so the advice doesn't come straight back
 const CHECK_MS = 15 * 60 * 1000;
@@ -325,7 +326,10 @@ end = j;
 if (water.length < 3) continue;
 const w = fitDecay(water), h = heat.length >= 2 ? fitDecay(heat) : null; // heat often clears within two readings
 if (!(w.k > 0)) continue;
-found.push({ i: p, peakRh: rp, peakG: peak, ach: w.k, r2: w.r2, n: water.length, halfMin: (Math.LN2 / w.k) * 60, tempHalfMin: h && h.k > 0 ? (Math.LN2 / h.k) * 60 : null });
+// What is left two hours on (if no new shower by then): water that hangs on points at wet surfaces giving it back.
+const two = p + Math.round(7200 / stepS);
+const left = two <= end && at(wet, two) != null && base(two) != null ? at(wet, two) - base(two) : null;
+found.push({ i: p, left, peakRh: rp, peakG: peak, ach: w.k, r2: w.r2, n: water.length, halfMin: (Math.LN2 / w.k) * 60, tempHalfMin: h && h.k > 0 ? (Math.LN2 / h.k) * 60 : null });
 p = end;
 }
 return found;
@@ -342,7 +346,11 @@ showerRows = wets.map((x) => {
 const sr = series[`govee:${x.id}`];
 const m3 = wetM3(x.id);
 const refSr = ref && series[`govee:${ref.id}`];
-const events = sr && Array.isArray(sr.rh) ? showerDecays(sr, refSr || null, log.step).map((e) => ({ ...e, at: (log.t0 + e.i * log.step) * 1000, ls: (e.ach * m3) / 3.6 })) : [];
+const room = roomOf(x);
+const events = sr && Array.isArray(sr.rh) ? showerDecays(sr, refSr || null, log.step).map((e) => {
+const at = (log.t0 + e.i * log.step) * 1000;
+return { ...e, at, ls: (e.ach * m3) / 3.6, notes: notesText(at - 1800e3, at + 7200e3, room) };
+}) : [];
 return { id: x.id, name: x.name || 'Sensor', m3, ref: ref ? ref.name || 'Kitchen' : '', logged: !!sr, events: events.slice(-5).reverse() };
 });
 }
@@ -355,7 +363,7 @@ if (!showerRows.length) { el.innerHTML = ''; return; }
 const when = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 el.innerHTML = `<details class="damp-shower"${showerOpen ? ' open' : ''}><summary>Shower clear-out (MVHR check)</summary>${showerRows.map((r) => `<div class="damp-room${r.events.some((e) => e.ls < PART_F_LS * 0.75) ? ' bad' : ''}">
 <div class="damp-head"><span class="damp-name">${escapeHtml(r.name)}</span> <label class="cc-muted">volume <input type="number" min="2" max="80" step="0.1" data-wet-m3="${escapeHtml(r.id)}" value="${r.m3}"> m³</label></div>
-${r.events.length ? `<ul class="damp-opts">${r.events.map((e) => `<li><strong>${when(e.at)}</strong>, peak ${Math.min(100, Math.round(e.peakRh))}%: half the extra water gone in ${Math.round(e.halfMin)} min${e.tempHalfMin ? `, half the extra heat in ${Math.round(e.tempHalfMin)} min` : ''}. Extract working out at about <strong>${e.ls.toFixed(1)} l/s</strong> (${e.ach.toFixed(1)} air changes an hour)${e.ls < PART_F_LS * 0.75 ? `, well under the ${PART_F_LS} l/s minimum` : e.ls < PART_F_LS ? `, a little under the ${PART_F_LS} l/s minimum` : ''}.${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">Rough: few or uneven readings.</span>' : ''}</li>`).join('')}</ul>`
+${r.events.length ? `<ul class="damp-opts">${r.events.map((e) => `<li><strong>${when(e.at)}</strong>, peak ${Math.min(100, Math.round(e.peakRh))}%: half the extra water gone in ${Math.round(e.halfMin)} min${e.tempHalfMin ? `, half the extra heat in ${Math.round(e.tempHalfMin)} min` : ''}. Extract working out at about <strong>${e.ls.toFixed(1)} l/s</strong> (${e.ach.toFixed(1)} air changes an hour)${e.ls < PART_F_LS * 0.75 ? `, well under the ${PART_F_LS} l/s minimum` : e.ls < PART_F_LS ? `, a little under the ${PART_F_LS} l/s minimum` : ''}.${e.left != null && e.left > 1 ? ` Two hours on, still ${e.left.toFixed(1)} g/m³ more than the ${escapeHtml(r.ref || 'room before')} air: wet surfaces giving water back.` : ''}${e.notes ? ` <span class="cc-muted">Your notes: ${escapeHtml(e.notes)}.</span>` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">Rough: few or uneven readings.</span>' : ''}</li>`).join('')}</ul>`
 : `<div class="damp-why">${r.logged ? 'No shower seen in the last two days.' : 'Not in the NAS log yet.'}</div>`}
 </div>`).join('')}<div class="damp-foot">From the NAS's 10-minute log of the last two days. Measured against the water in the ${escapeHtml(showerRows[0].ref || 'room before the shower')} air, which replaces it. A lower bound: wet towels and surfaces keep adding water as it clears. Heat falling much faster than water points at that. ${PART_F_LS} l/s is the Building Regulations minimum for a bathroom on whole-house ventilation, on boost.</div></details>`;
 }
@@ -410,7 +418,7 @@ sensors.forEach((x) => { const r = roleOf(x); if (r && !by[r]) by[r] = x; });
 // Average the last AVG_H hours of steps where every placed sensor has a reading; otherwise use the latest readings.
 const series = (log && log.series) || {};
 const cols = Object.entries(by).map(([r, x]) => [r, series[`govee:${x.id}`]]);
-let v = {}, basis = 'latest readings';
+let v = {}, basis = 'latest readings', span = [now - 3600e3, now];
 if (log && cols.every(([, sr]) => sr && Array.isArray(sr.rh))) {
 const n = cols[0][1].rh.length, back = Math.round((AVG_H * 3600) / log.step);
 const sums = {}; let k = 0;
@@ -419,14 +427,14 @@ if (!cols.every(([, sr]) => num(sr.temp[j]) && num(sr.rh[j]))) continue;
 k++;
 cols.forEach(([r, sr]) => { sums[r] = sums[r] || { t: 0, rh: 0 }; sums[r].t += Number(sr.temp[j]); sums[r].rh += Number(sr.rh[j]); });
 }
-if (k >= 3) { Object.entries(sums).forEach(([r, x]) => { v[r] = { t: x.t / k, rh: x.rh / k }; }); basis = `average of the last ${Math.round((k * log.step) / 3600 * 10) / 10} h of readings taken together`; }
+if (k >= 3) { Object.entries(sums).forEach(([r, x]) => { v[r] = { t: x.t / k, rh: x.rh / k }; }); basis = `average of the last ${Math.round((k * log.step) / 3600 * 10) / 10} h of readings taken together`; span = [(log.t0 + Math.max(0, n - back) * log.step) * 1000, now]; }
 }
 if (!Object.keys(v).length) Object.entries(by).forEach(([r, x]) => { if (num(x.tempC) && num(x.rh)) v[r] = { t: Number(x.tempC), rh: Number(x.rh) }; });
 // No outdoor sensor: the weather service's reading for the area, if fetched.
 let outSrc = by.outdoor ? 'sensor' : '';
 if (!v.outdoor && outdoor && outdoor.now && now - outdoor.at < 3 * 3600e3) { v.outdoor = { t: outdoor.now.temp, rh: outdoor.now.rh }; outSrc = 'weather'; }
 const flow = Number((data.prefs || {}).mvhrFlowLs) || 0;
-mvhr = { v, basis, outSrc, flow, ...mvhrRead(v, flow) };
+mvhr = { v, basis, outSrc, flow, notes: notesText(span[0], span[1], ''), ...mvhrRead(v, flow) };
 }
 
 function renderMvhr() {
@@ -440,7 +448,7 @@ el.innerHTML = `<details class="damp-shower"${mvhrOpen ? ' open' : ''}><summary>
 <div class="climate-table-wrap"><table class="climate-table damp-kit"><thead><tr><th>Air</th><th>Temp</th><th>RH</th><th>Water g/m³</th></tr></thead><tbody>${rows}</tbody></table></div>
 <ul class="damp-opts">${mvhr.findings.map((x) => `<li class="${x.bad ? 'damp-bad' : x.warn ? 'damp-warn' : ''}">${escapeHtml(x.text)}</li>`).join('')}</ul>
 <div class="sync-row damp-prices"><label>Unit airflow <input type="number" min="0" max="500" step="1" data-mvhr-flow value="${mvhr.flow || ''}"> l/s</label><span class="cc-muted">(m³/h ÷ 3.6) for how much water and heat it moves</span></div>
-<div class="damp-foot">From the ${escapeHtml(mvhr.basis)}.${missing.length ? ` Not placed yet: ${escapeHtml(missing.join(', '))}.` : ''} Sensors named &ldquo;MVHR&rdquo; or &ldquo;Duct&rdquo; plus outdoor, intake, supply or extract.</div></details>`;
+<div class="damp-foot">From the ${escapeHtml(mvhr.basis)}.${mvhr.notes ? ` Your notes for that time: ${escapeHtml(mvhr.notes)}.` : ' No notes of bypass or boost for that time.'}${missing.length ? ` Not placed yet: ${escapeHtml(missing.join(', '))}.` : ''} Sensors named &ldquo;MVHR&rdquo; or &ldquo;Duct&rdquo; plus outdoor, intake, supply or extract.</div></details>`;
 }
 
 // ---- showing it --------------------------------------------------------------------------------
@@ -546,6 +554,7 @@ renderKit();
 compute();
 onDataChange(() => { renderKit(); compute(); });
 window.addEventListener('climate-updated', () => { renderKit(); check(); });
+window.addEventListener('climate-notes-changed', () => compute());
 setTimeout(check, 6000);
 setInterval(check, CHECK_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });

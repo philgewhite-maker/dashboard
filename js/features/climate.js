@@ -487,4 +487,4 @@ return (r.sensors || []).filter((s) => s.online !== false && !isDuctSensor(s) &&
 .map((s) => ({ room: zoneOfSensor(s, zones) || s.name || 'Sensor', rh: s.rh, kind: s.rh >= DAMP_RH ? 'damp' : 'dry', old: now - r.fetchedAt > 2 * 3600 * 1000 }));
 }
 
-export { isDuctSensor, HOME, WARN_RH, zoneOfSensor, machineRowsHtml, machinesRunning, humidityAlerts, DAMP_RH, DRY_RH, showHistoryForTest, initClimate, refreshClimate, zoneHumidityHtml, climateExtraRowsHtml, climateStatusText, dewPoint };
+export { fetchOutdoor, isDuctSensor, HOME, WARN_RH, zoneOfSensor, machineRowsHtml, machinesRunning, humidityAlerts, DAMP_RH, DRY_RH, showHistoryForTest, initClimate, refreshClimate, zoneHumidityHtml, climateExtraRowsHtml, climateStatusText, dewPoint };
