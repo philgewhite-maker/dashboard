@@ -2,7 +2,7 @@
 // few controls per zone: standby on/off and a timed boost/hold with cancel.
 //
 // The hub only answers on the LAN, so this asks the home agent
-// (heating.live / heating.standby / heating.hold / heating.cancelHold, see
+// (heating.live / heating.standby / heating.next / heating.hold / heating.cancelHold, see
 // home-agent/neohub.py) and waits for its reply, the same "leave a note,
 // check back" round trip as every other agent verb. Every change goes
 // through an inline confirm row first, and the agent re-reads the hub
@@ -117,8 +117,9 @@ return mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60 ? `${mins % 60} min 
 }
 
 function confirmText(name, ui) {
-if (ui.action === 'on') return `Switch ${name} on?`;
-if (ui.action === 'off') return `Switch ${name} off?`;
+if (ui.action === 'on') return `Switch ${name} on, back to its schedule?`;
+if (ui.action === 'off') return `Put ${name} on standby? It stays off until you press On or Skip to next.`;
+if (ui.action === 'next') return `Move ${name} to its next scheduled temperature now? The schedule then carries on.`;
 if (ui.action === 'hold') return `Hold ${name} at ${degLabel(ui.temp)} for ${minutesLabel(ui.minutes)}?`;
 return `Cancel the boost on ${name}?`;
 }
@@ -150,7 +151,8 @@ html += `<div class="heat-ctl"><label>Hold at <select data-heat-temp data-zone="
 } else {
 html += `<div class="heat-ctl"><span class="heat-ctl-label">Heating</span>
 <button class="sync-btn sm inline" type="button" data-heat="on" data-zone="${zAttr}"${z.standby ? lock : ' disabled'}>On</button>
-<button class="sync-btn sm inline" type="button" data-heat="off" data-zone="${zAttr}"${z.standby ? ' disabled' : lock}>Off</button>
+<button class="sync-btn sm inline" type="button" data-heat="off" data-zone="${zAttr}"${z.standby ? ' disabled' : lock} title="Off until you switch it back on">Standby</button>
+<button class="sync-btn sm inline" type="button" data-heat="next" data-zone="${zAttr}"${lock} title="Go to the next scheduled temperature now, then carry on with the schedule">Skip to next</button>
 <button class="sync-btn sm inline" type="button" data-heat="boost" data-zone="${zAttr}"${lock}>Boost</button>
 ${z.hold ? `<button class="sync-btn sm inline" type="button" data-heat="cancel-hold" data-zone="${zAttr}"${lock}>Cancel boost</button>` : ''}
 ${off ? '<span class="heat-ctl-note">offline</span>' : ''}</div>`;
@@ -194,7 +196,8 @@ ui.msg = '';
 render();
 let verb = 'heating.cancelHold';
 let args = { zone: name };
-// "Off" means standby ON; "On" means standby off (back to its schedule).
+if (action === 'next') verb = 'heating.next';
+// "Standby" means standby ON; "On" means standby off (back to its schedule).
 if (action === 'on' || action === 'off') { verb = 'heating.standby'; args = { zone: name, on: action === 'off' }; }
 if (action === 'hold') { verb = 'heating.hold'; args = { zone: name, temp, minutes }; }
 try {
@@ -206,9 +209,11 @@ if (i >= 0) r.zones[i] = res.zone;
 queueSave();
 }
 if (res && res.matched) {
-ui.msg = 'Done';
+const a = res.asked || {};
+const done = action === 'next' ? `Now ${degLabel(a.temp)}, the setting due at ${a.at}${a.day ? ` on ${a.day}` : ''}. The schedule carries on from there.` : 'Done';
+ui.msg = done;
 ui.msgCls = 'ok';
-setTimeout(() => { if (ui.msg === 'Done') { ui.msg = ''; render(); } }, 8000);
+setTimeout(() => { if (ui.msg === done) { ui.msg = ''; render(); } }, action === 'next' ? 20000 : 8000);
 } else {
 ui.msg = `The hub accepted it but still shows ${stateWords(res && res.zone)}.`;
 ui.msgCls = 'zero';
@@ -216,7 +221,7 @@ ui.msgCls = 'zero';
 } catch (err) {
 const m = (err && err.message) || String(err);
 ui.msg = /doesn't know the verb|Unknown verb/i.test(m)
-? 'Agent 1.19 needed to change heating'
+? `Agent ${action === 'next' ? '1.29' : '1.19'} needed for this`
 : `Couldn't change it: ${err instanceof AgentNotConfiguredError ? 'set up sync in Settings first' : shortReason(err)}`;
 ui.msgCls = 'zero';
 } finally {
@@ -248,7 +253,7 @@ if (kind === 'yes') { applyAction(name); return; }
 if (kind === 'no') ui.mode = null;
 else if (kind === 'boost') { ui.mode = 'boost'; ui.msg = ''; if (!ui.temp) ui.temp = z ? defaultBoostTemp(z) : 21; if (!ui.minutes) ui.minutes = 60; }
 else if (kind === 'boost-go') { ui.mode = 'confirm'; ui.action = 'hold'; }
-else if (kind === 'on' || kind === 'off' || kind === 'cancel-hold') { ui.mode = 'confirm'; ui.action = kind; ui.msg = ''; }
+else if (kind === 'on' || kind === 'off' || kind === 'next' || kind === 'cancel-hold') { ui.mode = 'confirm'; ui.action = kind; ui.msg = ''; }
 render();
 });
 }
