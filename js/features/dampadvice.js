@@ -556,16 +556,16 @@ ${e.rates && e.rates.length > 1 ? `<div class="cc-muted">½-hourly ${e.rates.map
 // ---- MVHR unit readout: sensors named "MVHR outdoor/intake/extract/supply" (or "Duct ...") during a test ----------
 // Water is compared in g/m³, not RH, so temperature differences between the ducts don't distort it. Thresholds sit
 // above what two Govee sensors can disagree by (about ±0.3° and ±3% RH, so roughly ±0.5 g/m³ indoors).
-const ROLES = [['outdoor', 'Outdoor', /outdoor|outside/i], ['intake', 'Intake (at the unit)', /intake|fresh/i], ['supply', 'Supply (at a grille)', /supply/i], ['extract', 'Extract (at the unit)', /extract|stale/i]];
+const ROLES = [['outdoor', 'Outdoor', /outdoor|outside/i], ['intake', 'Intake (at the unit)', /intake|fresh/i], ['supply', 'Supply (at a grille)', /supply/i], ['extract', 'Extract (at the unit)', /extract|stale/i], ['exhaust', 'Exhaust (out duct)', /exhaust|discharge/i]];
 const WET_G = 0.7, WARM_C = 1.5;
 const AVG_H = 6;
 const roleOf = (sensor) => (isDuctSensor(sensor) ? (ROLES.find(([, , re]) => re.test(sensor.name || '')) || [])[0] || null : null);
 
-// v: {outdoor?, intake?, supply?, extract?: {t, rh}}; flowLs: the unit's airflow in l/s, or 0. Pure, for the self-test.
+// v: {outdoor?, intake?, supply?, extract?, exhaust?: {t, rh}}; flowLs: the unit's airflow in l/s, or 0. Pure, for the self-test.
 function mvhrRead(v, flowLs) {
 const g = (x) => rho(x.t, x.rh) * 1000;
 const f = [];
-const { outdoor: o, intake: i, supply: s, extract: e } = v;
+const { outdoor: o, intake: i, supply: s, extract: e, exhaust: x } = v;
 if (o && i) {
 const dt = i.t - o.t, dg = g(i) - g(o);
 if (dg > WET_G) f.push({ bad: true, text: `Intake +${dg.toFixed(1)} g/m³ wetter than outdoors${dt > WARM_C ? `, +${dt.toFixed(1)}°` : ''}: used air getting back in` });
@@ -582,6 +582,19 @@ if (i && s) {
 const dg = g(s) - g(i);
 if (dg > WET_G) f.push({ bad: true, text: `Supply +${dg.toFixed(1)} g/m³ over intake: water coming back in` });
 else f.push({ text: `Supply ≈ intake water (${dg >= 0 ? '+' : ''}${dg.toFixed(1)} g/m³): none coming back` });
+}
+// The out duct carries air the core has cooled. Uninsulated, its outside sits near that air's temperature: below the
+// flat air's dew point (the extract's, as the flat's average), water condenses on it. Near saturation inside, it drips within.
+if (x && e) {
+const dew = dewPoint(e.t, e.rh);
+if (x.t < dew) f.push({ bad: true, text: `Out duct ${deg(x.t)}, flat dew point ${deg(dew)}: condensing on the duct's outside (unless insulated)` });
+else f.push({ warn: x.t < dew + 2, text: `Out duct ${deg(x.t)}, ${(x.t - dew).toFixed(1)}° above flat dew point${x.t < dew + 2 ? ': close' : ''}` });
+if (x.rh >= 95) f.push({ warn: true, text: `Out duct air ${Math.round(x.rh)}%: condensing inside (drain/fall needed)` });
+if (i && e.t - i.t > 3) {
+const effX = (e.t - x.t) / (e.t - i.t);
+const effS = s ? (s.t - i.t) / (e.t - i.t) : null;
+f.push({ warn: effS != null && Math.abs(effX - effS) > 0.2, text: `Heat given up by extract ${Math.round(effX * 100)}%${effS != null && Math.abs(effX - effS) > 0.2 ? ` vs ${Math.round(effS * 100)}% gained by supply: flows unbalanced or a leak` : ''}` });
+}
 }
 let water = null, heatW = null;
 const sIn = s || i; // without a supply sensor, the intake's water stands in (the same unless the core recovers moisture)
@@ -866,6 +879,12 @@ ok('mvhr: water moved per day', mv.water > 11 && mv.water < 15, mv.water); // 30
 mv = mvhrRead({ outdoor: { t: 5, rh: 90 }, intake: { t: 14, rh: 80 }, supply: { t: 14.2, rh: 80 }, extract: { t: 21, rh: 60 } }, 0);
 ok('mvhr: wetter intake: used air getting back in', mv.findings[0].bad && /getting back in/.test(mv.findings[0].text), mv.findings[0].text);
 ok('mvhr: bypass spotted in the cold', /bypass/.test(mv.findings[1].text) && mv.findings[1].warn, mv.findings[1].text);
+// Out duct at 7°, flat air 21°/60% (dew ~13°): condensing outside.
+mv = mvhrRead({ intake: { t: 5, rh: 90 }, supply: { t: 17, rh: 45 }, extract: { t: 21, rh: 60 }, exhaust: { t: 7, rh: 96 } }, 0);
+const ex = mv.findings.map((q) => q.text).join(' | ');
+ok('mvhr: cold out duct condenses outside', /condensing on the duct/.test(ex), ex);
+ok('mvhr: saturated out duct drips inside', /condensing inside/.test(ex), ex);
+ok('mvhr: extract-side recovery matches supply side', /Heat given up by extract 88%$/.test(ex.split(' | ').pop()) || /extract 88%/.test(ex), ex);
 // Room table guesses: an en suite takes its bedroom's air, a bathroom the kitchen's; volumes by type.
 const rs = [{ id: 'k', name: 'Kitchen' }, { id: 'm', name: 'Master Bedroom' }, { id: 'e', name: 'En suite' }, { id: 'b', name: 'Bathroom' }, { id: 'b2', name: 'Bedroom 2' }];
 ok('rooms: en suite air from the master bedroom', (airFrom(rs[2], rs) || {}).id === 'm', airFrom(rs[2], rs));
