@@ -215,7 +215,7 @@ return others.find((x) => /kitchen/.test(roomText(x))) || others.find(isLiving) 
 function mvhrOf(s) {
 const set = info(s.id).mvhr;
 if (set) return set;
-return isWet(s) ? 'extract' : isLiving(s) ? 'both' : /bed|master/.test(roomText(s)) ? 'supply' : 'none';
+return isWet(s) ? 'extract' : isLiving(s) ? 'both' : /bed|master|double|single|twin|guest|nursery|study/.test(roomText(s)) ? 'supply' : 'none';
 }
 
 function kitFor(sensor) {
@@ -889,7 +889,7 @@ ok('mvhr: extract-side recovery matches supply side', /Heat given up by extract 
 const rs = [{ id: 'k', name: 'Kitchen' }, { id: 'm', name: 'Master Bedroom' }, { id: 'e', name: 'En suite' }, { id: 'b', name: 'Bathroom' }, { id: 'b2', name: 'Bedroom 2' }];
 ok('rooms: en suite air from the master bedroom', (airFrom(rs[2], rs) || {}).id === 'm', airFrom(rs[2], rs));
 ok('rooms: bathroom air from the kitchen', (airFrom(rs[3], rs) || {}).id === 'k', airFrom(rs[3], rs));
-ok('rooms: bedroom has no air-from guess, MVHR supply', airFrom(rs[4], rs) === null && mvhrOf(rs[4]) === 'supply');
+ok('rooms: bedroom has no air-from guess, MVHR supply', airFrom(rs[4], rs) === null && mvhrOf(rs[4]) === 'supply' && mvhrOf({ id: 'sd', name: 'Small Double' }) === 'supply');
 ok('rooms: wet rooms extract, no window', mvhrOf(rs[2]) === 'extract' && !kitFor(rs[2]).window);
 // "Doing it" runs: rate from start to end, target reached by humidity or by temperature.
 const rr = runRate({ from: 0, run: { startRh: 65, startTemp: 22, end: { at: 3600e3, rh: 59, temp: 22 } } });
