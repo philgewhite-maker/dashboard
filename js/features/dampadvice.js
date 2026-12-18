@@ -466,7 +466,7 @@ return { id: x.id, name: x.name || 'Sensor', room, m3, ref: ref ? ref.name || 'K
 if (added) { data.showerResults = saved.sort((p1, p2) => p2.at - p1.at).slice(0, KEEP_SHOWERS); queueSave(); }
 }
 
-function showerChart(e) {
+function showerChart(e, ref) {
 const W = 300, H = 112, L = 26, R = 8, T = 8, B = 18;
 const xs = e.curve.map((q) => q[0]), ys = e.curve.map((q) => q[1]);
 const x0 = Math.min(-30, ...xs), x1 = Math.max(120, ...xs);
@@ -481,11 +481,11 @@ return `<svg class="shower-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label=
 <line x1="${X(0)}" y1="${T}" x2="${X(0)}" y2="${Y(0)}" stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3"/>
 ${ticks.map((m) => `<text x="${X(m)}" y="${H - 5}" text-anchor="middle" font-size="9" fill="var(--muted)">${m}${m === ticks[ticks.length - 1] ? ' min' : ''}</text>`).join('')}
 <text x="${L - 4}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--muted)">${y1}</text><text x="${L - 4}" y="${Y(0) + 3}" text-anchor="end" font-size="9" fill="var(--muted)">0</text>
-<text x="${W - R}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--muted)">g/m³ over incoming air</text>
+<text x="${W - R}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--muted)">g/m³ over ${escapeHtml(ref || "Kitchen")} air</text>
 ${e.plateau ? `<line x1="${X(0)}" y1="${Y(e.plateau)}" x2="${W - R}" y2="${Y(e.plateau)}" stroke="var(--amber)" stroke-width="1.5" stroke-dasharray="1 3"/><text x="${W - R}" y="${Y(e.plateau) - 3}" text-anchor="end" font-size="9" fill="var(--muted)">surfaces</text>` : ''}
 ${fitPts.length > 1 ? `<polyline points="${fitPts.join(' ')}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3"/>` : ''}
 <polyline points="${obs}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round"/>
-${e.curve.map(([m, g]) => `<circle cx="${X(m).toFixed(1)}" cy="${Y(g).toFixed(1)}" r="3" fill="var(--blue)" stroke="var(--card, #fff)" stroke-width="1"><title>${m} min: ${g.toFixed(1)} g/m³ over incoming air</title></circle>`).join('')}
+${e.curve.map(([m, g]) => `<circle cx="${X(m).toFixed(1)}" cy="${Y(g).toFixed(1)}" r="3" fill="var(--blue)" stroke="var(--card, #fff)" stroke-width="1"><title>${m} min: ${g.toFixed(1)} g/m³ over ${escapeHtml(ref || "Kitchen")} air</title></circle>`).join('')}
 </svg>`;
 }
 
@@ -514,7 +514,7 @@ return `<div class="damp-room${shown.some((e) => e.ls < PART_F_LS * 0.75) ? ' ba
 ${groups.length ? `<div class="damp-why">${groups.map((g) => `<strong>${g.label}</strong> ${g.ls.toFixed(1)} l/s, ${Math.round(g.gh)} g/h (${g.n})`).join(' · ')}</div>` : ''}
 ${shown.length ? `<div class="shower-grid">${shown.map((e) => `<div class="shower-card">
 <div><strong>${when(e.at)}</strong> · <strong>${e.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${e.plateau ? ` · surfaces ${Math.round(e.releaseGh)} g/h` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">rough</span>' : ''}</div>
-${e.curve && e.curve.length > 2 ? showerChart(e) : ''}
+${e.curve && e.curve.length > 2 ? showerChart(e, r.ref) : ''}
 ${e.rates && e.rates.length > 1 ? `<div class="cc-muted">½-hourly ${e.rates.map((k) => k.toFixed(1)).join(', ')}/h${e.tempHalfMin ? ` · heat ½ in ${Math.round(e.tempHalfMin)} min` : ''}</div>` : ''}
 <div class="shower-tags">${SHOWER_TAGS.map((t, i) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-tag="${i}" data-shower-at="${e.at}" data-shower-room="${escapeHtml(e.room)}" aria-pressed="${tagNotes(e, t).length ? 'true' : 'false'}">${t[2]}</button>`).join('')}</div>
 </div>`).join('')}</div>`
