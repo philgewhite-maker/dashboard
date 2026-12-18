@@ -68,3 +68,6 @@ dashboard-LOCKED
 home-agent/filewatch/config/
 home-agent/filewatch/docker-compose.override.yml
 home-agent/data/
+
+# Climate log exports: they show when nobody was home.
+climate-log-*.json
