@@ -21,7 +21,7 @@ const TARGET_RH = 55; // stop here rather than at 60, so the advice doesn't come
 const CHECK_MS = 15 * 60 * 1000;
 const OUT_MAX_AGE_MS = 20 * 60 * 1000;
 const READING_MAX_AGE_MS = 2 * 60 * 60 * 1000; // an older reading gives no advice
-const MIN_PURGE_DROP = 4; // RH points an open window must be worth, once the room is warm again
+const MIN_PURGE_DROP = 10; // RH points an open window must be worth, once the room is warm again: less is not worth the faff and cold
 // Opening a window cools the air faster than the walls, which then warm it back, so a sensor shows about half the cooling
 // that plain mixing would give. An assumption, not a measurement.
 const AIR_COOLING_SHARE = 0.5;
@@ -111,7 +111,7 @@ const rhHelps = p.reads <= room.rh - 3;
 add({
 kind: 'window', short: 'open windows', title: 'Window', targetRh: rhHelps ? Math.round(p.reads) : null, targetTemp: p.tempThen,
 brief: `Window to ${rhHelps ? `${Math.round(p.reads)}% or ` : ''}${Math.round(p.tempThen)}°`,
-why: `${rhHelps ? '' : 'Go by temperature: the humidity reading may not fall until the room warms up again. '}Once shut and back to ${deg(room.temp)}, expect about ${Math.round(p.settles)}%. Outdoor air (${deg(out.temp)}, ${Math.round(out.rh)}%) would be ${Math.round(rhAt(vp(out.temp, out.rh), room.temp))}% at room temperature. One airing takes out about ${litres.toFixed(2)} L${lostKwh ? ` and lets out ${lostKwh.toFixed(2)} kWh of heat the heating puts back: ${money(perL)} a litre` : ', at no cost'}.`,
+why: `${rhHelps ? '' : 'Go by temperature: the humidity reading may not fall until the room warms up again. '}Once shut and back to ${deg(room.temp)}, expect about ${Math.round(p.settles)}%. Outdoor air (${deg(out.temp)}, ${Math.round(out.rh)}%) would be ${Math.round(rhAt(vp(out.temp, out.rh), room.temp))}% at room temperature. One airing: ~${litres.toFixed(2)} L, from the air only (furnishings refill it)${lostKwh ? ` , ${lostKwh.toFixed(2)} kWh heat lost: ${money(perL)}/L` : ', at no cost'}.`,
 stop: `until ${rhHelps ? `${Math.round(p.reads)}% or ` : ''}${deg(p.tempThen)} (${mins.replace(' minutes', ' min').replace(' to ', '–')})`,
 care: `Turn the dehumidifier and Dry Mode off first${room.heating ? ', and the heating in this room' : ''}.${out.rain > 0.5 ? ' It is raining.' : ''}`,
 }, perL, gap > 10 ? 0.2 : gap > 5 ? 0.4 : 0.8);
@@ -830,14 +830,15 @@ const set = (o) => o.map((x) => x.kind).sort().join(','); // the two chosen, in 
 const pick = (o, kind) => o.find((x) => x.kind === kind) || {};
 const k = (o) => ({ name: 'Kitchen', temp: 21, rh: 65, kit: all, ...o });
 const optionsFor = (r, out, others) => optionsAt(r, out, others, DEFAULT_COSTS);
-let o = optionsFor(k(), { temp: 5, rh: 85 });
+let o = optionsFor(k({ rh: 72 }), { temp: 5, rh: 85 });
 ok('winter: window and dehumidifier, not Dry Mode (its heat would need replacing)', set(o) === 'dehumidifier,window', kinds(o));
 ok('winter: dehumidifier cheaper per litre than Dry Mode', pick(o, 'dehumidifier').perL < optionsFor(k({ kit: { window: false, dry: true, dehumidifier: false } }), { temp: 5, rh: 85 })[0].perL, pick(o, 'dehumidifier').perL);
 const g = optionsFor(k({ gainLph: 0.3, kit: { window: false, dry: false, dehumidifier: true } }), { temp: 5, rh: 85 });
 ok('room gaining faster than the dehumidifier: says run both', /can't keep up/.test(g[0].stop), g[0].stop);
 ok('ticker line is short', o.every((x) => x.brief.length <= 32), o.map((x) => x.brief));
-ok('winter: told to go by temperature', /Go by temperature/.test(pick(o, 'window').why) && /^until /.test(pick(o, 'window').stop), pick(o, 'window').stop);
-o = optionsFor(k({ heating: true }), { temp: 5, rh: 85 });
+ok('winter: window stops by humidity or temperature', /^until .*°/.test(pick(o, 'window').stop), pick(o, 'window').stop);
+o = optionsFor(k({ rh: 72, heating: true }), { temp: 5, rh: 85 });
+ok('window not offered for under 10 points', !kinds(optionsFor(k({ rh: 63 }), { temp: 5, rh: 85 })).includes('window'), kinds(optionsFor(k({ rh: 63 }), { temp: 5, rh: 85 })));
 ok('winter with heating on: dehumidifier beats Dry Mode', set(o) === 'dehumidifier,window', kinds(o));
 o = optionsFor(k({ target: 20, kit: { window: false, dry: true, dehumidifier: true } }), { temp: 8, rh: 95 });
 ok('winter, no window, heating off: dehumidifier beats Dry Mode', kinds(o) === 'dehumidifier,dry', kinds(o));
