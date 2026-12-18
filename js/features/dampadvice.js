@@ -444,6 +444,11 @@ function towelFit(curve, m3, parts) {
   return best;
 }
 
+// Water on tiles, glass, the bath and paint evaporates back too, by an amount the curve cannot show: in simulated showers
+// with 60-300 g left on surfaces and a true 8 l/s, every fit tried read low, at about 3 to 6. So a shower's figure is
+// shown as "at least" (≥). A steam test, a rise kept too dry to wet any surface, has nothing to evaporate back: its
+// figure is shown as it is and leads the summary.
+
 // Air-change rate over each half hour after the peak.
 function halfHourRates(pts) {
 const out = [];
@@ -509,7 +514,7 @@ let showerRows = [];
 let showerOpen = false;
 const KEEP_SHOWERS = 150;
 // One-click tags under each shower chart: [kind, value, label, room-specific]. Each covers 30 min before to 2 h after.
-const SHOWER_TAGS = [['door', 'closed', 'Door shut', true], ['door', 'open', 'Door open', true], ['towels', 'towel + mat', 'Towel + mat in', true], ['towels', 'mat', 'Mat in', true], ['towels', 'none', 'Neither in', true], ['window', 'open', 'Window open', true], ['boost', 'on', 'Boost on', false], ['bypass', 'on', 'Bypass on', false]];
+const SHOWER_TAGS = [['door', 'closed', 'Door shut', true], ['door', 'open', 'Door open', true], ['towels', 'towel + mat', 'Towel + mat in', true], ['towels', 'mat', 'Mat in', true], ['towels', 'none', 'Neither in', true], ['window', 'open', 'Window open', true], ['boost', 'on', 'Boost on', false], ['bypass', 'on', 'Bypass on', false], ['steam', 'yes', 'Steam test', true]];
 const tagSpan = (at) => [at - 1800e3, at + 7200e3];
 const tagNotes = (e, [kind, value, , roomly]) => notesOver(...tagSpan(e.at), roomly ? e.room : '').filter((n) => n.kind === kind && n.value === value && (!roomly || (n.room || '').toLowerCase() === e.room.toLowerCase()));
 
@@ -570,11 +575,12 @@ return rec;
 const events = all.map((e) => {
       const towels = (SHOWER_TAGS.find((t) => t[0] === 'towels' && tagNotes(e, t).length) || [])[1] || '';
       const raw = (e.ach * m3) / 3.6;
+      const steam = tagNotes(e, SHOWER_TAGS.find((t) => t[0] === 'steam')).length > 0;
       const fits = (textiles(towels) || []).map((parts) => towelFit(e.curve || [], m3, parts)).filter(Boolean);
-      if (!fits.length) return { ...e, towels, ls: raw, releaseGh: e.plateau * e.ach * m3 };
+      if (!fits.length) return { ...e, towels, steam, ls: raw, releaseGh: e.plateau * e.ach * m3 };
       const ls = fits.map((f) => (f.ach * m3) / 3.6).sort((p1, p2) => p1 - p2);
       const last = fits[fits.length - 1];
-      return { ...e, towels, raw, range: [ls[0], ls[ls.length - 1]], ls: (ls[0] + ls[ls.length - 1]) / 2, plateau: last.plateau >= 0.5 ? last.plateau : 0, releaseGh: last.plateau >= 0.5 ? last.plateau * last.ach * m3 : 0, fit: last.fit };
+      return { ...e, towels, steam, raw, range: [ls[0], ls[ls.length - 1]], ls: (ls[0] + ls[ls.length - 1]) / 2, plateau: last.plateau >= 0.5 ? last.plateau : 0, releaseGh: last.plateau >= 0.5 ? last.plateau * last.ach * m3 : 0, fit: last.fit };
     });
 return { id: x.id, name: x.name || 'Sensor', room, m3, ref: ref ? roomOf(ref) : '', logged: !!sr, events, skipped: mine.filter((y) => y.skip) };
 });
@@ -616,12 +622,12 @@ function sumUp(label, list) {
 }
 // The headline uses showers whose towels are known, as untagged ones may read low.
 function showerSummary(events, hasTag = (e, t) => tagNotes(e, t).length > 0) {
-  const known = events.filter((e) => e.towels);
-  const head = sumUp('', known.length ? known : events);
+  const tests = events.filter((e) => e.steam), known = events.filter((e) => e.towels);
+  const head = sumUp('', tests.length ? tests : known.length ? known : events);
   if (!head) return null;
-  const rows = [['door', 'closed', 'Door shut'], ['door', 'open', 'Door open'], ['towels', 'none', 'No towels'], ['towels', 'mat', 'Mat in'], ['towels', 'towel + mat', 'Towel + mat'], ['window', 'open', 'Window open'], ['boost', 'on', 'Boost on'], ['bypass', 'on', 'Bypass on']]
+  const rows = [['steam', 'yes', 'Steam test'], ['door', 'closed', 'Door shut'], ['door', 'open', 'Door open'], ['towels', 'none', 'No towels'], ['towels', 'mat', 'Mat in'], ['towels', 'towel + mat', 'Towel + mat'], ['window', 'open', 'Window open'], ['boost', 'on', 'Boost on'], ['bypass', 'on', 'Bypass on']]
     .map(([kind, value, label]) => sumUp(label, events.filter((e) => hasTag(e, SHOWER_TAGS.find((t) => t[0] === kind && t[1] === value))))).filter(Boolean);
-  return { ...head, known: known.length > 0, rows: [...rows, sumUp('All', events)] };
+  return { ...head, steam: tests.length > 0, known: tests.length > 0 || known.length > 0, rows: [...rows, sumUp('All', events)] };
 }
 const airName = (s) => String(s || 'Kitchen').replace(/^thermo\/?-?\s?hygro\w*\s*\d*\s*/i, '') || s;
 
@@ -632,15 +638,15 @@ el.hidden = !showerRows.length;
 if (!showerRows.length) { el.innerHTML = ''; return; }
 const when = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const sums = showerRows.map((r) => ({ name: r.name, sum: showerSummary(r.events) }));
-  el.innerHTML = `<details class="damp-shower"${showerOpen ? ' open' : ''}><summary>Shower clear-out${sums.filter((s) => s.sum).map((s) => ` · ${escapeHtml(airName(s.name))} ${s.sum.ls.toFixed(1)} l/s`).join('')}</summary>${showerRows.map((r, ri) => {
+  el.innerHTML = `<details class="damp-shower"${showerOpen ? ' open' : ''}><summary>Shower clear-out${sums.filter((s) => s.sum).map((s) => ` · ${escapeHtml(airName(s.name))} ${s.sum.steam ? '' : '≥'}${s.sum.ls.toFixed(1)} l/s`).join('')}</summary>${showerRows.map((r, ri) => {
     const sum = sums[ri].sum;
 const shown = r.events.slice(0, 8);
-return `<div class="damp-room${shown.some((e) => e.towels && e.ls < PART_F_LS * 0.75) ? ' bad' : ''}">
+return `<div class="damp-room${shown.some((e) => e.steam && e.ls < PART_F_LS * 0.75) ? ' bad' : ''}">
 <div class="damp-head"><span class="damp-name">${escapeHtml(r.name)}</span> <span class="cc-muted">${r.events.length} shower${r.events.length === 1 ? '' : 's'}</span> <label class="cc-muted"><input type="number" min="2" max="80" step="0.1" data-wet-m3="${escapeHtml(r.id)}" value="${r.m3}"> m³</label></div>
-      ${sum ? `<div><strong>Extract ${sum.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${sum.known ? '' : ' <span class="cc-muted">towels not tagged: may read low</span>'}${sum.rough ? ' <span class="cc-muted">rough</span>' : ''}</div>
-      ${sum.rows.length > 1 ? `<table class="shower-sum"><tr><th></th><th>l/s</th><th>range</th><th>surfaces g/h</th><th>showers</th></tr>${sum.rows.map((g) => `<tr><td>${g.label}</td><td><strong>${g.ls.toFixed(1)}</strong></td><td>${g.n > 1 ? `${g.lo.toFixed(1)}–${g.hi.toFixed(1)}` : ''}</td><td>${Math.round(g.gh)}</td><td>${g.n}</td></tr>`).join('')}</table>` : ''}` : ''}
+      ${sum ? `<div><strong>Extract ${sum.steam ? '' : '≥'}${sum.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${sum.known ? '' : ' <span class="cc-muted">towels not tagged: may read low</span>'}${sum.rough ? ' <span class="cc-muted">rough</span>' : ''}</div>
+      ${sum.rows.length > 1 ? `<table class="shower-sum"><tr><th></th><th>l/s</th><th>range</th><th>surfaces g/h</th><th>showers</th></tr>${sum.rows.map((g) => `<tr><td>${g.label}</td><td><strong>${g.label === 'Steam test' ? '' : '≥'}${g.ls.toFixed(1)}</strong></td><td>${g.n > 1 ? `${g.lo.toFixed(1)}–${g.hi.toFixed(1)}` : ''}</td><td>${Math.round(g.gh)}</td><td>${g.n}</td></tr>`).join('')}</table>` : ''}` : ''}
 ${shown.length ? `<div class="shower-grid">${shown.map((e) => `<div class="shower-card">
-<div><strong>${when(e.at)}</strong> · <strong>${e.range && e.range[1] - e.range[0] >= 0.1 ? `${e.range[0].toFixed(1)}–${e.range[1].toFixed(1)}` : e.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${e.fit ? ` <span class="cc-muted">${e.raw.toFixed(1)} before towels</span>` : e.towels ? '' : ' <span class="cc-muted">towels?</span>'}${e.plateau ? ` · surfaces ${Math.round(e.releaseGh)} g/h` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">rough</span>' : ''}</div>
+<div><strong>${when(e.at)}</strong> · <strong>${e.steam ? '' : '≥'}${e.range && e.range[1] - e.range[0] >= 0.1 ? `${e.range[0].toFixed(1)}–${e.range[1].toFixed(1)}` : e.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${e.fit ? ` <span class="cc-muted">${e.raw.toFixed(1)} before towels</span>` : e.towels || e.steam ? '' : ' <span class="cc-muted">towels?</span>'}${e.plateau ? ` · surfaces ${Math.round(e.releaseGh)} g/h` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">rough</span>' : ''}</div>
 ${e.curve && e.curve.length > 2 ? showerChart(e, r.ref) : ''}
 ${e.rates && e.rates.length > 1 ? `<div class="cc-muted">½-hourly ${e.rates.map((k) => k.toFixed(1)).join(', ')}/h${e.tempHalfMin ? ` · heat ½ in ${Math.round(e.tempHalfMin)} min` : ''}</div>` : ''}
 <div class="shower-tags">${SHOWER_TAGS.map((t, i) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-tag="${i}" data-shower-at="${e.at}" data-shower-room="${escapeHtml(e.room)}" aria-pressed="${tagNotes(e, t).length ? 'true' : 'false'}">${t[2]}</button>`).join('')}<button type="button" class="sync-btn sm inline shower-tag" data-shower-skip="${escapeHtml(e.id)}" title="Not a shower: mopping, a spill… Left out here and in Where the moisture comes from">Other known cause</button></div>
@@ -648,7 +654,7 @@ ${e.rates && e.rates.length > 1 ? `<div class="cc-muted">½-hourly ${e.rates.map
 : `<div class="damp-why">${r.logged ? 'No shower seen yet.' : 'Not in the NAS log yet.'}</div>`}
       ${r.skipped.length ? `<div class="shower-tags cc-muted">Other known cause: ${r.skipped.slice(0, 6).map((e) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-unskip="${escapeHtml(e.id)}" title="Count it as a shower again">${when(e.at)} ↩</button>`).join('')}</div>` : ''}
 </div>`;
-}).join('')}<div class="damp-foot">Blue: measured · dashed: fit · dotted: surfaces. Wet towels read as weak extract, so tag them: towel ${TOWEL_G} g, mat ${MAT_G} g. Min ${PART_F_LS} l/s: Building Regs.</div></details>`;
+}).join('')}<div class="damp-foot">≥: wet tiles, glass and paint slow the fall, so the true extract is this or more.<details><summary>Steam test: the true figure</summary><ol><li>Room dry, towels and mat out.</li><li>Put a bowl of just-boiled water (about 2 litres) on the floor.</li><li>At about 75% RH, or before the mirror fogs, take the bowl out, leaving the door as it usually is after a shower. It needs a rise of 10 points within 30 min.</li><li>Stay out for 2 h, then tag the chart Steam test.</li></ol></details>Blue: measured · dashed: fit · dotted: surfaces. Wet towels read as weak extract, so tag them: towel ${TOWEL_G} g, mat ${MAT_G} g. Min ${PART_F_LS} l/s: Building Regs.</div></details>`;
 }
 
 // ---- MVHR unit readout: sensors named "MVHR outdoor/intake/extract/supply" (or "Duct ...") during a test ----------
@@ -1022,6 +1028,8 @@ ok('shower with a plateau: half-hour rates fall', d2[0] && d2[0].rates.length >=
   const sm = showerSummary([ev(4, ''), ev(8, 'none'), ev(9, 'none'), ev(7, 'mat'), ev(2, 'none', 0.5)], (e, t) => t[0] === 'towels' && e.towels === t[1]);
   ok('summary: tagged, clean showers only', sm.known && sm.ls === 8 && sm.n === 3, sm);
   ok('summary: rows by tag, then all', sm.rows.map((g) => `${g.label} ${g.n}`).join() === 'No towels 2,Mat in 1,All 4', sm.rows);
+  const st = showerSummary([ev(4, 'none'), { ...ev(8.2, ''), steam: true }], () => false);
+  ok('summary: a steam test leads', st.steam && st.ls === 8.2 && st.n === 1, st);
   ok('shower: none in a flat series', showerDecays(refS, null, 600).length === 0);
 // MVHR: an intake warmed by the duct only, a working core, a balanced 30 l/s.
 let mv = mvhrRead({ outdoor: { t: 5, rh: 90 }, intake: { t: 12, rh: 56 }, supply: { t: 18, rh: 39 }, extract: { t: 21, rh: 60 } }, 30);
