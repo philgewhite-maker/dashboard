@@ -63,7 +63,7 @@ rooms.forEach((r) => {
 if (!WET_RE.test(r.name)) return;
 for (let j = 1; j < n; j++) if (num(r.rh[j]) && num(r.rh[j - 1]) && r.rh[j] - r.rh[j - 1] >= 8) for (let k = j; k <= j + Math.round((2 * HOUR) / step) && k < n; k++) busyAll[k] = true;
 });
-const busyKinds = new Set(['cooking', 'laundry', 'dehumidifier', 'dry']);
+const busyKinds = new Set(['cooking', 'laundry', 'dehumidifier', 'dry', 'other']);
 const res = rooms.map((r, i) => {
 const quiet = [], away = [];
 for (let j = 0; j < n; j++) {
@@ -148,6 +148,10 @@ if (x.awaySpells) f.push({ bad: x.awayEnd > 2, warn: x.awayEnd > 1.2 && x.awayEn
 return f;
 }
 
+// A spike marked "Other known cause" on its shower card (mopping, say) is left out like a shower: the whole flat, from
+// half an hour before the peak to three hours after. Read from the card's own mark, so un-marking brings the hours back.
+const markedNotes = (showers) => (showers || []).filter((x) => x.skip).map((x) => ({ id: x.id, kind: 'other', value: 'yes', room: '', from: x.at - 1800e3, to: x.at + 3 * 3600e3 }));
+
 // ---- loading and showing ----------------------------------------------------------------------------
 let result = null, busy = false, error = '', open = false;
 
@@ -165,7 +169,7 @@ if (!rooms.length) throw new Error('None of the sensors has a 30-day log yet.');
 const n = Math.max(...rooms.map((r) => r.rh.length));
 const out = await fetchOutdoor(t0, t0 + n * step);
 if (!Array.isArray(out) || !out.length) throw new Error('No outdoor weather for the period.');
-result = { at: Date.now(), from: t0 * 1000, to: (t0 + n * step) * 1000, step, rooms: analyse(rooms, t0, step, out, data.climateNotes || []), notes: (data.climateNotes || []).length };
+result = { at: Date.now(), from: t0 * 1000, to: (t0 + n * step) * 1000, step, rooms: analyse(rooms, t0, step, out, [...(data.climateNotes || []), ...markedNotes(data.showerResults)]), notes: (data.climateNotes || []).length };
 } catch (e) { error = e.message || String(e); }
 busy = false;
 render();
@@ -181,7 +185,7 @@ ${result.rooms.map((r) => `<div class="damp-room${r.findings.some((x) => x.bad) 
 el.innerHTML = `<details class="damp-shower"${open ? ' open' : ''}><summary>Where the moisture comes from</summary>
 <div class="sync-row damp-prices"><button type="button" class="sync-btn sm inline" data-ms-run${busy ? ' disabled' : ''}>${busy ? 'Looking…' : result ? 'Again' : 'Last 30 days'}</button>${error ? `<span class="damp-bad">${escapeHtml(error)}</span>` : ''}</div>
 ${body}
-<div class="damp-foot">Skips showers, jumps and noted cooking, washing, windows. Signs, not proof (±0.5 g/m³).</div></details>`;
+<div class="damp-foot">Skips showers, jumps and noted cooking, washing, windows, other known causes. Signs, not proof (±0.5 g/m³).</div></details>`;
 }
 
 function initMoistureSources() {
@@ -189,6 +193,7 @@ const el = document.getElementById('climate-sources');
 if (!el) return;
 el.addEventListener('toggle', (e) => { if (e.target.classList.contains('damp-shower')) open = e.target.open; }, true);
 el.addEventListener('click', (e) => { if (e.target.closest('[data-ms-run]')) run(); });
+window.addEventListener('climate-notes-changed', () => { if (result) run(); });
 render();
 }
 
@@ -220,6 +225,8 @@ const r2 = Object.fromEntries(analyse([kit, hall], t0, HOUR, out, away).map((x) 
 ok('away: hall still wet', r2.Hall.awayEnd > 2 && r2.Hall.findings.some((f) => /not people/.test(f.text)), r2.Hall.awayEnd);
 const busy = [{ id: 'y', kind: 'cooking', value: 'yes', room: '', from: t0 * 1000, to: (t0 + 24 * HOUR) * 1000 }];
 ok('noted cooking hours left out', analyse([kit], t0, HOUR, out, busy)[0].quiet === n - 24, analyse([kit], t0, HOUR, out, busy)[0].quiet);
+const mop = markedNotes([{ id: 'a', at: (t0 + 30 * HOUR) * 1000, skip: true }, { id: 'b', at: (t0 + 60 * HOUR) * 1000 }]);
+ok('marked spike left out, unmarked one not', mop.length === 1 && analyse([kit], t0, HOUR, out, mop)[0].quiet === n - 4, analyse([kit], t0, HOUR, out, mop)[0].quiet);
 return res;
 }
 

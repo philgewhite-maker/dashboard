@@ -14,6 +14,7 @@ const KINDS = [
 ['laundry', 'Washing drying', ['yes'], true, () => 'washing drying'],
 ['towels', 'Wet towels', ['towel + mat', 'mat', 'none'], true, (v) => (v === 'none' ? 'no wet towels' : `wet ${v}`)],
   ['cooking', 'Cooking', ['yes'], false, () => 'cooking'],
+['other', 'Other known cause', ['yes'], true, () => 'other known cause'],
 ['away', 'Nobody home', ['yes'], false, () => 'nobody home'],
 ['dehumidifier', 'Dehumidifier', ['high', 'low'], true, (v) => `dehumidifier ${v}`],
 ['dry', 'AC Dry Mode', ['on'], true, () => 'Dry Mode'],

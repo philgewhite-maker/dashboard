@@ -643,10 +643,10 @@ ${shown.length ? `<div class="shower-grid">${shown.map((e) => `<div class="showe
 <div><strong>${when(e.at)}</strong> · <strong>${e.range && e.range[1] - e.range[0] >= 0.1 ? `${e.range[0].toFixed(1)}–${e.range[1].toFixed(1)}` : e.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${e.fit ? ` <span class="cc-muted">${e.raw.toFixed(1)} before towels</span>` : e.towels ? '' : ' <span class="cc-muted">towels?</span>'}${e.plateau ? ` · surfaces ${Math.round(e.releaseGh)} g/h` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">rough</span>' : ''}</div>
 ${e.curve && e.curve.length > 2 ? showerChart(e, r.ref) : ''}
 ${e.rates && e.rates.length > 1 ? `<div class="cc-muted">½-hourly ${e.rates.map((k) => k.toFixed(1)).join(', ')}/h${e.tempHalfMin ? ` · heat ½ in ${Math.round(e.tempHalfMin)} min` : ''}</div>` : ''}
-<div class="shower-tags">${SHOWER_TAGS.map((t, i) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-tag="${i}" data-shower-at="${e.at}" data-shower-room="${escapeHtml(e.room)}" aria-pressed="${tagNotes(e, t).length ? 'true' : 'false'}">${t[2]}</button>`).join('')}<button type="button" class="sync-btn sm inline shower-tag" data-shower-skip="${escapeHtml(e.id)}">Not a shower</button></div>
+<div class="shower-tags">${SHOWER_TAGS.map((t, i) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-tag="${i}" data-shower-at="${e.at}" data-shower-room="${escapeHtml(e.room)}" aria-pressed="${tagNotes(e, t).length ? 'true' : 'false'}">${t[2]}</button>`).join('')}<button type="button" class="sync-btn sm inline shower-tag" data-shower-skip="${escapeHtml(e.id)}" title="Not a shower: mopping, a spill… Left out here and in Where the moisture comes from">Other known cause</button></div>
 </div>`).join('')}</div>`
 : `<div class="damp-why">${r.logged ? 'No shower seen yet.' : 'Not in the NAS log yet.'}</div>`}
-      ${r.skipped.length ? `<div class="shower-tags cc-muted">Not showers: ${r.skipped.slice(0, 6).map((e) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-unskip="${escapeHtml(e.id)}" title="Count it as a shower again">${when(e.at)} ↩</button>`).join('')}</div>` : ''}
+      ${r.skipped.length ? `<div class="shower-tags cc-muted">Other known cause: ${r.skipped.slice(0, 6).map((e) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-unskip="${escapeHtml(e.id)}" title="Count it as a shower again">${when(e.at)} ↩</button>`).join('')}</div>` : ''}
 </div>`;
 }).join('')}<div class="damp-foot">Blue: measured · dashed: fit · dotted: surfaces. Wet towels read as weak extract, so tag them: towel ${TOWEL_G} g, mat ${MAT_G} g. Min ${PART_F_LS} l/s: Building Regs.</div></details>`;
 }
@@ -856,7 +856,7 @@ shower.addEventListener('click', (e) => {
       data.showerResults = data.showerResults.map((y) => (y === it ? { ...y, skip: hide } : !hide && y.skip && sameShower(y, it) ? { ...y, skip: false } : y));
       queueSave();
       sk.blur();
-      compute();
+      window.dispatchEvent(new CustomEvent('climate-notes-changed')); // runs compute, and the moisture sources again
       return;
     }
     const b = e.target.closest('[data-shower-tag]');
