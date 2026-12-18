@@ -108,10 +108,10 @@ const perL = (lostKwh * c.heatP) / Math.max(0.01, litres);
 // In cold weather the RH reading can hold or rise while the room cools, though the air is drying: then only temperature is a fair guide.
 const rhHelps = p.reads <= room.rh - 3;
 add({
-kind: 'window', short: 'open windows', title: `Open the window in ${room.name}`,
+kind: 'window', short: 'open windows', title: `Window in ${room.name}`,
 brief: `Window to ${rhHelps ? `${Math.round(p.reads)}% or ` : ''}${Math.round(p.tempThen)}°`,
-why: `Outdoor air (${deg(out.temp)}, ${Math.round(out.rh)}%) would be ${Math.round(rhAt(vp(out.temp, out.rh), room.temp))}% at room temperature. One airing takes out about ${litres.toFixed(2)} L${lostKwh ? ` and lets out ${lostKwh.toFixed(2)} kWh of heat the heating puts back: ${money(perL)} a litre` : ', at no cost'}.`,
-stop: `Until the sensor reads ${deg(p.tempThen)}${rhHelps ? ` or ${Math.round(p.reads)}%` : ''}, roughly ${mins}. Once shut and back to ${deg(room.temp)}, expect about ${Math.round(p.settles)}%.${rhHelps ? '' : ' Go by temperature: the humidity reading may not fall until the room warms up again.'}`,
+why: `${rhHelps ? '' : 'Go by temperature: the humidity reading may not fall until the room warms up again. '}Once shut and back to ${deg(room.temp)}, expect about ${Math.round(p.settles)}%. Outdoor air (${deg(out.temp)}, ${Math.round(out.rh)}%) would be ${Math.round(rhAt(vp(out.temp, out.rh), room.temp))}% at room temperature. One airing takes out about ${litres.toFixed(2)} L${lostKwh ? ` and lets out ${lostKwh.toFixed(2)} kWh of heat the heating puts back: ${money(perL)} a litre` : ', at no cost'}.`,
+stop: `shut it once it has cooled to ${deg(p.tempThen)}${rhHelps ? ` or reads ${Math.round(p.reads)}%` : ''} (${mins})`,
 care: `Turn the dehumidifier and Dry Mode off first${room.heating ? ', and the heating in this room' : ''}.${out.rain > 0.5 ? ' It is raining.' : ''}`,
 }, perL, gap > 10 ? 0.2 : gap > 5 ? 0.4 : 0.8);
 }
@@ -131,10 +131,10 @@ const coolKwhL = (LATENT_KWH_L * (1 - latent)) / latent;
 const perL = (DRY_FAN_W / 1000 / lph) * c.elecP + (reheat ? coolKwhL * c.heatP : 0);
 const hours = net(lph) > 0 ? need / net(lph) : Infinity;
 add({
-kind: 'dry', short: 'AC Dry Mode', title: `AC on Dry Mode in ${ac.where}${ac.near ? '' : ', doors open'}`,
+kind: 'dry', short: 'AC Dry Mode', title: `AC Dry Mode, ${ac.where}${ac.near ? '' : ' (doors open)'}`,
 brief: `Dry Mode to ${TARGET_RH}% or ${Math.round(low)}°`,
 why: `The air holds enough water for the coil to take out (dew point ${deg(dew)}): about ${lph.toFixed(2)} L an hour. You pay for the fan, not the communal compressor${reheat ? `, but it also takes about ${coolKwhL.toFixed(1)} kWh of heat out per litre, which your heating puts back` : ''}: ${money(perL)} a litre, ${money(perL * need)} to get to ${TARGET_RH}%.`,
-stop: `Until the sensor reads ${TARGET_RH}% or cools to ${deg(low)}.${slowText(hours, gain)}`,
+stop: `stop at ${TARGET_RH}%, or once it has cooled to ${deg(low)}${slowText(hours)}`,
 care: `Windows shut.${room.heating ? ' The heating is on here and would work against it: put it on Standby meanwhile.' : fights ? ' Put the heating here on Standby meanwhile, or it will come on against it.' : ''} If the air isn't cool after 10 minutes, the building's chilled supply may be off: use the other option.`,
 }, perL, hours);
 }
@@ -150,20 +150,20 @@ const kwhL = DH_W / 1000 / lph;
 const perL = kwhL * c.elecP - (heatBack ? (kwhL + LATENT_KWH_L) * c.heatP : 0);
 const hours = net(lph) > 0 ? need / net(lph) : Infinity;
 add({
-kind: 'dehumidifier', short: 'dehumidifier', title: dh.near ? 'Dehumidifier in the hallway, on High' : `Dehumidifier in the hallway on High, door to ${room.name} open`,
+kind: 'dehumidifier', short: 'dehumidifier', title: dh.near ? 'Dehumidifier on High' : `Dehumidifier on High (${room.name} door open)`,
 brief: `Dehumidifier High to ${TARGET_RH}%${Number.isFinite(hours) ? `, ~${hrs(hours)}` : ''}`,
 why: `Works whatever the weather${dh.near ? ', and also catches the main bathroom' : ', but it is small and not in this room'}: about ${lph.toFixed(2)} L an hour here, using ${kwhL.toFixed(1)} kWh a litre${heatBack ? ', which comes back as heat the heating would otherwise supply' : ' and warming the room slightly'}: ${money(perL)} a litre, ${money(perL * need)} to get to ${TARGET_RH}%.`,
-stop: `Until the sensor reads ${TARGET_RH}% or ${deg(high)}, then back to Low.${slowText(hours, gain) || ` About ${hrs(hours)}.`}`,
-care: `Windows shut, tank emptied (it holds 2 L). Low collects only about ${Math.round(DH_LOW * 100)}% as much, roughly ${(lph * DH_LOW * 24).toFixed(1)} L a day here.`,
+stop: `stop at ${TARGET_RH}%, or if it warms up to ${deg(high)}; then Low${slowText(hours) || `, ~${hrs(hours)}`}`,
+care: `In the hallway. Windows shut, tank emptied (it holds 2 L). Low collects only about ${Math.round(DH_LOW * 100)}% as much, roughly ${(lph * DH_LOW * 24).toFixed(1)} L a day here.`,
 }, perL, hours);
 }
 }
 return opts.sort((a, b) => a.rank - b.rank).slice(0, 2);
 }
 
-function slowText(hours, gain) {
-if (!Number.isFinite(hours)) return ` It can't keep up on its own: the room is gaining about ${gain.toFixed(2)} L an hour. Run both.`;
-return hours > SLOW_H ? ` On its own about ${hrs(hours)}: run the other option as well if that is too slow.` : '';
+function slowText(hours) {
+if (!Number.isFinite(hours)) return '. Can\'t keep up alone: run both';
+return hours > SLOW_H ? `. ~${hrs(hours)} alone: run both` : '';
 }
 
 // The first hour in the next 24 when a window becomes worth opening, for a room where it isn't now.
@@ -455,20 +455,20 @@ el.innerHTML = `<details class="damp-shower"${mvhrOpen ? ' open' : ''}><summary>
 const clockAt = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 function trendText(a) {
 if (!a.trend || a.trend.hours < 0.5) return '';
-const h = a.trend.whole ? 'two days or more' : a.trend.hours < 1.5 ? 'about an hour' : `about ${Math.round(a.trend.hours)} hours`;
-const c = a.trend.change == null ? '' : Math.abs(a.trend.change) < 1 ? ', steady over the last 90 minutes' : `, ${a.trend.change < 0 ? 'down' : 'up'} ${Math.abs(a.trend.change).toFixed(0)} points in the last 90 minutes`;
-return `Over ${WARN_RH}% for ${h}${c}.`;
+const h = a.trend.whole ? '2 days+' : a.trend.hours < 1.5 ? '1 h' : `${Math.round(a.trend.hours)} h`;
+const c = a.trend.change == null ? '' : Math.abs(a.trend.change) < 1 ? 'steady' : `${a.trend.change < 0 ? 'down' : 'up'} ${Math.abs(a.trend.change).toFixed(0)} in 90 min`;
+return `${c ? `${c[0].toUpperCase()}${c.slice(1)}; o` : 'O'}ver ${WARN_RH}% for ${h}.`;
 }
 
 function roomHtml(a) {
-const opts = a.options.map((o, i) => `<li><strong>${i + 1}. ${escapeHtml(o.title)}</strong>
-<div>${escapeHtml(o.stop)}</div><details class="damp-why" data-damp-why="${escapeHtml(`${a.id}|${o.kind}`)}"${openWhy.has(`${a.id}|${o.kind}`) ? ' open' : ''}><summary>Why, and before you start</summary>${escapeHtml(o.why)} ${escapeHtml(o.care)}</details></li>`).join('');
+const opts = a.options.map((o) => `<li><strong>${escapeHtml(o.title)}</strong>: ${escapeHtml(o.stop)}.
+<details class="damp-why" data-damp-why="${escapeHtml(`${a.id}|${o.kind}`)}"${openWhy.has(`${a.id}|${o.kind}`) ? ' open' : ''}><summary>Why</summary>${escapeHtml(o.why)} ${escapeHtml(o.care)}</details></li>`).join('');
 const notes = [trendText(a)];
-if (a.stuck && a.options.length > 1) notes.push('It isn’t falling: if you are already doing 1, try 2.');
+if (a.stuck && a.options.length > 1) notes.push('Not falling: if 1 is on, add 2.');
 if (a.later) notes.push(`Opening the window should become worthwhile around ${clockAt(a.later.t * 1000)}.`);
 if (!outdoor && outdoorError && a.kit.window) notes.push(`Outdoor weather unavailable (${outdoorError}), so windows weren’t considered.`);
 return `<div class="damp-room${a.rh >= DAMP_RH || a.stuck ? ' bad' : ''}">
-<div class="damp-head"><span class="damp-name">${escapeHtml(a.name)}</span> ${Math.round(a.rh)}% at ${deg(a.temp)} <span class="cc-muted">read ${clockAt(a.at)}</span></div>
+<div class="damp-head"><span class="damp-name">${escapeHtml(a.name)}</span> ${Math.round(a.rh)}% · ${deg(a.temp)} <span class="cc-muted">read ${clockAt(a.at)}</span></div>
 ${opts ? `<ol class="damp-opts">${opts}</ol>` : '<div class="damp-why">Nothing set up here would help just now.</div>'}
 ${notes.filter(Boolean).length ? `<div class="damp-why">${escapeHtml(notes.filter(Boolean).join(' '))}</div>` : ''}</div>`;
 }
@@ -576,9 +576,9 @@ let o = optionsFor(k(), { temp: 5, rh: 85 });
 ok('winter: window and dehumidifier, not Dry Mode (its heat would need replacing)', set(o) === 'dehumidifier,window', kinds(o));
 ok('winter: dehumidifier cheaper per litre than Dry Mode', pick(o, 'dehumidifier').perL < optionsFor(k({ kit: { window: false, dry: true, dehumidifier: false } }), { temp: 5, rh: 85 })[0].perL, pick(o, 'dehumidifier').perL);
 const g = optionsFor(k({ gainLph: 0.3, kit: { window: false, dry: false, dehumidifier: true } }), { temp: 5, rh: 85 });
-ok('room gaining faster than the dehumidifier: says run both', /can't keep up/.test(g[0].stop), g[0].stop);
+ok('room gaining faster than the dehumidifier: says run both', /Can't keep up/.test(g[0].stop), g[0].stop);
 ok('ticker line is short', o.every((x) => x.brief.length <= 32), o.map((x) => x.brief));
-ok('winter: told to go by temperature', /Go by temperature/.test(pick(o, 'window').stop), pick(o, 'window').stop);
+ok('winter: told to go by temperature', /Go by temperature/.test(pick(o, 'window').why) && /cooled to/.test(pick(o, 'window').stop), pick(o, 'window').stop);
 o = optionsFor(k({ heating: true }), { temp: 5, rh: 85 });
 ok('winter with heating on: dehumidifier beats Dry Mode', set(o) === 'dehumidifier,window', kinds(o));
 o = optionsFor(k({ target: 20, kit: { window: false, dry: true, dehumidifier: true } }), { temp: 8, rh: 95 });
@@ -595,7 +595,7 @@ o = optionsFor(k(), null);
 ok('no weather: still two options', kinds(o) === 'dry,dehumidifier', kinds(o));
 const bed = { name: 'Bedroom', temp: 21, rh: 66, kit: { window: true, dry: false, dehumidifier: false } };
 o = optionsFor(bed, { temp: 20, rh: 95 }, [k(), { ...k(), name: 'Master', kit: { window: true, dry: true, dehumidifier: false } }]);
-ok('bedroom borrows the others, doors open', kinds(o) === 'dry,dehumidifier' && /Kitchen or Master, doors open/.test(o[0].title), o[0] && o[0].title);
+ok('bedroom borrows the others, doors open', kinds(o) === 'dry,dehumidifier' && /Kitchen or Master \(doors open\)/.test(o[0].title), o[0] && o[0].title);
 const p = purge(k(), { temp: 5, rh: 85 });
 ok('purge never cools below 17', p.tempThen >= 17, p.tempThen);
 ok('purge settles drier than now', p.settles < 65 && p.settles > 40, p.settles);
