@@ -134,18 +134,17 @@ return res;
 }
 
 function findingsFor(x) {
-if (x.short) return [{ text: `Only ${x.quiet} quiet hours with readings: needs ${MIN_QUIET} or more.` }];
+if (x.short) return [{ text: `${x.quiet} quiet h (needs ${MIN_QUIET})` }];
 const f = [];
 const g = (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} g/m³`;
-if (x.vsFlat != null && x.vsFlat > 1) f.push({ bad: x.vsFlat > 2, text: `Holds more water than the rest of the flat in quiet hours (${g(x.vsFlat)}). With nothing going on to explain it, that is a sign of a source in or next to this room.` });
-else if (x.vsFlat != null) f.push({ text: `In line with the rest of the flat in quiet hours (${g(x.vsFlat)}).` });
-if (x.rain && x.rain.r >= 0.3) f.push({ bad: x.rain.r >= 0.45, text: `Wetter ${x.rain.lag ? `about ${x.rain.lag} hours after` : 'during'} a rainy day, even allowing for the outdoor air (${strength(x.rain.r)} linked, r ${x.rain.r.toFixed(2)}). Consistent with water getting in from outside: a window frame, wall, roof or balcony drain.` });
-else if (x.rain) f.push({ text: `No link to rain (best r ${x.rain.r.toFixed(2)}, at ${x.rain.lag} h).` });
-else f.push({ text: `Not enough rain in quiet hours to test (${x.rainyHours} rainy hours).` });
-if (x.rOut != null && x.rOut >= 0.6) f.push({ text: `Follows the outdoor air's water ${strength(x.rOut)} (r ${x.rOut.toFixed(2)}): ventilation sets much of it, so drying indoors is working against the weather.` });
-else if (x.rOut != null) f.push({ text: `Only ${strength(x.rOut)} follows the outdoor air's water (r ${x.rOut.toFixed(2)}): something indoors sets more of it.` });
-if (x.nights >= 3 && !BED_RE.test(x.name) && x.nightRise > 0.3) f.push({ bad: x.nightRise > 0.8, text: `Gains water overnight with nothing going on (${g(x.nightRise)} from 01:00 to 05:00, ${x.nights} nights).` });
-if (x.awaySpells) f.push({ bad: x.awayEnd > 2, warn: x.awayEnd > 1.2 && x.awayEnd <= 2, text: x.awayEnd > 1.2 ? `Still ${g(x.awayEnd)} over outdoor air after 8 hours or more with nobody home (${x.awaySpells} times): people can't explain that.` : `Dries out when nobody is home (${g(x.awayEnd)} over outdoor air by the end, ${x.awaySpells} times).` });
+if (x.vsFlat != null && x.vsFlat > 1) f.push({ bad: x.vsFlat > 2, text: `${g(x.vsFlat)} over the rest of the flat when quiet: own source?` });
+else if (x.vsFlat != null) f.push({ text: `In line with the flat (${g(x.vsFlat)})` });
+if (x.rain && x.rain.r >= 0.3) f.push({ bad: x.rain.r >= 0.45, text: `Wetter ${x.rain.lag ? `~${x.rain.lag} h after` : 'during'} rain (r ${x.rain.r.toFixed(2)}): water getting in?` });
+else if (x.rain) f.push({ text: `No rain link (r ${x.rain.r.toFixed(2)})` });
+else f.push({ text: `Too little rain to test (${x.rainyHours} h)` });
+if (x.rOut != null) f.push({ text: x.rOut >= 0.6 ? `Tracks outdoor water (r ${x.rOut.toFixed(2)})` : `Weakly tracks outdoor (r ${x.rOut.toFixed(2)}): indoor sources lead` });
+if (x.nights >= 3 && !BED_RE.test(x.name) && x.nightRise > 0.3) f.push({ bad: x.nightRise > 0.8, text: `Rises overnight, nothing on: ${g(x.nightRise)} (${x.nights} nights)` });
+if (x.awaySpells) f.push({ bad: x.awayEnd > 2, warn: x.awayEnd > 1.2 && x.awayEnd <= 2, text: x.awayEnd > 1.2 ? `Nobody home 8 h+: still ${g(x.awayEnd)} (${x.awaySpells}×): not people` : `Nobody home: dries to ${g(x.awayEnd)} (${x.awaySpells}×)` });
 return f;
 }
 
@@ -176,13 +175,13 @@ function render() {
 const el = document.getElementById('climate-sources');
 if (!el) return;
 const day = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-const body = result ? `<div class="damp-why">${day(result.from)} to ${day(result.to)}, hourly. ${result.notes ? `${result.notes} of your notes used.` : 'No notes yet: logging times nobody is home makes the hidden-source test possible.'}</div>
-${result.rooms.map((r) => `<div class="damp-room${r.findings.some((x) => x.bad) ? ' bad' : ''}"><div class="damp-head"><span class="damp-name">${escapeHtml(r.name)}</span> <span class="cc-muted">${r.quiet} quiet hours${r.meanE != null ? `, ${r.meanE.toFixed(1)} g/m³ over outdoor air on average` : ''}</span></div>
+const body = result ? `<div class="damp-why">${day(result.from)}–${day(result.to)} · ${result.notes ? `${result.notes} notes` : 'tag “Nobody home” to test for leaks'}</div>
+${result.rooms.map((r) => `<div class="damp-room${r.findings.some((x) => x.bad) ? ' bad' : ''}"><div class="damp-head"><span class="damp-name">${escapeHtml(r.name)}</span> <span class="cc-muted">${r.quiet} quiet h${r.meanE != null ? ` · +${r.meanE.toFixed(1)} g/m³ over outdoor` : ''}</span></div>
 <ul class="damp-opts">${r.findings.map((x) => `<li class="${x.bad ? 'damp-bad' : x.warn ? 'damp-warn' : ''}">${escapeHtml(x.text)}</li>`).join('')}</ul></div>`).join('')}` : '';
 el.innerHTML = `<details class="damp-shower"${open ? ' open' : ''}><summary>Where the moisture comes from</summary>
-<div class="sync-row damp-prices"><button type="button" class="sync-btn sm inline" data-ms-run${busy ? ' disabled' : ''}>${busy ? 'Looking…' : result ? 'Look again' : 'Look at the last 30 days'}</button>${error ? `<span class="damp-bad">${escapeHtml(error)}</span>` : ''}</div>
+<div class="sync-row damp-prices"><button type="button" class="sync-btn sm inline" data-ms-run${busy ? ' disabled' : ''}>${busy ? 'Looking…' : result ? 'Again' : 'Last 30 days'}</button>${error ? `<span class="damp-bad">${escapeHtml(error)}</span>` : ''}</div>
 ${body}
-<div class="damp-foot">Leaves out hours that something known explains: showers (and the two hours after), sudden jumps, and your notes of cooking, washing drying or a window open. What is left is compared with the outdoor air, with rain up to two days before, with the other rooms, overnight, and with times you noted nobody home. Signs to look into, not proof: two sensors can differ by about 0.5 g/m³.</div></details>`;
+<div class="damp-foot">Skips showers, jumps and noted cooking, washing, windows. Signs, not proof (±0.5 g/m³).</div></details>`;
 }
 
 function initMoistureSources() {
@@ -218,7 +217,7 @@ ok('hall holds more than the flat', by.Hall.vsFlat > 1.5, by.Hall.vsFlat);
 ok('kitchen follows outdoor water', by.Kitchen.rOut > 0.9, by.Kitchen.rOut);
 const away = [{ id: 'x', kind: 'away', value: 'yes', room: '', from: (t0 + 24 * 5 * HOUR) * 1000, to: (t0 + 24 * 5 * HOUR + 10 * HOUR) * 1000 }];
 const r2 = Object.fromEntries(analyse([kit, hall], t0, HOUR, out, away).map((x) => [x.name, x]));
-ok('away: hall still wet', r2.Hall.awayEnd > 2 && r2.Hall.findings.some((f) => /people can't explain/.test(f.text)), r2.Hall.awayEnd);
+ok('away: hall still wet', r2.Hall.awayEnd > 2 && r2.Hall.findings.some((f) => /not people/.test(f.text)), r2.Hall.awayEnd);
 const busy = [{ id: 'y', kind: 'cooking', value: 'yes', room: '', from: t0 * 1000, to: (t0 + 24 * HOUR) * 1000 }];
 ok('noted cooking hours left out', analyse([kit], t0, HOUR, out, busy)[0].quiet === n - 24, analyse([kit], t0, HOUR, out, busy)[0].quiet);
 return res;

@@ -108,10 +108,10 @@ const perL = (lostKwh * c.heatP) / Math.max(0.01, litres);
 // In cold weather the RH reading can hold or rise while the room cools, though the air is drying: then only temperature is a fair guide.
 const rhHelps = p.reads <= room.rh - 3;
 add({
-kind: 'window', short: 'open windows', title: `Window in ${room.name}`,
+kind: 'window', short: 'open windows', title: 'Window',
 brief: `Window to ${rhHelps ? `${Math.round(p.reads)}% or ` : ''}${Math.round(p.tempThen)}°`,
 why: `${rhHelps ? '' : 'Go by temperature: the humidity reading may not fall until the room warms up again. '}Once shut and back to ${deg(room.temp)}, expect about ${Math.round(p.settles)}%. Outdoor air (${deg(out.temp)}, ${Math.round(out.rh)}%) would be ${Math.round(rhAt(vp(out.temp, out.rh), room.temp))}% at room temperature. One airing takes out about ${litres.toFixed(2)} L${lostKwh ? ` and lets out ${lostKwh.toFixed(2)} kWh of heat the heating puts back: ${money(perL)} a litre` : ', at no cost'}.`,
-stop: `shut it once it has cooled to ${deg(p.tempThen)}${rhHelps ? ` or reads ${Math.round(p.reads)}%` : ''} (${mins})`,
+stop: `until ${rhHelps ? `${Math.round(p.reads)}% or ` : ''}${deg(p.tempThen)} (${mins.replace(' minutes', ' min').replace(' to ', '–')})`,
 care: `Turn the dehumidifier and Dry Mode off first${room.heating ? ', and the heating in this room' : ''}.${out.rain > 0.5 ? ' It is raining.' : ''}`,
 }, perL, gap > 10 ? 0.2 : gap > 5 ? 0.4 : 0.8);
 }
@@ -131,10 +131,10 @@ const coolKwhL = (LATENT_KWH_L * (1 - latent)) / latent;
 const perL = (DRY_FAN_W / 1000 / lph) * c.elecP + (reheat ? coolKwhL * c.heatP : 0);
 const hours = net(lph) > 0 ? need / net(lph) : Infinity;
 add({
-kind: 'dry', short: 'AC Dry Mode', title: `AC Dry Mode, ${ac.where}${ac.near ? '' : ' (doors open)'}`,
+kind: 'dry', short: 'AC Dry Mode', title: `Dry Mode${ac.near ? '' : ` (${ac.where}, doors open)`}`,
 brief: `Dry Mode to ${TARGET_RH}% or ${Math.round(low)}°`,
 why: `The air holds enough water for the coil to take out (dew point ${deg(dew)}): about ${lph.toFixed(2)} L an hour. You pay for the fan, not the communal compressor${reheat ? `, but it also takes about ${coolKwhL.toFixed(1)} kWh of heat out per litre, which your heating puts back` : ''}: ${money(perL)} a litre, ${money(perL * need)} to get to ${TARGET_RH}%.`,
-stop: `stop at ${TARGET_RH}%, or once it has cooled to ${deg(low)}${slowText(hours)}`,
+stop: `until ${TARGET_RH}% or ${deg(low)}${slowText(hours)}`,
 care: `Windows shut.${room.heating ? ' The heating is on here and would work against it: put it on Standby meanwhile.' : fights ? ' Put the heating here on Standby meanwhile, or it will come on against it.' : ''} If the air isn't cool after 10 minutes, the building's chilled supply may be off: use the other option.`,
 }, perL, hours);
 }
@@ -149,7 +149,7 @@ const kwhL = DH_W / 1000 / lph;
 const perL = kwhL * c.elecP - (heatBack ? (kwhL + LATENT_KWH_L) * c.heatP : 0);
 const hours = net(lph) > 0 ? need / net(lph) : Infinity;
 add({
-kind: 'dehumidifier', short: 'dehumidifier', title: dh.near ? 'Dehumidifier on High' : `Dehumidifier on High (${room.name} door open)`,
+kind: 'dehumidifier', short: 'dehumidifier', title: dh.near ? 'Dehumidifier on High' : 'Dehumidifier on High (door open)',
 brief: `Dehumidifier High${Number.isFinite(hours) ? `, ~${hrs(hours)}` : ''}`,
 why: `Works whatever the weather${dh.near ? ', and also catches the main bathroom' : ', but it is small and not in this room'}: about ${lph.toFixed(2)} L an hour here, using ${kwhL.toFixed(1)} kWh a litre${heatBack ? ', which comes back as heat the heating would otherwise supply' : ' and warming the room slightly'}: ${money(perL)} a litre, ${money(perL * need)} to get to ${TARGET_RH}%.`,
 stop: `it stops itself at ${TARGET_RH}%${Number.isFinite(hours) ? "" : slowText(hours)}`,
@@ -161,8 +161,8 @@ return opts.sort((a, b) => a.rank - b.rank).slice(0, 2);
 }
 
 function slowText(hours) {
-if (!Number.isFinite(hours)) return '. Can\'t keep up alone: run both';
-return hours > SLOW_H ? `. ~${hrs(hours)} alone: run both` : '';
+if (!Number.isFinite(hours)) return ' · can\'t keep up: run both';
+return hours > SLOW_H ? ` · ~${hrs(hours)}: run both` : '';
 }
 
 // The first hour in the next 24 when a window becomes worth opening, for a room where it isn't now.
@@ -445,21 +445,21 @@ if (!el || el.contains(document.activeElement)) return;
 el.hidden = !showerRows.length;
 if (!showerRows.length) { el.innerHTML = ''; return; }
 const when = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-el.innerHTML = `<details class="damp-shower"${showerOpen ? ' open' : ''}><summary>Shower clear-out (MVHR check)</summary>${showerRows.map((r) => {
+el.innerHTML = `<details class="damp-shower"${showerOpen ? ' open' : ''}><summary>Shower clear-out</summary>${showerRows.map((r) => {
 const groups = showerGroups(r.events);
 const shown = r.events.slice(0, 8);
 return `<div class="damp-room${shown.some((e) => e.ls < PART_F_LS * 0.75) ? ' bad' : ''}">
-<div class="damp-head"><span class="damp-name">${escapeHtml(r.name)}</span> <span class="cc-muted">${r.events.length} shower${r.events.length === 1 ? '' : 's'} kept</span> <label class="cc-muted">volume <input type="number" min="2" max="80" step="0.1" data-wet-m3="${escapeHtml(r.id)}" value="${r.m3}"> m³</label></div>
-${groups.length ? `<div class="damp-why">${groups.map((g) => `<strong>${g.label}</strong> ${g.ls.toFixed(1)} l/s, surfaces ~${Math.round(g.gh)} g/h (${g.n})`).join(' · ')}</div>` : ''}
+<div class="damp-head"><span class="damp-name">${escapeHtml(r.name)}</span> <span class="cc-muted">${r.events.length} kept</span> <label class="cc-muted"><input type="number" min="2" max="80" step="0.1" data-wet-m3="${escapeHtml(r.id)}" value="${r.m3}"> m³</label></div>
+${groups.length ? `<div class="damp-why">${groups.map((g) => `<strong>${g.label}</strong> ${g.ls.toFixed(1)} l/s, ${Math.round(g.gh)} g/h (${g.n})`).join(' · ')}</div>` : ''}
 ${shown.length ? `<div class="shower-grid">${shown.map((e) => `<div class="shower-card">
-<div><strong>${when(e.at)}</strong>, peak ${Math.min(100, e.peakRh)}%: extract <strong>${e.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${e.plateau ? `, surfaces ~${Math.round(e.releaseGh)} g/h` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">(rough)</span>' : ''}</div>
+<div><strong>${when(e.at)}</strong> · <strong>${e.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${e.plateau ? ` · surfaces ${Math.round(e.releaseGh)} g/h` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">rough</span>' : ''}</div>
 ${e.curve && e.curve.length > 2 ? showerChart(e) : ''}
-${e.rates && e.rates.length > 1 ? `<div class="cc-muted">Rate by half hour: ${e.rates.map((k) => k.toFixed(1)).join(', ')}/h${e.tempHalfMin ? ` · heat half gone in ${Math.round(e.tempHalfMin)} min` : ''}</div>` : ''}
+${e.rates && e.rates.length > 1 ? `<div class="cc-muted">½-hourly ${e.rates.map((k) => k.toFixed(1)).join(', ')}/h${e.tempHalfMin ? ` · heat ½ in ${Math.round(e.tempHalfMin)} min` : ''}</div>` : ''}
 <div class="shower-tags">${SHOWER_TAGS.map((t, i) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-tag="${i}" data-shower-at="${e.at}" data-shower-room="${escapeHtml(e.room)}" aria-pressed="${tagNotes(e, t).length ? 'true' : 'false'}">${t[2]}</button>`).join('')}</div>
 </div>`).join('')}</div>`
 : `<div class="damp-why">${r.logged ? 'No shower seen yet.' : 'Not in the NAS log yet.'}</div>`}
 </div>`;
-}).join('')}<div class="damp-foot">Blue: the extra water over the ${escapeHtml(showerRows[0].ref || 'incoming')} air. Dashed: the fit, a fall towards a plateau; the fall gives the extract, the dotted plateau the water wet surfaces and towels keep giving off. Tap a tag to note what was true for that shower (from 30 min before to 2 h after); tap again to remove it. Three to five showers a tag is enough to compare. ${PART_F_LS} l/s is the Building Regulations minimum for a bathroom on whole-house ventilation, on boost.</div></details>`;
+}).join('')}<div class="damp-foot">Blue: measured · dashed: fit · dotted: surfaces. Tag 3–5 showers each. Min ${PART_F_LS} l/s: Building Regs.</div></details>`;
 }
 
 // ---- MVHR unit readout: sensors named "MVHR outdoor/intake/extract/supply" (or "Duct ...") during a test ----------
@@ -477,27 +477,27 @@ const f = [];
 const { outdoor: o, intake: i, supply: s, extract: e } = v;
 if (o && i) {
 const dt = i.t - o.t, dg = g(i) - g(o);
-if (dg > WET_G) f.push({ bad: true, text: `Intake air holds ${dg.toFixed(1)} g/m³ more water than outdoor air${dt > WARM_C ? ` and is ${dt.toFixed(1)}° warmer` : ''}: used air is probably getting back in, either at the outside grilles (exhaust too close to intake) or through a leak from the extract side.` });
-else if (dt > WARM_C) f.push({ warn: true, text: `Intake air is ${dt.toFixed(1)}° warmer than outdoors with the same water in it: the intake duct is taking heat from the flat on its way in. Check its insulation. A warm intake can also tip the unit into summer bypass, and in cold weather the outer end of that duct may gather condensation.` });
-else f.push({ text: `Intake air matches outdoor air (${dt >= 0 ? '+' : ''}${dt.toFixed(1)}°, ${dg >= 0 ? '+' : ''}${dg.toFixed(1)} g/m³).` });
+if (dg > WET_G) f.push({ bad: true, text: `Intake +${dg.toFixed(1)} g/m³ wetter than outdoors${dt > WARM_C ? `, +${dt.toFixed(1)}°` : ''}: used air getting back in` });
+else if (dt > WARM_C) f.push({ warn: true, text: `Intake +${dt.toFixed(1)}° over outdoors, same water: duct gaining heat (insulation?)` });
+else f.push({ text: `Intake ≈ outdoors (${dt >= 0 ? '+' : ''}${dt.toFixed(1)}°, ${dg >= 0 ? '+' : ''}${dg.toFixed(1)} g/m³)` });
 }
 if (i && s && e && e.t - i.t > 3) {
 const eff = (s.t - i.t) / (e.t - i.t);
 const cold = o ? o.t : i.t;
-if (eff < 0.2) f.push({ warn: cold < 15, text: `Almost no heat recovered (${Math.round(eff * 100)}%): the unit looks to be in bypass.${cold < 15 ? ` At ${deg(cold)} outside it shouldn't need to be.` : ''}` });
-else f.push({ warn: eff < 0.6, text: `Heat recovery ${Math.round(eff * 100)}% (a healthy unit manages about 75 to 90%).${o && e.t - o.t > 3 ? ` Counting the intake duct from outdoors: ${Math.round(((s.t - o.t) / (e.t - o.t)) * 100)}%.` : ''}` });
+if (eff < 0.2) f.push({ warn: cold < 15, text: `Heat recovery ${Math.round(eff * 100)}%: bypass open${cold < 15 ? ` (${deg(cold)} outside: shouldn't be)` : ''}` });
+else f.push({ warn: eff < 0.6, text: `Heat recovery ${Math.round(eff * 100)}% (healthy 75–90%)${o && e.t - o.t > 3 ? `; ${Math.round(((s.t - o.t) / (e.t - o.t)) * 100)}% from outdoors` : ''}` });
 }
 if (i && s) {
 const dg = g(s) - g(i);
-if (dg > WET_G) f.push({ bad: true, text: `Supply air holds ${dg.toFixed(1)} g/m³ more water than the intake: either the core recovers moisture by design (an "enthalpy" core), or used air is leaking into the supply side. Either way, water you extract is coming back.` });
-else f.push({ text: `Supply carries no more water than the intake (${dg >= 0 ? '+' : ''}${dg.toFixed(1)} g/m³): nothing being sent back in.` });
+if (dg > WET_G) f.push({ bad: true, text: `Supply +${dg.toFixed(1)} g/m³ over intake: water coming back in` });
+else f.push({ text: `Supply ≈ intake water (${dg >= 0 ? '+' : ''}${dg.toFixed(1)} g/m³): none coming back` });
 }
 let water = null, heatW = null;
 const sIn = s || i; // without a supply sensor, the intake's water stands in (the same unless the core recovers moisture)
 if (flowLs > 0 && e && sIn) {
 water = ((flowLs * 3.6 * 24) * (g(e) - g(sIn))) / 1000; // L/day, assuming supply and extract flows are balanced
 heatW = s ? flowLs * 1.2 * 1.005 * (e.t - s.t) : null;
-f.push({ text: `At ${flowLs} l/s it is taking about ${water.toFixed(1)} L of water a day out of the flat (the dehumidifier manages roughly 2 to 3 L on High), ${heatW != null ? `and ${Math.round(heatW)} W of heat with it` : 'measured against the intake, as there is no supply sensor yet'}.` });
+f.push({ text: `${water.toFixed(1)} L/day water out (dehumidifier 2–3)${heatW != null ? `, ${Math.round(heatW)} W heat` : ''}` });
 }
 return { findings: f, water, heatW, g: Object.fromEntries(Object.entries(v).filter(([, x]) => x).map(([k, x]) => [k, g(x)])) };
 }
@@ -512,7 +512,7 @@ sensors.forEach((x) => { const r = roleOf(x); if (r && !by[r]) by[r] = x; });
 // Average the last AVG_H hours of steps where every placed sensor has a reading; otherwise use the latest readings.
 const series = (log && log.series) || {};
 const cols = Object.entries(by).map(([r, x]) => [r, series[`govee:${x.id}`]]);
-let v = {}, basis = 'latest readings', span = [now - 3600e3, now];
+let v = {}, basis = 'latest', span = [now - 3600e3, now];
 if (log && cols.every(([, sr]) => sr && Array.isArray(sr.rh))) {
 const n = cols[0][1].rh.length, back = Math.round((AVG_H * 3600) / log.step);
 const sums = {}; let k = 0;
@@ -521,7 +521,7 @@ if (!cols.every(([, sr]) => num(sr.temp[j]) && num(sr.rh[j]))) continue;
 k++;
 cols.forEach(([r, sr]) => { sums[r] = sums[r] || { t: 0, rh: 0 }; sums[r].t += Number(sr.temp[j]); sums[r].rh += Number(sr.rh[j]); });
 }
-if (k >= 3) { Object.entries(sums).forEach(([r, x]) => { v[r] = { t: x.t / k, rh: x.rh / k }; }); basis = `average of the last ${Math.round((k * log.step) / 3600 * 10) / 10} h of readings taken together`; span = [(log.t0 + Math.max(0, n - back) * log.step) * 1000, now]; }
+if (k >= 3) { Object.entries(sums).forEach(([r, x]) => { v[r] = { t: x.t / k, rh: x.rh / k }; }); basis = `${Math.round((k * log.step) / 3600 * 10) / 10} h average`; span = [(log.t0 + Math.max(0, n - back) * log.step) * 1000, now]; }
 }
 if (!Object.keys(v).length) Object.entries(by).forEach(([r, x]) => { if (num(x.tempC) && num(x.rh)) v[r] = { t: Number(x.tempC), rh: Number(x.rh) }; });
 // No outdoor sensor: the weather service's reading for the area, if fetched.
@@ -541,8 +541,8 @@ const missing = ROLES.filter(([r]) => !mvhr.v[r]).map(([, l]) => l.split(' (')[0
 el.innerHTML = `<details class="damp-shower"${mvhrOpen ? ' open' : ''}><summary>MVHR unit</summary>
 <div class="climate-table-wrap"><table class="climate-table damp-kit"><thead><tr><th>Air</th><th>Temp</th><th>RH</th><th>Water g/m³</th></tr></thead><tbody>${rows}</tbody></table></div>
 <ul class="damp-opts">${mvhr.findings.map((x) => `<li class="${x.bad ? 'damp-bad' : x.warn ? 'damp-warn' : ''}">${escapeHtml(x.text)}</li>`).join('')}</ul>
-<div class="sync-row damp-prices"><label>Unit airflow <input type="number" min="0" max="500" step="1" data-mvhr-flow value="${mvhr.flow || ''}"> l/s</label><span class="cc-muted">(m³/h ÷ 3.6) for how much water and heat it moves</span></div>
-<div class="damp-foot">From the ${escapeHtml(mvhr.basis)}.${mvhr.notes ? ` Your notes for that time: ${escapeHtml(mvhr.notes)}.` : ' No notes of bypass or boost for that time.'}${missing.length ? ` Not placed yet: ${escapeHtml(missing.join(', '))}.` : ''} Sensors named &ldquo;MVHR&rdquo; or &ldquo;Duct&rdquo; plus outdoor, intake, supply or extract.</div></details>`;
+<div class="sync-row damp-prices"><label>Airflow <input type="number" min="0" max="500" step="1" data-mvhr-flow value="${mvhr.flow || ''}"> l/s</label></div>
+<div class="damp-foot">${escapeHtml(mvhr.basis)}${mvhr.notes ? ` · ${escapeHtml(mvhr.notes)}` : ''}${missing.length ? ` · missing: ${escapeHtml(missing.join(', '))}` : ''}</div></details>`;
 }
 
 // ---- showing it --------------------------------------------------------------------------------
@@ -551,27 +551,27 @@ function trendText(a) {
 if (!a.trend || a.trend.hours < 0.5) return '';
 const h = a.trend.whole ? '2 days+' : a.trend.hours < 1.5 ? '1 h' : `${Math.round(a.trend.hours)} h`;
 const c = a.trend.change == null ? '' : Math.abs(a.trend.change) < 1 ? 'steady' : `${a.trend.change < 0 ? 'down' : 'up'} ${Math.abs(a.trend.change).toFixed(0)} in 90 min`;
-return `${c ? `${c[0].toUpperCase()}${c.slice(1)}; o` : 'O'}ver ${WARN_RH}% for ${h}.`;
+return `${c ? `${c[0].toUpperCase()}${c.slice(1)} · ` : ''}${h} over ${WARN_RH}%`;
 }
 
 function roomHtml(a) {
-const opts = a.options.map((o) => `<li><strong>${escapeHtml(o.title)}</strong>: ${escapeHtml(o.stop)}.
+const opts = a.options.map((o) => `<li><strong>${escapeHtml(o.title)}</strong>: ${escapeHtml(o.stop)}
 <details class="damp-why" data-damp-why="${escapeHtml(`${a.id}|${o.kind}`)}"${openWhy.has(`${a.id}|${o.kind}`) ? ' open' : ''}><summary>Why</summary>${escapeHtml(o.why)} ${escapeHtml(o.care)}</details></li>`).join('');
 const notes = [trendText(a)];
-if (a.stuck && a.options.length > 1) notes.push('Not falling: if 1 is on, add 2.');
-if (a.later) notes.push(`Opening the window should become worthwhile around ${clockAt(a.later.t * 1000)}.`);
-if (!outdoor && outdoorError && a.kit.window) notes.push(`Outdoor weather unavailable (${outdoorError}), so windows weren’t considered.`);
+if (a.stuck && a.options.length > 1) notes.push('not falling: add 2');
+if (a.later) notes.push(`window worth it from ${clockAt(a.later.t * 1000)}`);
+if (!outdoor && outdoorError && a.kit.window) notes.push('no weather: windows not checked');
 return `<div class="damp-room${a.rh >= DAMP_RH || a.stuck ? ' bad' : ''}">
 <div class="damp-head"><span class="damp-name">${escapeHtml(a.name)}</span> ${Math.round(a.rh)}% · ${deg(a.temp)} <span class="cc-muted">read ${clockAt(a.at)}</span></div>
 ${opts ? `<ol class="damp-opts">${opts}</ol>` : '<div class="damp-why">Nothing set up here would help just now.</div>'}
-${notes.filter(Boolean).length ? `<div class="damp-why">${escapeHtml(notes.filter(Boolean).join(' '))}</div>` : ''}</div>`;
+${notes.filter(Boolean).length ? `<div class="damp-why">${escapeHtml(notes.filter(Boolean).join(' · '))}</div>` : ''}</div>`;
 }
 
 function render() {
 const el = document.getElementById('climate-advice');
 if (el) {
 el.hidden = !advice.length;
-el.innerHTML = advice.length ? `${advice.map(roomHtml).join('')}<div class="damp-foot">Checked every 15 minutes while the app is open. <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#climate-settings">What each room has</span></div>` : '';
+el.innerHTML = advice.length ? `${advice.map(roomHtml).join('')}<div class="damp-foot"><span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#climate-settings">Equipment per room</span></div>` : '';
 }
 }
 
@@ -680,9 +680,9 @@ let o = optionsFor(k(), { temp: 5, rh: 85 });
 ok('winter: window and dehumidifier, not Dry Mode (its heat would need replacing)', set(o) === 'dehumidifier,window', kinds(o));
 ok('winter: dehumidifier cheaper per litre than Dry Mode', pick(o, 'dehumidifier').perL < optionsFor(k({ kit: { window: false, dry: true, dehumidifier: false } }), { temp: 5, rh: 85 })[0].perL, pick(o, 'dehumidifier').perL);
 const g = optionsFor(k({ gainLph: 0.3, kit: { window: false, dry: false, dehumidifier: true } }), { temp: 5, rh: 85 });
-ok('room gaining faster than the dehumidifier: says run both', /Can't keep up/.test(g[0].stop), g[0].stop);
+ok('room gaining faster than the dehumidifier: says run both', /can't keep up/.test(g[0].stop), g[0].stop);
 ok('ticker line is short', o.every((x) => x.brief.length <= 32), o.map((x) => x.brief));
-ok('winter: told to go by temperature', /Go by temperature/.test(pick(o, 'window').why) && /cooled to/.test(pick(o, 'window').stop), pick(o, 'window').stop);
+ok('winter: told to go by temperature', /Go by temperature/.test(pick(o, 'window').why) && /^until /.test(pick(o, 'window').stop), pick(o, 'window').stop);
 o = optionsFor(k({ heating: true }), { temp: 5, rh: 85 });
 ok('winter with heating on: dehumidifier beats Dry Mode', set(o) === 'dehumidifier,window', kinds(o));
 o = optionsFor(k({ target: 20, kit: { window: false, dry: true, dehumidifier: true } }), { temp: 8, rh: 95 });
@@ -699,7 +699,7 @@ o = optionsFor(k(), null);
 ok('no weather: still two options', kinds(o) === 'dry,dehumidifier', kinds(o));
 const bed = { name: 'Bedroom', temp: 21, rh: 66, kit: { window: true, dry: false, dehumidifier: false } };
 o = optionsFor(bed, { temp: 20, rh: 95 }, [k(), { ...k(), name: 'Master', kit: { window: true, dry: true, dehumidifier: false } }]);
-ok('bedroom borrows the others, doors open', kinds(o) === 'dry,dehumidifier' && /Kitchen or Master \(doors open\)/.test(o[0].title), o[0] && o[0].title);
+ok('bedroom borrows the others, doors open', kinds(o) === 'dry,dehumidifier' && /Kitchen or Master, doors open/.test(o[0].title), o[0] && o[0].title);
 const p = purge(k(), { temp: 5, rh: 85 });
 ok('purge never cools below 17', p.tempThen >= 17, p.tempThen);
 ok('purge settles drier than now', p.settles < 65 && p.settles > 40, p.settles);
@@ -729,9 +729,9 @@ ok('shower with a plateau: half-hour rates fall', d2[0] && d2[0].rates.length >=
 ok('shower: none in a flat series', showerDecays(refS, null, 600).length === 0);
 // MVHR: an intake warmed by the duct only, a working core, a balanced 30 l/s.
 let mv = mvhrRead({ outdoor: { t: 5, rh: 90 }, intake: { t: 12, rh: 56 }, supply: { t: 18, rh: 39 }, extract: { t: 21, rh: 60 } }, 30);
-ok('mvhr: warm intake, same water: duct heat gain', /taking heat from the flat/.test(mv.findings[0].text), mv.findings[0].text);
+ok('mvhr: warm intake, same water: duct heat gain', /duct gaining heat/.test(mv.findings[0].text), mv.findings[0].text);
 ok('mvhr: heat recovery worked out', /Heat recovery 67%/.test(mv.findings[1].text), mv.findings[1].text);
-ok('mvhr: no water sent back', /nothing being sent back/.test(mv.findings[2].text), mv.findings[2].text);
+ok('mvhr: no water sent back', /none coming back/.test(mv.findings[2].text), mv.findings[2].text);
 ok('mvhr: water moved per day', mv.water > 11 && mv.water < 15, mv.water); // 30 l/s × 86.4 × 5 g/m³
 mv = mvhrRead({ outdoor: { t: 5, rh: 90 }, intake: { t: 14, rh: 80 }, supply: { t: 14.2, rh: 80 }, extract: { t: 21, rh: 60 } }, 0);
 ok('mvhr: wetter intake: used air getting back in', mv.findings[0].bad && /getting back in/.test(mv.findings[0].text), mv.findings[0].text);

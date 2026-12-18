@@ -69,8 +69,8 @@ const k = KIND[formKind];
 const start = thisHour();
 const list = notes().slice().sort((a, b) => b.from - a.from).slice(0, 20);
 el.hidden = false;
-el.innerHTML = `<details class="damp-shower"${formOpen ? ' open' : ''}><summary>What was happening (your notes)</summary>
-<div class="damp-why" style="margin:0 0 6px;">Note only what you are sure of, for the time you are sure of it. Times with no note count as unknown.</div>
+el.innerHTML = `<details class="damp-shower"${formOpen ? ' open' : ''}><summary>Notes</summary>
+<div class="damp-why" style="margin:0 0 6px;">Only what you're sure of.</div>
 <div class="sync-row damp-prices damp-note-form">
 <select data-cn="kind" aria-label="What">${KINDS.map(([v, l]) => `<option value="${v}"${v === formKind ? ' selected' : ''}>${l}</option>`).join('')}</select>
 ${k.room ? `<select data-cn="room" aria-label="Room">${rooms.map((r) => `<option>${escapeHtml(r)}</option>`).join('')}</select>` : ''}
