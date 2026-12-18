@@ -712,7 +712,8 @@ ${KIT.map(([k, l]) => `<td><input type="checkbox" data-damp-kit="${escapeHtml(s.
 const c = costs();
 el.insertAdjacentHTML('beforeend', `<div class="sync-row damp-prices">Prices for costing the options, pence per kWh:
 <label>electricity <input type="number" min="0" step="0.1" data-damp-cost="elecP" value="${c.elecP}"></label>
-<label>heat (HIU meter) <input type="number" min="0" step="0.1" data-damp-cost="heatP" value="${c.heatP}"></label></div>`);
+<label>heat (HIU meter) <input type="number" min="0" step="0.1" data-damp-cost="heatP" value="${c.heatP}"></label></div>
+<div class="sync-row damp-prices"><label>MVHR airflow <input type="number" min="0" max="500" step="1" data-mvhr-flow value="${Number((data.prefs || {}).mvhrFlowLs) || ''}"> l/s</label></div>`);
 }
 
 function initDampAdvice() {
@@ -776,6 +777,16 @@ const v = Number(price.value);
 if (!(v >= 0)) return;
 data.prefs.dampCosts = { ...(data.prefs.dampCosts || {}), [price.dataset.dampCost]: v };
 queueSave();
+compute();
+return;
+}
+const flowBox = e.target.closest('[data-mvhr-flow]');
+if (flowBox) {
+const v = Number(flowBox.value);
+if (!(v >= 0 && v <= 500)) return;
+data.prefs.mvhrFlowLs = v || null;
+queueSave();
+flowBox.blur();
 compute();
 return;
 }
