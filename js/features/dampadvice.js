@@ -15,7 +15,7 @@ import { getConfig } from '../sync/selfhost.js';
 import { data, queueSave, onDataChange } from '../state.js';
 import { escapeHtml } from '../utils.js';
 import { HOME, WARN_RH, DAMP_RH, dewPoint, zoneOfSensor, isDuctSensor } from './climate.js';
-import { notesText, notesOver, setNote, removeNote, roomOf } from './climatenotes.js';
+import { notesText, notesOver, setNote, updateNote, removeNote, roomOf } from './climatenotes.js';
 
 const TARGET_RH = 55; // stop here rather than at 60, so the advice doesn't come straight back
 const CHECK_MS = 15 * 60 * 1000;
@@ -108,7 +108,7 @@ const perL = (lostKwh * c.heatP) / Math.max(0.01, litres);
 // In cold weather the RH reading can hold or rise while the room cools, though the air is drying: then only temperature is a fair guide.
 const rhHelps = p.reads <= room.rh - 3;
 add({
-kind: 'window', short: 'open windows', title: 'Window',
+kind: 'window', short: 'open windows', title: 'Window', targetRh: rhHelps ? Math.round(p.reads) : null, targetTemp: p.tempThen,
 brief: `Window to ${rhHelps ? `${Math.round(p.reads)}% or ` : ''}${Math.round(p.tempThen)}°`,
 why: `${rhHelps ? '' : 'Go by temperature: the humidity reading may not fall until the room warms up again. '}Once shut and back to ${deg(room.temp)}, expect about ${Math.round(p.settles)}%. Outdoor air (${deg(out.temp)}, ${Math.round(out.rh)}%) would be ${Math.round(rhAt(vp(out.temp, out.rh), room.temp))}% at room temperature. One airing takes out about ${litres.toFixed(2)} L${lostKwh ? ` and lets out ${lostKwh.toFixed(2)} kWh of heat the heating puts back: ${money(perL)} a litre` : ', at no cost'}.`,
 stop: `until ${rhHelps ? `${Math.round(p.reads)}% or ` : ''}${deg(p.tempThen)} (${mins.replace(' minutes', ' min').replace(' to ', '–')})`,
@@ -131,7 +131,7 @@ const coolKwhL = (LATENT_KWH_L * (1 - latent)) / latent;
 const perL = (DRY_FAN_W / 1000 / lph) * c.elecP + (reheat ? coolKwhL * c.heatP : 0);
 const hours = net(lph) > 0 ? need / net(lph) : Infinity;
 add({
-kind: 'dry', short: 'AC Dry Mode', title: `Dry Mode${ac.near ? '' : ` (${ac.where}, doors open)`}`,
+kind: 'dry', targetRh: TARGET_RH, targetTemp: low, short: 'AC Dry Mode', title: `Dry Mode${ac.near ? '' : ` (${ac.where}, doors open)`}`,
 brief: `Dry Mode to ${TARGET_RH}% or ${Math.round(low)}°`,
 why: `The air holds enough water for the coil to take out (dew point ${deg(dew)}): about ${lph.toFixed(2)} L an hour. You pay for the fan, not the communal compressor${reheat ? `, but it also takes about ${coolKwhL.toFixed(1)} kWh of heat out per litre, which your heating puts back` : ''}: ${money(perL)} a litre, ${money(perL * need)} to get to ${TARGET_RH}%.`,
 stop: `until ${TARGET_RH}% or ${deg(low)}${slowText(hours)}`,
@@ -149,7 +149,7 @@ const kwhL = DH_W / 1000 / lph;
 const perL = kwhL * c.elecP - (heatBack ? (kwhL + LATENT_KWH_L) * c.heatP : 0);
 const hours = net(lph) > 0 ? need / net(lph) : Infinity;
 add({
-kind: 'dehumidifier', short: 'dehumidifier', title: dh.near ? 'Dehumidifier on High' : 'Dehumidifier on High (door open)',
+kind: 'dehumidifier', targetRh: TARGET_RH, targetTemp: null, short: 'dehumidifier', title: dh.near ? 'Dehumidifier on High' : 'Dehumidifier on High (door open)',
 brief: `Dehumidifier High${Number.isFinite(hours) ? `, ~${hrs(hours)}` : ''}`,
 why: `Works whatever the weather${dh.near ? ', and also catches the main bathroom' : ', but it is small and not in this room'}: about ${lph.toFixed(2)} L an hour here, using ${kwhL.toFixed(1)} kWh a litre${heatBack ? ', which comes back as heat the heating would otherwise supply' : ' and warming the room slightly'}: ${money(perL)} a litre, ${money(perL * need)} to get to ${TARGET_RH}%.`,
 stop: `it stops itself at ${TARGET_RH}%${Number.isFinite(hours) ? "" : slowText(hours)}`,
@@ -214,27 +214,88 @@ break;
 const zoneName = zoneOfSensor(s);
 const z = zones.find((x) => x.zone === zoneName) || {};
 const name = String(zoneName || s.name || 'Sensor').replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase());
-return { id: s.id, name, temp, rh, at, target: num(z.target) ? Number(z.target) : null, heating: !!z.heating, kit: kitFor(s), logged: ser };
+return { id: s.id, name, room: roomOf(s), temp, rh, at, target: num(z.target) ? Number(z.target) : null, heating: !!z.heating, kit: kitFor(s), logged: ser };
 }).filter((x) => num(x.temp) && num(x.rh) && x.temp > -5 && x.temp < 45 && now - x.at < READING_MAX_AGE_MS);
 }
+
+// ---- "Doing it": a run of one option, logged as a climate note, until it reaches its target or an hour is up ----
+const RUN_NOTE = { window: ['window', 'open'], dry: ['dry', 'on'], dehumidifier: ['dehumidifier', 'high'] };
+const RUN_MAX = 3600e3, RUN_CHECK = 1800e3;
+const sensorFor = (id) => ((data.climateReading && data.climateReading.sensors) || []).find((x) => x.id === id);
+const sameName = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+const runs = (room) => (Array.isArray(data.climateNotes) ? data.climateNotes : []).filter((n) => n.run && (!room || sameName(n.room, room)));
+const liveRun = (room, now) => runs(room).find((n) => !n.run.end && n.from <= now && now < n.to) || null;
+const reached = (run, r) => (run.targetRh != null && r.rh <= run.targetRh) || (run.targetTemp != null && r.temp <= run.targetTemp);
+// %/h and g/m³/h from start to end; negative = drying.
+function runRate(n) {
+const e = n.run.end, h = (e.at - n.from) / 3600e3;
+if (!(h > 0.1) || !num(e.rh) || !num(e.temp)) return null;
+return { pctH: (e.rh - n.run.startRh) / h, gH: (rho(e.temp, e.rh) - rho(n.run.startTemp, n.run.startRh)) * 1000 / h, mins: Math.round(h * 60) };
+}
+// Close runs that have reached their target or run out of time. A run whose hour ended while the app was shut
+// takes its end reading from the NAS log. Returns true if any changed.
+function settleRuns(rooms, now) {
+let changed = false;
+runs().filter((n) => !n.run.end && now >= n.from).forEach((n) => {
+const r = rooms.find((x) => sameName(x.room, n.room));
+let end = null;
+if (r && now < n.to + 20 * 60e3) {
+const hit = reached(n.run, r);
+if (hit || now >= n.to) end = { at: hit ? Math.min(now, n.to) : now, rh: r.rh, temp: r.temp, reached: hit };
+} else if (now >= n.to) {
+const ser = r && r.logged;
+const i = ser && log ? Math.floor((n.to / 1000 - log.t0) / log.step) - 1 : -1;
+const rh = i >= 0 ? Number(ser.rh[i]) : NaN, temp = i >= 0 ? Number((ser.temp || [])[i]) : NaN;
+end = num(rh) && num(temp) ? { at: n.to, rh, temp, reached: reached(n.run, { rh, temp }) } : { at: n.to, rh: null, temp: null, reached: false };
+}
+if (end) { updateNote(n.id, { to: end.at, run: { ...n.run, end } }); changed = true; }
+});
+return changed;
+}
+// What has been measured for an option in this room: mean %/h, runs, mean minutes to target.
+function measured(room, kind) {
+const done = runs(room).filter((n) => n.kind === RUN_NOTE[kind][0] && n.run.end).map((n) => ({ n, r: runRate(n) })).filter((x) => x.r);
+if (!done.length) return null;
+const hit = done.filter((x) => x.n.run.end.reached);
+return { n: done.length, pctH: done.reduce((a, x) => a + x.r.pctH, 0) / done.length, toTarget: hit.length ? hit.reduce((a, x) => a + x.r.mins, 0) / hit.length : null };
+}
+function startRun(a, o) {
+const [kind, value] = RUN_NOTE[o.kind];
+const now = Date.now();
+setNote({ kind, value, room: a.room, from: now, to: now + RUN_MAX, run: { opt: o.kind, title: o.title, startRh: a.rh, startTemp: a.temp, targetRh: o.targetRh, targetTemp: o.targetTemp } });
+}
+function stopRun(id) {
+const n = runs().find((x) => x.id === id);
+if (!n) return;
+const r = advice.find((x) => sameName(x.room, n.room)) || currentRooms().find((x) => sameName(x.room, n.room));
+const now = Date.now();
+if (r && now - n.from > 6 * 60e3) updateNote(id, { to: now, run: { ...n.run, end: { at: now, rh: r.rh, temp: r.temp, reached: reached(n.run, r) } } });
+else removeNote(id); // stopped within a few minutes: a mis-tap, not a run
+}
+const RUN_LABEL = { window: 'Window open', dry: 'Dry Mode on', dehumidifier: 'Dehumidifier High' };
+const runBrief = (n) => RUN_LABEL[n.run.opt] || n.kind;
 
 function compute(now = Date.now()) {
 const rooms = currentRooms(now);
 const out = outdoor && now - outdoor.at < 3 * 3600e3 ? outdoor : null;
-advice = rooms.filter((r) => r.rh > WARN_RH).sort((a, b) => b.rh - a.rh).map((r) => {
+if (settleRuns(rooms, now)) return; // the notes-changed event runs compute again
+advice = rooms.filter((r) => r.rh > WARN_RH || liveRun(r.room, now)).sort((a, b) => b.rh - a.rh).map((r) => {
 const trend = r.logged ? trendOf(r.logged.rh, log.step, r.rh) : null;
 const gainLph = trend && trend.change > 0 ? (ROOM_M3 * BUFFER * (rho(r.temp, r.rh) - rho(r.temp, r.rh - trend.change))) / 1.5 : 0;
 const options = optionsAt({ ...r, gainLph }, out && out.now, rooms.filter((x) => x.id !== r.id));
 const stuck = !!trend && trend.hours >= 3 && trend.change != null && trend.change > -1;
 const later = out && !options.some((o) => o.kind === 'window') ? nextPurgeHour(r, out.hours, now) : null;
-return { ...r, options, trend, stuck, later };
+const run = liveRun(r.room, now);
+// Falling less than 1 point after half an hour: show the options again.
+const runSlow = !!run && now - run.from >= RUN_CHECK && r.rh > run.run.startRh - 1;
+return { ...r, options, trend, stuck, later, run, runSlow };
 });
 render();
 computeShowers();
 renderShowers();
 computeMvhr(now);
 renderMvhr();
-const sig = JSON.stringify(advice.map((a) => [a.name, Math.round(a.rh), a.stuck, a.options.map((o) => o.kind)]));
+const sig = JSON.stringify(advice.map((a) => [a.name, Math.round(a.rh), a.stuck, a.options.map((o) => o.kind), a.run && a.run.id, a.runSlow]));
 if (sig !== lastSig) { lastSig = sig; window.dispatchEvent(new CustomEvent('damp-updated')); }
 }
 
@@ -555,15 +616,18 @@ return `${c ? `${c[0].toUpperCase()}${c.slice(1)} · ` : ''}${h} over ${WARN_RH}
 }
 
 function roomHtml(a) {
-const opts = a.options.map((o) => `<li><strong>${escapeHtml(o.title)}</strong>: ${escapeHtml(o.stop)}
+const meas = (k) => { const m = measured(a.room, k); return m ? ` <span class="cc-muted">· measured ${m.pctH > 0 ? '+' : '−'}${Math.abs(m.pctH).toFixed(1)}%/h${m.toTarget ? `, ${hrs(m.toTarget / 60)} to target` : ''} (${m.n})</span>` : ''; };
+const doing = a.run ? `<div class="damp-doing"><strong>${escapeHtml(runBrief(a.run))}</strong> since ${clockAt(a.run.from)} · ${Math.round(a.run.run.startRh)}→${Math.round(a.rh)}%${a.runSlow ? ' · <span class="damp-bad">not falling</span>' : ''} · ends ${clockAt(a.run.to)} <button type="button" class="sync-btn sm inline" data-damp-stop="${escapeHtml(a.run.id)}">Stop</button></div>` : '';
+const showOpts = !a.run || a.runSlow;
+const opts = !showOpts ? '' : a.options.filter((o) => !a.run || o.kind !== a.run.run.opt).map((o, i) => `<li><strong>${escapeHtml(o.title)}</strong>: ${escapeHtml(o.stop)}${meas(o.kind)} ${a.run ? '' : `<button type="button" class="sync-btn sm inline damp-do" data-damp-do="${escapeHtml(`${a.id}|${o.kind}`)}">Doing ${i + 1}</button>`}
 <details class="damp-why" data-damp-why="${escapeHtml(`${a.id}|${o.kind}`)}"${openWhy.has(`${a.id}|${o.kind}`) ? ' open' : ''}><summary>Why</summary>${escapeHtml(o.why)} ${escapeHtml(o.care)}</details></li>`).join('');
 const notes = [trendText(a)];
-if (a.stuck && a.options.length > 1) notes.push('not falling: add 2');
+if (a.stuck && !a.run && a.options.length > 1) notes.push('not falling: add 2');
 if (a.later) notes.push(`window worth it from ${clockAt(a.later.t * 1000)}`);
 if (!outdoor && outdoorError && a.kit.window) notes.push('no weather: windows not checked');
 return `<div class="damp-room${a.rh >= DAMP_RH || a.stuck ? ' bad' : ''}">
 <div class="damp-head"><span class="damp-name">${escapeHtml(a.name)}</span> ${Math.round(a.rh)}% · ${deg(a.temp)} <span class="cc-muted">read ${clockAt(a.at)}</span></div>
-${opts ? `<ol class="damp-opts">${opts}</ol>` : '<div class="damp-why">Nothing set up here would help just now.</div>'}
+${doing}${opts ? `<ol class="damp-opts">${opts}</ol>` : a.run ? '' : '<div class="damp-why">Nothing set up here would help just now.</div>'}
 ${notes.filter(Boolean).length ? `<div class="damp-why">${escapeHtml(notes.filter(Boolean).join(' · '))}</div>` : ''}</div>`;
 }
 
@@ -576,7 +640,9 @@ el.innerHTML = advice.length ? `${advice.map(roomHtml).join('')}<div class="damp
 }
 
 // For the ticker's Climate tile: one entry per humid room.
-const dampAdvice = () => advice.map((a) => ({ room: a.name, rh: a.rh, bad: a.rh >= DAMP_RH || a.stuck, first: a.options[0] || null, second: a.options[1] || null, stuck: a.stuck }));
+const dampAdvice = () => advice.map((a) => (a.run && !a.runSlow
+? { room: a.name, rh: a.rh, bad: false, first: { brief: runBrief(a.run) }, second: null, stuck: false }
+: { room: a.name, rh: a.rh, bad: a.rh >= DAMP_RH || a.stuck, first: a.options[0] || null, second: a.options[1] || null, stuck: a.stuck }));
 
 function renderKit() {
 const el = document.getElementById('climate-damp-kit');
@@ -596,6 +662,16 @@ el.insertAdjacentHTML('beforeend', `<div class="sync-row damp-prices">Prices for
 function initDampAdvice() {
 const panel = document.getElementById('climate-advice');
 if (!panel) return;
+panel.addEventListener('click', (e) => {
+const go = e.target.closest('[data-damp-do]');
+const stop = e.target.closest('[data-damp-stop]');
+if (go) {
+const [id, kind] = go.dataset.dampDo.split('|');
+const a = advice.find((x) => x.id === id);
+const o = a && a.options.find((x) => x.kind === kind);
+if (a && o) startRun(a, o);
+} else if (stop) stopRun(stop.dataset.dampStop);
+});
 panel.addEventListener('toggle', (e) => {
 const k = e.target.dataset && e.target.dataset.dampWhy;
 if (k) { if (e.target.open) openWhy.add(k); else openWhy.delete(k); }
@@ -736,6 +812,12 @@ ok('mvhr: water moved per day', mv.water > 11 && mv.water < 15, mv.water); // 30
 mv = mvhrRead({ outdoor: { t: 5, rh: 90 }, intake: { t: 14, rh: 80 }, supply: { t: 14.2, rh: 80 }, extract: { t: 21, rh: 60 } }, 0);
 ok('mvhr: wetter intake: used air getting back in', mv.findings[0].bad && /getting back in/.test(mv.findings[0].text), mv.findings[0].text);
 ok('mvhr: bypass spotted in the cold', /bypass/.test(mv.findings[1].text) && mv.findings[1].warn, mv.findings[1].text);
+// "Doing it" runs: rate from start to end, target reached by humidity or by temperature.
+const rr = runRate({ from: 0, run: { startRh: 65, startTemp: 22, end: { at: 3600e3, rh: 59, temp: 22 } } });
+ok('run: -6 points in an hour', rr && Math.abs(rr.pctH + 6) < 0.01 && rr.gH < 0 && rr.mins === 60, rr);
+ok('run: target by humidity', reached({ targetRh: 55, targetTemp: null }, { rh: 54.9, temp: 22 }) && !reached({ targetRh: 55, targetTemp: null }, { rh: 56, temp: 10 }));
+ok('run: target by temperature (window)', reached({ targetRh: null, targetTemp: 18.5 }, { rh: 70, temp: 18.4 }));
+ok('run: no end reading, no rate', runRate({ from: 0, run: { startRh: 65, startTemp: 22, end: { at: 3600e3, rh: null, temp: null } } }) === null);
 return res;
 }
 

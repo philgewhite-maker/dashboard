@@ -4825,6 +4825,8 @@ background:var(--slate-bg);color:var(--slate);
 .damp-note-form select,.damp-note-form input[type="datetime-local"]{max-width:100%;}
 .damp-note-form input[type="datetime-local"]{min-width:12.5em;}
 .damp-note-list li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.damp-doing{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0;}
+.damp-opts .damp-do{margin-left:4px;padding:1px 8px;}
 .shower-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin:6px 0;}
 .shower-card{border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;display:flex;flex-direction:column;gap:4px;}
 .shower-chart{width:100%;height:auto;display:block;}

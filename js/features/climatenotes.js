@@ -1,7 +1,8 @@
 // What was happening, as only you know it: a door shut, the MVHR on bypass or boost, washing drying, nobody home.
 // Each note covers a stretch of time you are sure about (an hour by default). The shower check, the MVHR readout and
 // the moisture-source analysis read them; times with no note are treated as unknown, never as "closed" or "off".
-// data.climateNotes [{id, kind, value, room, from, to}]: epoch ms, room '' = the whole flat.
+// data.climateNotes [{id, kind, value, room, from, to, run?}]: epoch ms, room '' = the whole flat.
+// run (set by the damp advice's "Doing it" button): {startRh, startTemp, targetRh, targetTemp, end?: {at, rh, temp, reached}}.
 import { data, queueSave, onDataChange } from '../state.js';
 import { escapeHtml, uid } from '../utils.js';
 import { zoneOfSensor, isDuctSensor } from './climate.js';
@@ -13,6 +14,8 @@ const KINDS = [
 ['laundry', 'Washing drying', ['yes'], true, () => 'washing drying'],
 ['cooking', 'Cooking', ['yes'], false, () => 'cooking'],
 ['away', 'Nobody home', ['yes'], false, () => 'nobody home'],
+['dehumidifier', 'Dehumidifier', ['high', 'low'], true, (v) => `dehumidifier ${v}`],
+['dry', 'AC Dry Mode', ['on'], true, () => 'Dry Mode'],
 ['bypass', 'MVHR bypass', ['on', 'off'], false, (v) => `bypass ${v}`],
 ['boost', 'MVHR boost', ['on', 'off'], false, (v) => `boost ${v}`],
 ];
@@ -128,6 +131,11 @@ data.climateNotes = [...notes().filter((n) => !(n.kind === note.kind && sameRoom
 queueSave();
 window.dispatchEvent(new CustomEvent('climate-notes-changed'));
 }
+function updateNote(id, patch) {
+data.climateNotes = notes().map((n) => (n.id === id ? { ...n, ...patch } : n));
+queueSave();
+window.dispatchEvent(new CustomEvent('climate-notes-changed'));
+}
 function removeNote(id) {
 data.climateNotes = notes().filter((n) => n.id !== id);
 queueSave();
@@ -148,4 +156,4 @@ ok('touching ends do not overlap', notesOver(t0 + 2 * HOUR, t0 + 3 * HOUR, '', l
 return res;
 }
 
-export { initClimateNotes, setNote, removeNote, notesOver, notesText, noteShort, roomOf, roomNames, KIND, selfTest };
+export { initClimateNotes, setNote, updateNote, removeNote, notesOver, notesText, noteShort, roomOf, roomNames, KIND, selfTest };

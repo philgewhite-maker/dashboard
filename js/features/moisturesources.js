@@ -63,7 +63,7 @@ rooms.forEach((r) => {
 if (!WET_RE.test(r.name)) return;
 for (let j = 1; j < n; j++) if (num(r.rh[j]) && num(r.rh[j - 1]) && r.rh[j] - r.rh[j - 1] >= 8) for (let k = j; k <= j + Math.round((2 * HOUR) / step) && k < n; k++) busyAll[k] = true;
 });
-const busyKinds = new Set(['cooking', 'laundry']);
+const busyKinds = new Set(['cooking', 'laundry', 'dehumidifier', 'dry']);
 const res = rooms.map((r, i) => {
 const quiet = [], away = [];
 for (let j = 0; j < n; j++) {
