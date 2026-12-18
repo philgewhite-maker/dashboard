@@ -150,10 +150,10 @@ const perL = kwhL * c.elecP - (heatBack ? (kwhL + LATENT_KWH_L) * c.heatP : 0);
 const hours = net(lph) > 0 ? need / net(lph) : Infinity;
 add({
 kind: 'dehumidifier', short: 'dehumidifier', title: dh.near ? 'Dehumidifier on High' : `Dehumidifier on High (${room.name} door open)`,
-brief: `Dehumidifier High to ${TARGET_RH}%${Number.isFinite(hours) ? `, ~${hrs(hours)}` : ''}`,
+brief: `Dehumidifier High${Number.isFinite(hours) ? `, ~${hrs(hours)}` : ''}`,
 why: `Works whatever the weather${dh.near ? ', and also catches the main bathroom' : ', but it is small and not in this room'}: about ${lph.toFixed(2)} L an hour here, using ${kwhL.toFixed(1)} kWh a litre${heatBack ? ', which comes back as heat the heating would otherwise supply' : ' and warming the room slightly'}: ${money(perL)} a litre, ${money(perL * need)} to get to ${TARGET_RH}%.`,
-stop: `stop at ${TARGET_RH}%, then Low${slowText(hours) || `, ~${hrs(hours)}`}`,
-care: `In the hallway. Windows shut, tank emptied (it holds 2 L). Low collects only about ${Math.round(DH_LOW * 100)}% as much, roughly ${(lph * DH_LOW * 24).toFixed(1)} L a day here.`,
+stop: `it stops itself at ${TARGET_RH}%${slowText(hours) || `, ~${hrs(hours)}`}`,
+care: `Windows shut, tank emptied. Low collects only about ${Math.round(DH_LOW * 100)}% as much, roughly ${(lph * DH_LOW * 24).toFixed(1)} L a day here.`,
 }, perL, hours);
 }
 }
