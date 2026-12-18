@@ -513,29 +513,60 @@ const SHOWER_TAGS = [['door', 'closed', 'Door shut', true], ['door', 'open', 'Do
 const tagSpan = (at) => [at - 1800e3, at + 7200e3];
 const tagNotes = (e, [kind, value, , roomly]) => notesOver(...tagSpan(e.at), roomly ? e.room : '').filter((n) => n.kind === kind && n.value === value && (!roomly || (n.room || '').toLowerCase() === e.room.toLowerCase()));
 
+// The same shower is found at a slightly different time on each read, as the log's 10-minute steps slide with the clock.
+// So peaks of one sensor within 20 minutes are one shower: the fullest record stands for it (one marked "not a shower"
+// first), the same one on every device. Repeats saved before v1078 stay in the store, unseen, and are the first to go
+// when the list is full: removing them together would look like a lost list to the record store.
+const SAME_SHOWER = 20 * 60e3;
+const betterShower = (a, b) => (b.skip ? 1 : 0) - (a.skip ? 1 : 0) || (b.n || 0) - (a.n || 0) || a.at - b.at || (a.id < b.id ? -1 : 1);
+const sameShower = (a, b) => a.sensorId === b.sensorId && Math.abs(a.at - b.at) <= SAME_SHOWER;
+function oneEach(list) {
+  const out = [];
+  [...list].sort(betterShower).forEach((x) => { if (!out.some((y) => sameShower(x, y))) out.push(x); });
+  return out.sort((a, b) => b.at - a.at);
+}
+// Puts the showers found now into the saved list: new ones are added, one still drying out gets its longer curve.
+// Returns the new list, or null when nothing changed. Pure, for the self-test.
+function keepShowers(saved, found, cap = KEEP_SHOWERS) {
+  let list = saved, changed = false;
+  found.forEach((f) => {
+    const old = oneEach(list).find((y) => sameShower(y, f));
+    if (!old) { list = [...list, f]; changed = true; }
+    else if (f.n > old.n) { list = list.map((y) => (y === old ? { ...f, id: old.id, at: old.at, ...(old.skip ? { skip: true } : {}) } : y)); changed = true; }
+  });
+  if (!changed) return null;
+  list = [...list].sort((a, b) => b.at - a.at);
+  if (list.length > cap) {
+    const first = new Set(oneEach(list));
+    let over = list.length - cap;
+    for (let i = list.length - 1; i >= 0 && over; i--) if (!first.has(list[i])) { list.splice(i, 1); over--; }
+    list = list.slice(0, cap);
+  }
+  return list;
+}
+
 // Finished showers are kept (data.showerResults) so a sample builds up beyond the two-day log; the volume is applied
 // when shown, so changing it re-works every saved one.
 function computeShowers() {
 const sensors = ((data.climateReading && data.climateReading.sensors) || []).filter((x) => !isDuctSensor(x));
 const series = (log && log.series) || {};
 const wets = sensors.filter(isWet);
-const saved = Array.isArray(data.showerResults) ? data.showerResults : [];
-let added = false;
+  let added = false;
 showerRows = wets.map((x) => {
 const sr = series[`govee:${x.id}`];
 const m3 = roomM3(x);
 const ref = airFrom(x, sensors);
 const refSr = ref && series[`govee:${ref.id}`];
 const room = roomOf(x);
-const logEnd = sr && Array.isArray(sr.rh) ? (log.t0 + sr.rh.length * log.step) * 1000 : 0;
 const live = sr && Array.isArray(sr.rh) ? showerDecays(sr, refSr || null, log.step).map((e) => {
 const at = (log.t0 + e.i * log.step) * 1000;
 const rec = { id: `${x.id}@${at}`, sensorId: x.id, room, at, peakRh: Math.round(e.peakRh), ach: e.ach, plateau: e.plateau, fitA: e.fitA, rates: e.rates.map((k) => Math.round(k * 100) / 100), tempHalfMin: e.tempHalfMin, r2: e.r2, n: e.n, curve: e.curve };
-if (at < logEnd - 3 * 3600e3 && !saved.some((y) => y.id === rec.id)) { saved.push(rec); added = true; }
 return rec;
 }) : [];
-const mine = saved.filter((y) => y.sensorId === x.id);
-const all = [...mine, ...live.filter((y) => !mine.some((z) => z.id === y.id))].sort((p1, p2) => p2.at - p1.at);
+    const kept = keepShowers(Array.isArray(data.showerResults) ? data.showerResults : [], live);
+    if (kept) { data.showerResults = kept; added = true; }
+    const mine = oneEach((data.showerResults || []).filter((y) => y.sensorId === x.id));
+    const all = mine.filter((y) => !y.skip);
 const events = all.map((e) => {
       const towels = (SHOWER_TAGS.find((t) => t[0] === 'towels' && tagNotes(e, t).length) || [])[1] || '';
       const raw = (e.ach * m3) / 3.6;
@@ -545,9 +576,9 @@ const events = all.map((e) => {
       const last = fits[fits.length - 1];
       return { ...e, towels, raw, range: [ls[0], ls[ls.length - 1]], ls: (ls[0] + ls[ls.length - 1]) / 2, plateau: last.plateau >= 0.5 ? last.plateau : 0, releaseGh: last.plateau >= 0.5 ? last.plateau * last.ach * m3 : 0, fit: last.fit };
     });
-return { id: x.id, name: x.name || 'Sensor', room, m3, ref: ref ? roomOf(ref) : '', logged: !!sr, events };
+return { id: x.id, name: x.name || 'Sensor', room, m3, ref: ref ? roomOf(ref) : '', logged: !!sr, events, skipped: mine.filter((y) => y.skip) };
 });
-if (added) { data.showerResults = saved.sort((p1, p2) => p2.at - p1.at).slice(0, KEEP_SHOWERS); queueSave(); }
+  if (added) queueSave();
 }
 
 function showerChart(e, ref) {
@@ -566,24 +597,33 @@ return `<svg class="shower-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label=
 <line x1="${X(0)}" y1="${T}" x2="${X(0)}" y2="${Y(0)}" stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3"/>
 ${ticks.map((m) => `<text x="${X(m)}" y="${H - 5}" text-anchor="middle" font-size="9" fill="var(--muted)">${m}${m === ticks[ticks.length - 1] ? ' min' : ''}</text>`).join('')}
 <text x="${L - 4}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--muted)">${y1}</text><text x="${L - 4}" y="${Y(0) + 3}" text-anchor="end" font-size="9" fill="var(--muted)">0</text>
-<text x="${W - R}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--muted)">g/m³ over ${escapeHtml(ref || "Kitchen")} air</text>
+<text x="${W - R}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--muted)">g/m³ over ${escapeHtml(airName(ref))} air</text>
 ${e.plateau ? `<line x1="${X(0)}" y1="${Y(e.plateau)}" x2="${W - R}" y2="${Y(e.plateau)}" stroke="var(--amber)" stroke-width="1.5" stroke-dasharray="1 3"/><text x="${W - R}" y="${Y(e.plateau) - 3}" text-anchor="end" font-size="9" fill="var(--muted)">surfaces</text>` : ''}
 ${fitPts.length > 1 ? `<polyline points="${fitPts.join(' ')}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3"/>` : ''}
 <polyline points="${obs}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round"/>
-${e.curve.map(([m, g]) => `<circle cx="${X(m).toFixed(1)}" cy="${Y(g).toFixed(1)}" r="3" fill="var(--blue)" stroke="var(--card, #fff)" stroke-width="1"><title>${m} min: ${g.toFixed(1)} g/m³ over ${escapeHtml(ref || "Kitchen")} air</title></circle>`).join('')}
+${e.curve.map(([m, g]) => `<circle cx="${X(m).toFixed(1)}" cy="${Y(g).toFixed(1)}" r="3" fill="var(--blue)" stroke="var(--card, #fff)" stroke-width="1"><title>${m} min: ${g.toFixed(1)} g/m³ over ${escapeHtml(airName(ref))} air</title></circle>`).join('')}
 </svg>`;
 }
 
-// Mean extract and surface release for each tag, so a few tagged showers can be compared.
-function showerGroups(events) {
-const groups = [];
-[['door', 'closed', 'Door shut'], ['door', 'open', 'Door open'], ['towels', 'towel + mat', 'Towel + mat'], ['towels', 'mat', 'Mat'], ['towels', 'none', 'No towels'], ['boost', 'on', 'Boost on']].forEach(([kind, value, label]) => {
-const tag = SHOWER_TAGS.find((t) => t[0] === kind && t[1] === value);
-const hit = events.filter((e) => tagNotes(e, tag).length);
-if (hit.length) groups.push({ label, n: hit.length, ls: hit.reduce((a, e) => a + e.ls, 0) / hit.length, gh: hit.reduce((a, e) => a + e.releaseGh, 0) / hit.length });
-});
-return groups;
+// The extract in one line per tag: median, spread, surfaces. Rough fits are left out unless there is nothing else.
+const isRough = (e) => !(e.r2 >= 0.9) || e.n < 4;
+const median = (v) => { const a = [...v].sort((p, q) => p - q), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+function sumUp(label, list) {
+  const clean = list.filter((e) => !isRough(e)), use = clean.length ? clean : list;
+  if (!use.length) return null;
+  const v = use.map((e) => e.ls);
+  return { label, n: use.length, rough: !clean.length, ls: median(v), lo: Math.min(...v), hi: Math.max(...v), gh: median(use.map((e) => e.releaseGh)) };
 }
+// The headline uses showers whose towels are known, as untagged ones may read low.
+function showerSummary(events, hasTag = (e, t) => tagNotes(e, t).length > 0) {
+  const known = events.filter((e) => e.towels);
+  const head = sumUp('', known.length ? known : events);
+  if (!head) return null;
+  const rows = [['door', 'closed', 'Door shut'], ['door', 'open', 'Door open'], ['towels', 'none', 'No towels'], ['towels', 'mat', 'Mat in'], ['towels', 'towel + mat', 'Towel + mat'], ['window', 'open', 'Window open'], ['boost', 'on', 'Boost on'], ['bypass', 'on', 'Bypass on']]
+    .map(([kind, value, label]) => sumUp(label, events.filter((e) => hasTag(e, SHOWER_TAGS.find((t) => t[0] === kind && t[1] === value))))).filter(Boolean);
+  return { ...head, known: known.length > 0, rows: [...rows, sumUp('All', events)] };
+}
+const airName = (s) => String(s || 'Kitchen').replace(/^thermo\/?-?\s?hygro\w*\s*\d*\s*/i, '') || s;
 
 function renderShowers() {
 const el = document.getElementById('climate-shower');
@@ -591,19 +631,22 @@ if (!el || el.contains(document.activeElement)) return;
 el.hidden = !showerRows.length;
 if (!showerRows.length) { el.innerHTML = ''; return; }
 const when = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-el.innerHTML = `<details class="damp-shower"${showerOpen ? ' open' : ''}><summary>Shower clear-out</summary>${showerRows.map((r) => {
-const groups = showerGroups(r.events);
+  const sums = showerRows.map((r) => ({ name: r.name, sum: showerSummary(r.events) }));
+  el.innerHTML = `<details class="damp-shower"${showerOpen ? ' open' : ''}><summary>Shower clear-out${sums.filter((s) => s.sum).map((s) => ` · ${escapeHtml(airName(s.name))} ${s.sum.ls.toFixed(1)} l/s`).join('')}</summary>${showerRows.map((r, ri) => {
+    const sum = sums[ri].sum;
 const shown = r.events.slice(0, 8);
 return `<div class="damp-room${shown.some((e) => e.towels && e.ls < PART_F_LS * 0.75) ? ' bad' : ''}">
-<div class="damp-head"><span class="damp-name">${escapeHtml(r.name)}</span> <span class="cc-muted">${r.events.length} kept</span> <label class="cc-muted"><input type="number" min="2" max="80" step="0.1" data-wet-m3="${escapeHtml(r.id)}" value="${r.m3}"> m³</label></div>
-${groups.length ? `<div class="damp-why">${groups.map((g) => `<strong>${g.label}</strong> ${g.ls.toFixed(1)} l/s, ${Math.round(g.gh)} g/h (${g.n})`).join(' · ')}</div>` : ''}
+<div class="damp-head"><span class="damp-name">${escapeHtml(r.name)}</span> <span class="cc-muted">${r.events.length} shower${r.events.length === 1 ? '' : 's'}</span> <label class="cc-muted"><input type="number" min="2" max="80" step="0.1" data-wet-m3="${escapeHtml(r.id)}" value="${r.m3}"> m³</label></div>
+      ${sum ? `<div><strong>Extract ${sum.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${sum.known ? '' : ' <span class="cc-muted">towels not tagged: may read low</span>'}${sum.rough ? ' <span class="cc-muted">rough</span>' : ''}</div>
+      ${sum.rows.length > 1 ? `<table class="shower-sum"><tr><th></th><th>l/s</th><th>range</th><th>surfaces g/h</th><th>showers</th></tr>${sum.rows.map((g) => `<tr><td>${g.label}</td><td><strong>${g.ls.toFixed(1)}</strong></td><td>${g.n > 1 ? `${g.lo.toFixed(1)}–${g.hi.toFixed(1)}` : ''}</td><td>${Math.round(g.gh)}</td><td>${g.n}</td></tr>`).join('')}</table>` : ''}` : ''}
 ${shown.length ? `<div class="shower-grid">${shown.map((e) => `<div class="shower-card">
 <div><strong>${when(e.at)}</strong> · <strong>${e.range && e.range[1] - e.range[0] >= 0.1 ? `${e.range[0].toFixed(1)}–${e.range[1].toFixed(1)}` : e.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${e.fit ? ` <span class="cc-muted">${e.raw.toFixed(1)} before towels</span>` : e.towels ? '' : ' <span class="cc-muted">towels?</span>'}${e.plateau ? ` · surfaces ${Math.round(e.releaseGh)} g/h` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">rough</span>' : ''}</div>
 ${e.curve && e.curve.length > 2 ? showerChart(e, r.ref) : ''}
 ${e.rates && e.rates.length > 1 ? `<div class="cc-muted">½-hourly ${e.rates.map((k) => k.toFixed(1)).join(', ')}/h${e.tempHalfMin ? ` · heat ½ in ${Math.round(e.tempHalfMin)} min` : ''}</div>` : ''}
-<div class="shower-tags">${SHOWER_TAGS.map((t, i) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-tag="${i}" data-shower-at="${e.at}" data-shower-room="${escapeHtml(e.room)}" aria-pressed="${tagNotes(e, t).length ? 'true' : 'false'}">${t[2]}</button>`).join('')}</div>
+<div class="shower-tags">${SHOWER_TAGS.map((t, i) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-tag="${i}" data-shower-at="${e.at}" data-shower-room="${escapeHtml(e.room)}" aria-pressed="${tagNotes(e, t).length ? 'true' : 'false'}">${t[2]}</button>`).join('')}<button type="button" class="sync-btn sm inline shower-tag" data-shower-skip="${escapeHtml(e.id)}">Not a shower</button></div>
 </div>`).join('')}</div>`
 : `<div class="damp-why">${r.logged ? 'No shower seen yet.' : 'Not in the NAS log yet.'}</div>`}
+      ${r.skipped.length ? `<div class="shower-tags cc-muted">Not showers: ${r.skipped.slice(0, 6).map((e) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-unskip="${escapeHtml(e.id)}" title="Count it as a shower again">${when(e.at)} ↩</button>`).join('')}</div>` : ''}
 </div>`;
 }).join('')}<div class="damp-foot">Blue: measured · dashed: fit · dotted: surfaces. Wet towels read as weak extract, so tag them: towel ${TOWEL_G} g, mat ${MAT_G} g. Min ${PART_F_LS} l/s: Building Regs.</div></details>`;
 }
@@ -804,7 +847,19 @@ compute();
 const shower = document.getElementById('climate-shower');
 if (shower) {
 shower.addEventListener('click', (e) => {
-const b = e.target.closest('[data-shower-tag]');
+    const sk = e.target.closest('[data-shower-skip], [data-shower-unskip]');
+    if (sk) {
+      const hide = !!sk.dataset.showerSkip;
+      const it = (data.showerResults || []).find((y) => y.id === (sk.dataset.showerSkip || sk.dataset.showerUnskip));
+      if (!it) return;
+      // Un-marking clears every repeat of it too, or a marked one would take its place.
+      data.showerResults = data.showerResults.map((y) => (y === it ? { ...y, skip: hide } : !hide && y.skip && sameShower(y, it) ? { ...y, skip: false } : y));
+      queueSave();
+      sk.blur();
+      compute();
+      return;
+    }
+    const b = e.target.closest('[data-shower-tag]');
 if (!b) return;
 const t = SHOWER_TAGS[Number(b.dataset.showerTag)];
 const ev = { at: Number(b.dataset.showerAt), room: b.dataset.showerRoom };
@@ -954,6 +1009,19 @@ ok('shower with a plateau: half-hour rates fall', d2[0] && d2[0].rates.length >=
   ok('towels: on a hook gives the low end', hook < flat && hook > 6.5, hook);
   ok('towels: older curves without dryness still work', Math.abs(lsOf(towelFit(tw.map((q) => q.slice(0, 2)), 15.6, textiles('towel + mat')[1])) - 8) < 0.6);
   ok('towels: too few readings, no answer', towelFit(tw.slice(0, 3), 15.6, textiles('mat')[0]) === null);
+  const rec = (at, n, more) => ({ id: `s@${at}`, sensorId: 's', at, n, ...more });
+  const M = 60e3;
+  ok('repeats: one shower read at sliding times is one', oneEach([rec(0, 5), rec(1 * M, 6), rec(9 * M, 4), rec(90 * M, 5)]).map((y) => y.id).join() === `s@${90 * M},s@${1 * M}`);
+  ok('repeats: found again, nothing saved', keepShowers([rec(0, 5)], [rec(2 * M, 5)]) === null);
+  const grown = keepShowers([rec(0, 5)], [rec(2 * M, 9)]);
+  ok('repeats: a longer curve replaces it, same id', grown && grown.length === 1 && grown[0].id === 's@0' && grown[0].n === 9, grown);
+  ok('not a shower: stays marked when found again', keepShowers([rec(0, 5, { skip: true })], [rec(2 * M, 9)])[0].skip === true && keepShowers([rec(0, 5, { skip: true })], [rec(2 * M, 5)]) === null);
+  const full = keepShowers([rec(-900 * M, 5), rec(0, 5), rec(1 * M, 4), rec(2 * M, 4)], [rec(400 * M, 5)], 4);
+  ok('full list: a repeat goes before a real shower', full.length === 4 && full.some((y) => y.at === -900 * M) && oneEach(full).length === 3, full.map((y) => y.at / M));
+  const ev = (ls, towels, r2 = 0.95) => ({ ls, towels, r2, n: 9, releaseGh: 0 });
+  const sm = showerSummary([ev(4, ''), ev(8, 'none'), ev(9, 'none'), ev(7, 'mat'), ev(2, 'none', 0.5)], (e, t) => t[0] === 'towels' && e.towels === t[1]);
+  ok('summary: tagged, clean showers only', sm.known && sm.ls === 8 && sm.n === 3, sm);
+  ok('summary: rows by tag, then all', sm.rows.map((g) => `${g.label} ${g.n}`).join() === 'No towels 2,Mat in 1,All 4', sm.rows);
   ok('shower: none in a flat series', showerDecays(refS, null, 600).length === 0);
 // MVHR: an intake warmed by the duct only, a working core, a balanced 30 l/s.
 let mv = mvhrRead({ outdoor: { t: 5, rh: 90 }, intake: { t: 12, rh: 56 }, supply: { t: 18, rh: 39 }, extract: { t: 21, rh: 60 } }, 30);

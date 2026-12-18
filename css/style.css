@@ -4831,6 +4831,10 @@ background:var(--slate-bg);color:var(--slate);
 .damp-opts .damp-do{margin-left:4px;padding:1px 8px;}
 .shower-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin:6px 0;}
 .shower-card{border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;display:flex;flex-direction:column;gap:4px;}
+.shower-sum{border-collapse:collapse;font-size:12px;margin:4px 0;}
+.shower-sum th,.shower-sum td{text-align:right;padding:1px 10px 1px 0;font-weight:400;font-variant-numeric:tabular-nums;}
+.shower-sum th{color:var(--muted);}
+.shower-sum td:first-child{text-align:left;white-space:nowrap;}
 .shower-chart{width:100%;height:auto;display:block;}
 .shower-tags{display:flex;flex-wrap:wrap;gap:4px;}
 .shower-tag[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:var(--card,#fff);}
