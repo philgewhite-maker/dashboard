@@ -92,7 +92,8 @@ const place = (k) => (room.kit[k] ? { near: true, where: room.name } : elsewhere
 // has to beat this before it gains any ground.
 const gain = Math.max(0, Number(room.gainLph) || 0);
 const net = (lph) => lph - gain;
-const need = Math.max(0.05, ROOM_M3 * BUFFER * (rho(room.temp, room.rh) - rho(room.temp, TARGET_RH)));
+const m3 = Number(room.m3) || ROOM_M3;
+const need = Math.max(0.05, m3 * BUFFER * (rho(room.temp, room.rh) - rho(room.temp, TARGET_RH)));
 // Heat taken out of the flat is put back by the heating (at c.heatP) in the heating season; outside it, it costs nothing.
 const heatBack = room.heating || !!(out && num(out.temp) && out.temp < BALANCE_C);
 const add = (o, perL, hours) => opts.push({ ...o, perL, hours, cost: perL * need, rank: perL * need + TIME_P_PER_H * Math.min(hours, 48) });
@@ -102,8 +103,8 @@ const p = purge(room, out);
 if (p.drop >= MIN_PURGE_DROP && !(out.gust >= 60)) {
 const gap = Math.abs(room.temp - out.temp);
 const mins = gap > 10 ? '10 to 15 minutes' : gap > 5 ? '20 to 30 minutes' : 'up to an hour';
-const litres = p.f * ROOM_M3 * (rho(room.temp, room.rh) - rho(out.temp, out.rh));
-const lostKwh = heatBack ? (p.f * ROOM_M3 * AIR_WH_M3K * Math.max(0, room.temp - out.temp)) / 1000 : 0;
+const litres = p.f * m3 * (rho(room.temp, room.rh) - rho(out.temp, out.rh));
+const lostKwh = heatBack ? (p.f * m3 * AIR_WH_M3K * Math.max(0, room.temp - out.temp)) / 1000 : 0;
 const perL = (lostKwh * c.heatP) / Math.max(0.01, litres);
 // In cold weather the RH reading can hold or rise while the room cools, though the air is drying: then only temperature is a fair guide.
 const rhHelps = p.reads <= room.rh - 3;
@@ -187,13 +188,43 @@ return { hours: (n * stepS) / 3600, change: num(back) ? current - back : null, w
 }
 
 // ---- gathering -------------------------------------------------------------------------------
+// ---- The room table (Settings): volume, where its replacement air comes from, MVHR terminal. prefs.roomInfo[sensorId] ----
+const MVHR_KINDS = [['supply', 'Supply'], ['extract', 'Extract'], ['both', 'Both'], ['none', 'None']];
+const roomText = (s) => `${s.name || ''} ${zoneOfSensor(s) || ''}`.toLowerCase();
+const isWet = (s) => WET_RE.test(roomText(s));
+const isLiving = (s) => /kitchen|living|lounge|hall/.test(roomText(s));
+const info = (id) => (((data.prefs || {}).roomInfo || {})[id]) || {};
+const roomSensors = () => ((data.climateReading && data.climateReading.sensors) || []).filter((x) => !isDuctSensor(x));
+// First guesses, until set: wet rooms 15.6 m³, open-plan living 125 m³, other rooms 35 m³.
+const defaultM3 = (s) => (isWet(s) ? WET_M3_DEFAULT : isLiving(s) ? 125 : 35);
+function roomM3(s) {
+const set = Number(info(s.id).m3) || Number(((data.prefs || {}).wetRoomM3 || {})[s.id]);
+return set > 0 ? set : defaultM3(s);
+}
+// The room whose air replaces what a wet room's extract takes: an en suite's bedroom, else the kitchen/hall.
+function airFrom(s, list = roomSensors()) {
+const set = info(s.id).from;
+if (set === 'none') return null;
+const pick = set && list.find((x) => x.id === set);
+if (pick) return pick;
+if (!isWet(s)) return null;
+const others = list.filter((x) => x.id !== s.id && !isWet(x));
+if (/en ?-?suite/.test(roomText(s))) { const m = others.find((x) => /master|main bed|bedroom 1\b/.test(roomText(x))); if (m) return m; }
+return others.find((x) => /kitchen/.test(roomText(x))) || others.find(isLiving) || null;
+}
+function mvhrOf(s) {
+const set = info(s.id).mvhr;
+if (set) return set;
+return isWet(s) ? 'extract' : isLiving(s) ? 'both' : /bed|master/.test(roomText(s)) ? 'supply' : 'none';
+}
+
 function kitFor(sensor) {
 const set = ((data.prefs || {}).dampKit || {})[sensor.id];
 if (set) return { window: !!set.window, dry: !!set.dry, dehumidifier: !!set.dehumidifier };
 const n = `${sensor.name || ''} ${zoneOfSensor(sensor)}`.toLowerCase();
 const living = /kitchen|living|lounge|hall/.test(n);
 const master = /master|main bed/.test(n);
-return { window: !/bath|shower|ensuite wc|hall(?!.*kitchen)/.test(n), dry: living || master, dehumidifier: living };
+return { window: !/bath|shower|en ?-?suite|wc|hall(?!.*kitchen)/.test(n), dry: living || master, dehumidifier: living };
 }
 
 function currentRooms(now = Date.now()) {
@@ -214,7 +245,7 @@ break;
 const zoneName = zoneOfSensor(s);
 const z = zones.find((x) => x.zone === zoneName) || {};
 const name = String(zoneName || s.name || 'Sensor').replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase());
-return { id: s.id, name, room: roomOf(s), temp, rh, at, target: num(z.target) ? Number(z.target) : null, heating: !!z.heating, kit: kitFor(s), logged: ser };
+return { id: s.id, name, room: roomOf(s), m3: roomM3(s), temp, rh, at, target: num(z.target) ? Number(z.target) : null, heating: !!z.heating, kit: kitFor(s), logged: ser };
 }).filter((x) => num(x.temp) && num(x.rh) && x.temp > -5 && x.temp < 45 && now - x.at < READING_MAX_AGE_MS);
 }
 
@@ -281,7 +312,7 @@ const out = outdoor && now - outdoor.at < 3 * 3600e3 ? outdoor : null;
 if (settleRuns(rooms, now)) return; // the notes-changed event runs compute again
 advice = rooms.filter((r) => r.rh > WARN_RH || liveRun(r.room, now)).sort((a, b) => b.rh - a.rh).map((r) => {
 const trend = r.logged ? trendOf(r.logged.rh, log.step, r.rh) : null;
-const gainLph = trend && trend.change > 0 ? (ROOM_M3 * BUFFER * (rho(r.temp, r.rh) - rho(r.temp, r.rh - trend.change))) / 1.5 : 0;
+const gainLph = trend && trend.change > 0 ? (r.m3 * BUFFER * (rho(r.temp, r.rh) - rho(r.temp, r.rh - trend.change))) / 1.5 : 0;
 const options = optionsAt({ ...r, gainLph }, out && out.now, rooms.filter((x) => x.id !== r.id));
 const stuck = !!trend && trend.hours >= 3 && trend.change != null && trend.change > -1;
 const later = out && !options.some((o) => o.kind === 'window') ? nextPurgeHour(r, out.hours, now) : null;
@@ -340,10 +371,9 @@ compute();
 // that release taking over.
 // Temperature is fitted alongside as a cross-check only: walls and the heated floor take up and give back heat too, so
 // it falls for reasons other than the air leaving. Humidity falling much slower than temperature points at wet surfaces.
-const WET_RE = /bath|shower|en-?suite/i;
+const WET_RE = /bath|shower|en ?-?suite/i;
 const WET_M3_DEFAULT = 15.6; // a 2.5 m cube
 const PART_F_LS = 8; // Approved Document F: minimum high-rate extract from a bathroom on continuous mechanical ventilation
-const wetM3 = (id) => Number(((data.prefs || {}).wetRoomM3 || {})[id]) || WET_M3_DEFAULT;
 
 function fitDecay(pts) { // [[hours, excess]] -> {k per hour, r2}
 const xs = pts.map((q) => q[0]), ys = pts.map((q) => Math.log(q[1]));
@@ -442,13 +472,13 @@ const tagNotes = (e, [kind, value, , roomly]) => notesOver(...tagSpan(e.at), roo
 function computeShowers() {
 const sensors = ((data.climateReading && data.climateReading.sensors) || []).filter((x) => !isDuctSensor(x));
 const series = (log && log.series) || {};
-const wets = sensors.filter((x) => WET_RE.test(`${x.name || ''} ${zoneOfSensor(x) || ''}`));
-const ref = sensors.find((x) => /kitchen/i.test(`${x.name || ''} ${zoneOfSensor(x) || ''}`) && !wets.includes(x));
+const wets = sensors.filter(isWet);
 const saved = Array.isArray(data.showerResults) ? data.showerResults : [];
 let added = false;
 showerRows = wets.map((x) => {
 const sr = series[`govee:${x.id}`];
-const m3 = wetM3(x.id);
+const m3 = roomM3(x);
+const ref = airFrom(x, sensors);
 const refSr = ref && series[`govee:${ref.id}`];
 const room = roomOf(x);
 const logEnd = sr && Array.isArray(sr.rh) ? (log.t0 + sr.rh.length * log.step) * 1000 : 0;
@@ -461,7 +491,7 @@ return rec;
 const mine = saved.filter((y) => y.sensorId === x.id);
 const all = [...mine, ...live.filter((y) => !mine.some((z) => z.id === y.id))].sort((p1, p2) => p2.at - p1.at);
 const events = all.map((e) => ({ ...e, ls: (e.ach * m3) / 3.6, releaseGh: e.plateau * e.ach * m3 }));
-return { id: x.id, name: x.name || 'Sensor', room, m3, ref: ref ? ref.name || 'Kitchen' : '', logged: !!sr, events };
+return { id: x.id, name: x.name || 'Sensor', room, m3, ref: ref ? roomOf(ref) : '', logged: !!sr, events };
 });
 if (added) { data.showerResults = saved.sort((p1, p2) => p2.at - p1.at).slice(0, KEEP_SHOWERS); queueSave(); }
 }
@@ -644,14 +674,27 @@ const dampAdvice = () => advice.map((a) => (a.run && !a.runSlow
 ? { room: a.name, rh: a.rh, bad: false, first: { brief: runBrief(a.run) }, second: null, stuck: false }
 : { room: a.name, rh: a.rh, bad: a.rh >= DAMP_RH || a.stuck, first: a.options[0] || null, second: a.options[1] || null, stuck: a.stuck }));
 
+function setInfo(id, patch) {
+const all = { ...((data.prefs || {}).roomInfo || {}) };
+all[id] = { ...(all[id] || {}), ...patch };
+data.prefs.roomInfo = all;
+queueSave();
+}
 function renderKit() {
 const el = document.getElementById('climate-damp-kit');
 if (!el || el.contains(document.activeElement)) return;
-const sensors = (data.climateReading && data.climateReading.sensors) || [];
-el.innerHTML = sensors.length ? `<div class="climate-table-wrap"><table class="climate-table damp-kit"><thead><tr><th>Sensor</th>${KIT.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${sensors.map((s) => {
+const sensors = roomSensors();
+el.innerHTML = sensors.length ? `<div class="climate-table-wrap"><table class="climate-table damp-kit"><thead><tr><th>Room</th><th>m³</th><th>Air from</th><th>MVHR</th>${KIT.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${sensors.map((s) => {
 const kit = kitFor(s);
 const name = s.name || 'Sensor';
-return `<tr><td>${escapeHtml(name)}</td>${KIT.map(([k, l]) => `<td><input type="checkbox" data-damp-kit="${escapeHtml(s.id)}" data-damp-what="${k}" aria-label="${escapeHtml(`${name}: ${l}`)}"${kit[k] ? ' checked' : ''}></td>`).join('')}</tr>`;
+const set = info(s.id);
+const from = airFrom(s, sensors);
+const fromVal = set.from || '';
+return `<tr><td>${escapeHtml(roomOf(s))}${roomOf(s) !== name ? ` <span class="cc-muted">${escapeHtml(name)}</span>` : ''}</td>
+<td><input type="number" min="2" max="400" step="0.1" class="damp-m3" data-room-m3="${escapeHtml(s.id)}" value="${Number(set.m3) || Number(((data.prefs || {}).wetRoomM3 || {})[s.id]) || ''}" placeholder="≈${defaultM3(s)}" aria-label="${escapeHtml(`${name}: volume, m³`)}"></td>
+<td><select data-room-from="${escapeHtml(s.id)}" aria-label="${escapeHtml(`${name}: replacement air from`)}"><option value="">${from && !fromVal ? `Guess: ${escapeHtml(roomOf(from))}` : 'Mixed / not set'}</option>${sensors.filter((x) => x.id !== s.id).map((x) => `<option value="${escapeHtml(x.id)}"${fromVal === x.id ? ' selected' : ''}>${escapeHtml(roomOf(x))}</option>`).join('')}<option value="none"${fromVal === 'none' ? ' selected' : ''}>None</option></select></td>
+<td><select data-room-mvhr="${escapeHtml(s.id)}" aria-label="${escapeHtml(`${name}: MVHR`)}">${MVHR_KINDS.map(([k, l]) => `<option value="${k}"${mvhrOf(s) === k ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+${KIT.map(([k, l]) => `<td><input type="checkbox" data-damp-kit="${escapeHtml(s.id)}" data-damp-what="${k}" aria-label="${escapeHtml(`${name}: ${l}`)}"${kit[k] ? ' checked' : ''}></td>`).join('')}</tr>`;
 }).join('')}</tbody></table></div>` : '';
 const c = costs();
 el.insertAdjacentHTML('beforeend', `<div class="sync-row damp-prices">Prices for costing the options, pence per kWh:
@@ -705,7 +748,7 @@ shower.addEventListener('change', (e) => {
 const box = e.target.closest('[data-wet-m3]');
 const v = box && Number(box.value);
 if (!box || !(v >= 2 && v <= 80)) return;
-data.prefs.wetRoomM3 = { ...(data.prefs.wetRoomM3 || {}), [box.dataset.wetM3]: v };
+setInfo(box.dataset.wetM3, { m3: v });
 queueSave();
 box.blur();
 compute();
@@ -720,6 +763,17 @@ const v = Number(price.value);
 if (!(v >= 0)) return;
 data.prefs.dampCosts = { ...(data.prefs.dampCosts || {}), [price.dataset.dampCost]: v };
 queueSave();
+compute();
+return;
+}
+const m3 = e.target.closest('[data-room-m3]');
+const from = e.target.closest('[data-room-from]');
+const mv = e.target.closest('[data-room-mvhr]');
+if (m3 || from || mv) {
+if (m3) { const v = Number(m3.value); if (m3.value !== '' && !(v >= 2 && v <= 400)) return; setInfo(m3.dataset.roomM3, { m3: m3.value === '' ? null : v }); m3.blur(); }
+if (from) setInfo(from.dataset.roomFrom, { from: from.value || null });
+if (mv) setInfo(mv.dataset.roomMvhr, { mvhr: mv.value });
+e.target.blur();
 compute();
 return;
 }
@@ -812,6 +866,12 @@ ok('mvhr: water moved per day', mv.water > 11 && mv.water < 15, mv.water); // 30
 mv = mvhrRead({ outdoor: { t: 5, rh: 90 }, intake: { t: 14, rh: 80 }, supply: { t: 14.2, rh: 80 }, extract: { t: 21, rh: 60 } }, 0);
 ok('mvhr: wetter intake: used air getting back in', mv.findings[0].bad && /getting back in/.test(mv.findings[0].text), mv.findings[0].text);
 ok('mvhr: bypass spotted in the cold', /bypass/.test(mv.findings[1].text) && mv.findings[1].warn, mv.findings[1].text);
+// Room table guesses: an en suite takes its bedroom's air, a bathroom the kitchen's; volumes by type.
+const rs = [{ id: 'k', name: 'Kitchen' }, { id: 'm', name: 'Master Bedroom' }, { id: 'e', name: 'En suite' }, { id: 'b', name: 'Bathroom' }, { id: 'b2', name: 'Bedroom 2' }];
+ok('rooms: en suite air from the master bedroom', (airFrom(rs[2], rs) || {}).id === 'm', airFrom(rs[2], rs));
+ok('rooms: bathroom air from the kitchen', (airFrom(rs[3], rs) || {}).id === 'k', airFrom(rs[3], rs));
+ok('rooms: bedroom has no air-from guess, MVHR supply', airFrom(rs[4], rs) === null && mvhrOf(rs[4]) === 'supply');
+ok('rooms: wet rooms extract, no window', mvhrOf(rs[2]) === 'extract' && !kitFor(rs[2]).window);
 // "Doing it" runs: rate from start to end, target reached by humidity or by temperature.
 const rr = runRate({ from: 0, run: { startRh: 65, startTemp: 22, end: { at: 3600e3, rh: 59, temp: 22 } } });
 ok('run: -6 points in an hour', rr && Math.abs(rr.pctH + 6) < 0.01 && rr.gH < 0 && rr.mins === 60, rr);
