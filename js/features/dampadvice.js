@@ -274,6 +274,10 @@ compute();
 // After a shower, the water above what the incoming air carries (the Kitchen sensor's, as most of the replacement air
 // comes from there) should fall away exponentially at the room's air-change rate. That rate times the room's volume is
 // the extract actually working. A lower bound: wet towels and surfaces keep giving water back, which slows the fall.
+// Wet surfaces and towels then keep giving water back, which holds the room above the incoming air. So the fall is fitted
+// as a decay towards a plateau: the decay rate is the air being changed, the plateau the surfaces' steady release
+// (release = plateau × air changes × volume). Half-hourly gradients are shown too: a rate that falls hour by hour is
+// that release taking over.
 // Temperature is fitted alongside as a cross-check only: walls and the heated floor take up and give back heat too, so
 // it falls for reasons other than the air leaving. Humidity falling much slower than temperature points at wet surfaces.
 const WET_RE = /bath|shower|en-?suite/i;
@@ -287,7 +291,31 @@ const mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a
 let sxy = 0, sxx = 0, syy = 0;
 xs.forEach((x, i) => { sxy += (x - mx) * (ys[i] - my); sxx += (x - mx) ** 2; syy += (ys[i] - my) ** 2; });
 const slope = sxy / sxx;
-return { k: -slope, r2: syy ? (sxy * sxy) / (sxx * syy) : 1 };
+return { k: -slope, a: my - slope * mx, r2: syy ? (sxy * sxy) / (sxx * syy) : 1 };
+}
+
+// Excess = plateau + A·e^(−k·t): the plateau found by trying levels below the lowest reading and keeping the best fit.
+function fitPlateau(pts) {
+const lo = Math.min(...pts.map((q) => q[1])) * 0.98;
+const tryS = (S) => {
+const f = fitDecay(pts.map(([t, x]) => [t, x - S]));
+return f.k > 0 ? { S, k: f.k, sse: pts.reduce((sum, [t, x]) => sum + (x - (S + Math.exp(f.a - f.k * t))) ** 2, 0) } : null;
+};
+let best = null;
+const keep = (c) => { if (c && (!best || c.sse < best.sse)) best = c; };
+for (let i = 0; i <= 40; i++) keep(tryS((lo * i) / 40));
+if (best) { const s0 = best.S, d = lo / 40; for (let i = -20; i <= 20; i++) { const S = s0 + (d * i) / 20; if (S >= 0 && S <= lo) keep(tryS(S)); } }
+return best;
+}
+
+// Air-change rate over each half hour after the peak.
+function halfHourRates(pts) {
+const out = [];
+for (let a = pts[0][0]; a < pts[pts.length - 1][0] - 0.25; a += 0.5) {
+const w = pts.filter(([t]) => t >= a - 1e-6 && t <= a + 0.5 + 1e-6);
+if (w.length >= 3) out.push(fitDecay(w).k);
+}
+return out;
 }
 
 // wet, ref: {temp:[], rh:[]} on the same steps (ref may be null); stepS: seconds per step. Pure, for the self-test.
@@ -317,7 +345,7 @@ if (a == null || b == null) break;
 const x = a - b;
 if (x > low + 0.5) break; // another shower
 low = Math.min(low, x);
-if (x < peak * 0.2) break;
+if (x < 0.1) break;
 water.push([((j - p) * stepS) / 3600, x]);
 const tx = Number(wet.temp[j]) - baseT(j);
 if (num(wet.temp[j]) && num(tx) && tx > 0.3 && heat.length === water.length - 1) heat.push([((j - p) * stepS) / 3600, tx]);
@@ -326,10 +354,13 @@ end = j;
 if (water.length < 3) continue;
 const w = fitDecay(water), h = heat.length >= 2 ? fitDecay(heat) : null; // heat often clears within two readings
 if (!(w.k > 0)) continue;
+// A plateau under half a g/m³ is within what two sensors can disagree by: then the single gradient stands.
+const pl = water.length >= 5 ? fitPlateau(water) : null;
+const plateau = pl && pl.S >= 0.5 ? pl : null;
 // What is left two hours on (if no new shower by then): water that hangs on points at wet surfaces giving it back.
 const two = p + Math.round(7200 / stepS);
 const left = two <= end && at(wet, two) != null && base(two) != null ? at(wet, two) - base(two) : null;
-found.push({ i: p, left, peakRh: rp, peakG: peak, ach: w.k, r2: w.r2, n: water.length, halfMin: (Math.LN2 / w.k) * 60, tempHalfMin: h && h.k > 0 ? (Math.LN2 / h.k) * 60 : null });
+found.push({ i: p, left, peakRh: rp, peakG: peak, ach: plateau ? plateau.k : w.k, plateau: plateau ? plateau.S : 0, rates: halfHourRates(water), r2: w.r2, n: water.length, halfMin: (Math.LN2 / w.k) * 60, tempHalfMin: h && h.k > 0 ? (Math.LN2 / h.k) * 60 : null });
 p = end;
 }
 return found;
@@ -349,7 +380,7 @@ const refSr = ref && series[`govee:${ref.id}`];
 const room = roomOf(x);
 const events = sr && Array.isArray(sr.rh) ? showerDecays(sr, refSr || null, log.step).map((e) => {
 const at = (log.t0 + e.i * log.step) * 1000;
-return { ...e, at, ls: (e.ach * m3) / 3.6, notes: notesText(at - 1800e3, at + 7200e3, room) };
+return { ...e, at, ls: (e.ach * m3) / 3.6, releaseGh: e.plateau * e.ach * m3, notes: notesText(at - 1800e3, at + 7200e3, room) };
 }) : [];
 return { id: x.id, name: x.name || 'Sensor', m3, ref: ref ? ref.name || 'Kitchen' : '', logged: !!sr, events: events.slice(-5).reverse() };
 });
@@ -363,9 +394,9 @@ if (!showerRows.length) { el.innerHTML = ''; return; }
 const when = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 el.innerHTML = `<details class="damp-shower"${showerOpen ? ' open' : ''}><summary>Shower clear-out (MVHR check)</summary>${showerRows.map((r) => `<div class="damp-room${r.events.some((e) => e.ls < PART_F_LS * 0.75) ? ' bad' : ''}">
 <div class="damp-head"><span class="damp-name">${escapeHtml(r.name)}</span> <label class="cc-muted">volume <input type="number" min="2" max="80" step="0.1" data-wet-m3="${escapeHtml(r.id)}" value="${r.m3}"> m³</label></div>
-${r.events.length ? `<ul class="damp-opts">${r.events.map((e) => `<li><strong>${when(e.at)}</strong>, peak ${Math.min(100, Math.round(e.peakRh))}%: half the extra water gone in ${Math.round(e.halfMin)} min${e.tempHalfMin ? `, half the extra heat in ${Math.round(e.tempHalfMin)} min` : ''}. Extract working out at about <strong>${e.ls.toFixed(1)} l/s</strong> (${e.ach.toFixed(1)} air changes an hour)${e.ls < PART_F_LS * 0.75 ? `, well under the ${PART_F_LS} l/s minimum` : e.ls < PART_F_LS ? `, a little under the ${PART_F_LS} l/s minimum` : ''}.${e.left != null && e.left > 1 ? ` Two hours on, still ${e.left.toFixed(1)} g/m³ more than the ${escapeHtml(r.ref || 'room before')} air: wet surfaces giving water back.` : ''}${e.notes ? ` <span class="cc-muted">Your notes: ${escapeHtml(e.notes)}.</span>` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">Rough: few or uneven readings.</span>' : ''}</li>`).join('')}</ul>`
+${r.events.length ? `<ul class="damp-opts">${r.events.map((e) => `<li><strong>${when(e.at)}</strong>, peak ${Math.min(100, Math.round(e.peakRh))}%. Extract <strong>${e.ls.toFixed(1)} l/s</strong> (${e.ach.toFixed(1)} air changes/h; minimum ${PART_F_LS} l/s).${e.plateau ? ` Surfaces still giving off ~${Math.round(e.releaseGh)} g/h, holding it ${e.plateau.toFixed(1)} g/m³ over the ${escapeHtml(r.ref || 'incoming')} air.` : ''}${e.rates.length > 1 ? ` Rate by half hour: ${e.rates.map((k) => k.toFixed(1)).join(', ')}/h.` : ''}${e.tempHalfMin ? ` Heat half gone in ${Math.round(e.tempHalfMin)} min.` : ''}${e.notes ? ` <span class="cc-muted">Your notes: ${escapeHtml(e.notes)}.</span>` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">Rough: few or uneven readings.</span>' : ''}</li>`).join('')}</ul>`
 : `<div class="damp-why">${r.logged ? 'No shower seen in the last two days.' : 'Not in the NAS log yet.'}</div>`}
-</div>`).join('')}<div class="damp-foot">From the NAS's 10-minute log of the last two days. Measured against the water in the ${escapeHtml(showerRows[0].ref || 'room before the shower')} air, which replaces it. A lower bound: wet towels and surfaces keep adding water as it clears. Heat falling much faster than water points at that. ${PART_F_LS} l/s is the Building Regulations minimum for a bathroom on whole-house ventilation, on boost.</div></details>`;
+</div>`).join('')}<div class="damp-foot">From the NAS's 10-minute log of the last two days. Measured against the water in the ${escapeHtml(showerRows[0].ref || 'room before the shower')} air, which replaces it. Fitted as a fall towards a plateau: the fall gives the extract, the plateau the water wet surfaces and towels keep giving off. Rates that drop half hour by half hour show that release taking over. ${PART_F_LS} l/s is the Building Regulations minimum for a bathroom on whole-house ventilation, on boost.</div></details>`;
 }
 
 // ---- MVHR unit readout: sensors named "MVHR outdoor/intake/extract/supply" (or "Duct ...") during a test ----------
@@ -615,6 +646,13 @@ const d = showerDecays(wetS, refS, 600);
 ok('shower: one found', d.length === 1, d.length);
 ok('shower: air changes recovered', d[0] && Math.abs(d[0].ach - 1.85) < 0.1, d[0] && d[0].ach);
 ok('shower: heat falls faster than water', d[0] && d[0].tempHalfMin < d[0].halfMin, d[0] && [d[0].halfMin, d[0].tempHalfMin]);
+// The same shower with wet surfaces holding it 1.5 g/m³ up: the plateau is found and the air changes still come out.
+const wet2 = { temp: [], rh: [] };
+for (let i = 0; i < 30; i++) { const t = i >= 6 ? ((i - 6) * 600) / 3600 : null; const g = i < 5 ? kitG + 1 : i === 5 ? kitG + 6 : kitG + 1.5 + 10.5 * Math.exp(-1.85 * t); wet2.temp.push(21.5); wet2.rh.push((100 * g) / (rho(21.5, 100) * 1000)); }
+const d2 = showerDecays(wet2, refS, 600);
+ok('shower with a plateau: air changes recovered', d2[0] && Math.abs(d2[0].ach - 1.85) < 0.2, d2[0] && d2[0].ach);
+ok('shower with a plateau: plateau found', d2[0] && Math.abs(d2[0].plateau - 1.5) < 0.3, d2[0] && d2[0].plateau);
+ok('shower with a plateau: half-hour rates fall', d2[0] && d2[0].rates.length >= 3 && d2[0].rates[0] > d2[0].rates[d2[0].rates.length - 1] * 2, d2[0] && d2[0].rates);
 ok('shower: none in a flat series', showerDecays(refS, null, 600).length === 0);
 // MVHR: an intake warmed by the duct only, a working core, a balanced 30 l/s.
 let mv = mvhrRead({ outdoor: { t: 5, rh: 90 }, intake: { t: 12, rh: 56 }, supply: { t: 18, rh: 39 }, extract: { t: 21, rh: 60 } }, 30);
