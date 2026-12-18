@@ -398,6 +398,52 @@ if (best) { const s0 = best.S, d = lo / 40; for (let i = -20; i <= 20; i++) { co
 return best;
 }
 
+// Wet towels left in the room: what they give back is worked out and taken off, instead of being read as weak extract.
+// They dry at a falling rate, dM/dt = -k × (dryness of the air ÷ 8.7 g/m³) × M, the dryness being measured in the room.
+// 8.7 is air at 24° and 60%. The grams are estimates. k per hour: a towel spread flat 0.52, bunched on a hook 0.15 (both
+// calculated, not measured), so the answer is a range between the two. A mat dries from one side: about 0.15.
+const TOWEL_G = 80, MAT_G = 50, DRY_REF = 8.7;
+const textiles = (value) => {
+  const mat = [MAT_G, 0.15];
+  return value === 'towel + mat' ? [[[TOWEL_G, 0.15], mat], [[TOWEL_G, 0.52], mat]] : value === 'mat' ? [[mat]] : null;
+};
+// curve: [[minutes from the peak, extra g/m³, dryness g/m³ (missing on showers kept before v1077: estimated)]].
+// parts: [[grams, k]]. -> {ach, plateau, fit: [[minutes, g/m³]]} or null. Pure, for the self-test.
+function towelFit(curve, m3, parts) {
+  const pts = curve.filter((q) => q[0] >= 0);
+  const n = pts.length, N = 20;
+  if (n < 4 || pts[0][0] !== 0) return null;
+  const top = Math.max(...pts.map((q) => q[1]));
+  const dry = pts.map(([, x, d]) => Math.max(0, num(d) ? Number(d) : DRY_REF * (1 - (0.72 * x) / top)));
+  let left = parts.map((q) => q[0]);
+  const give = []; // g/m³ per hour, in N slices between readings
+  for (let i = 0; i < n - 1; i++) {
+    const h = (pts[i + 1][0] - pts[i][0]) / 60 / N;
+    for (let s = 0; s < N; s++) {
+      const d = dry[i] + ((dry[i + 1] - dry[i]) * (s + 0.5)) / N;
+      const out = left.map((m, j) => (parts[j][1] * d * m) / DRY_REF);
+      left = left.map((m, j) => Math.max(0, m - h * out[j]));
+      give.push([h, out.reduce((a, b) => a + b, 0) / m3]);
+    }
+  }
+  let best = null;
+  for (let k = 0.1; k < 10; k *= 1.02) {
+    let y = 0;
+    const held = [0];
+    give.forEach(([h, g], i) => { y = y * Math.exp(-k * h) + g * h; if ((i + 1) % N === 0) held.push(y); });
+    const e = [], r = [];
+    for (let i = 1; i < n; i++) { e.push(Math.exp((-k * pts[i][0]) / 60)); r.push(pts[i][1] - held[i]); }
+    const c = e.length, ee = e.reduce((a, v) => a + v * v, 0), es = e.reduce((a, v) => a + v, 0);
+    const er = e.reduce((a, v, i) => a + v * r[i], 0), rs = r.reduce((a, v) => a + v, 0);
+    const det = ee * c - es * es;
+    const S = c >= 5 && det > 1e-9 ? Math.max(0, (ee * rs - es * er) / det) : 0;
+    const A = (er - S * es) / ee;
+    const sse = e.reduce((a, v, i) => a + (r[i] - A * v - S) ** 2, 0);
+    if (A > 0 && (!best || sse < best.sse)) best = { sse, ach: k, plateau: S, fit: e.map((v, i) => [pts[i + 1][0], A * v + S + held[i + 1]]) };
+  }
+  return best;
+}
+
 // Air-change rate over each half hour after the peak.
 function halfHourRates(pts) {
 const out = [];
@@ -452,7 +498,7 @@ const two = p + Math.round(7200 / stepS);
 const left = two <= end && at(wet, two) != null && base(two) != null ? at(wet, two) - base(two) : null;
 // The curve for the chart: minutes from the peak, extra water in g/m³, from half an hour before.
 const curve = [];
-for (let j = Math.max(0, p - rise); j <= end; j++) { const a = at(wet, j), b = base(j); if (a != null && b != null) curve.push([Math.round(((j - p) * stepS) / 60), Math.round((a - b) * 100) / 100]); }
+for (let j = Math.max(0, p - rise); j <= end; j++) { const a = at(wet, j), b = base(j); if (a != null && b != null) curve.push([Math.round(((j - p) * stepS) / 60), Math.round((a - b) * 100) / 100, Math.round((rho(Number(wet.temp[j]), 100) * 1000 - a) * 100) / 100]); }
 found.push({ i: p, left, curve, fitA: plateau ? Math.exp(plateau.a) : Math.exp(w.a), peakRh: rp, peakG: peak, ach: plateau ? plateau.k : w.k, plateau: plateau ? plateau.S : 0, rates: halfHourRates(water), r2: w.r2, n: water.length, halfMin: (Math.LN2 / w.k) * 60, tempHalfMin: h && h.k > 0 ? (Math.LN2 / h.k) * 60 : null });
 p = end;
 }
@@ -463,7 +509,7 @@ let showerRows = [];
 let showerOpen = false;
 const KEEP_SHOWERS = 150;
 // One-click tags under each shower chart: [kind, value, label, room-specific]. Each covers 30 min before to 2 h after.
-const SHOWER_TAGS = [['door', 'closed', 'Door shut', true], ['door', 'open', 'Door open', true], ['window', 'open', 'Window open', true], ['boost', 'on', 'Boost on', false], ['bypass', 'on', 'Bypass on', false]];
+const SHOWER_TAGS = [['door', 'closed', 'Door shut', true], ['door', 'open', 'Door open', true], ['towels', 'towel + mat', 'Towel + mat in', true], ['towels', 'mat', 'Mat in', true], ['towels', 'none', 'Neither in', true], ['window', 'open', 'Window open', true], ['boost', 'on', 'Boost on', false], ['bypass', 'on', 'Bypass on', false]];
 const tagSpan = (at) => [at - 1800e3, at + 7200e3];
 const tagNotes = (e, [kind, value, , roomly]) => notesOver(...tagSpan(e.at), roomly ? e.room : '').filter((n) => n.kind === kind && n.value === value && (!roomly || (n.room || '').toLowerCase() === e.room.toLowerCase()));
 
@@ -490,7 +536,15 @@ return rec;
 }) : [];
 const mine = saved.filter((y) => y.sensorId === x.id);
 const all = [...mine, ...live.filter((y) => !mine.some((z) => z.id === y.id))].sort((p1, p2) => p2.at - p1.at);
-const events = all.map((e) => ({ ...e, ls: (e.ach * m3) / 3.6, releaseGh: e.plateau * e.ach * m3 }));
+const events = all.map((e) => {
+      const towels = (SHOWER_TAGS.find((t) => t[0] === 'towels' && tagNotes(e, t).length) || [])[1] || '';
+      const raw = (e.ach * m3) / 3.6;
+      const fits = (textiles(towels) || []).map((parts) => towelFit(e.curve || [], m3, parts)).filter(Boolean);
+      if (!fits.length) return { ...e, towels, ls: raw, releaseGh: e.plateau * e.ach * m3 };
+      const ls = fits.map((f) => (f.ach * m3) / 3.6).sort((p1, p2) => p1 - p2);
+      const last = fits[fits.length - 1];
+      return { ...e, towels, raw, range: [ls[0], ls[ls.length - 1]], ls: (ls[0] + ls[ls.length - 1]) / 2, plateau: last.plateau >= 0.5 ? last.plateau : 0, releaseGh: last.plateau >= 0.5 ? last.plateau * last.ach * m3 : 0, fit: last.fit };
+    });
 return { id: x.id, name: x.name || 'Sensor', room, m3, ref: ref ? roomOf(ref) : '', logged: !!sr, events };
 });
 if (added) { data.showerResults = saved.sort((p1, p2) => p2.at - p1.at).slice(0, KEEP_SHOWERS); queueSave(); }
@@ -504,7 +558,8 @@ const y1 = Math.max(1, Math.ceil(Math.max(...ys)));
 const X = (m) => L + ((m - x0) / (x1 - x0)) * (W - L - R), Y = (g) => T + (1 - Math.max(0, g) / y1) * (H - T - B);
 const obs = e.curve.map(([m, g]) => `${X(m).toFixed(1)},${Y(g).toFixed(1)}`).join(' ');
 const fitPts = [];
-for (let m = 10; m <= Math.max(...xs); m += 5) fitPts.push(`${X(m).toFixed(1)},${Y(e.plateau + e.fitA * Math.exp((-e.ach * m) / 60)).toFixed(1)}`);
+if (e.fit) e.fit.forEach(([m, g]) => fitPts.push(`${X(m).toFixed(1)},${Y(g).toFixed(1)}`));
+  else for (let m = 10; m <= Math.max(...xs); m += 5) fitPts.push(`${X(m).toFixed(1)},${Y(e.plateau + e.fitA * Math.exp((-e.ach * m) / 60)).toFixed(1)}`);
 const ticks = [0, 60, 120, 180].filter((m) => m <= x1);
 return `<svg class="shower-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Extra water in the room after the shower, falling from ${e.curve.length ? Math.max(...ys).toFixed(1) : 0} g/m³">
 <line x1="${L}" y1="${Y(0)}" x2="${W - R}" y2="${Y(0)}" stroke="var(--line)" stroke-width="1"/>
@@ -522,7 +577,7 @@ ${e.curve.map(([m, g]) => `<circle cx="${X(m).toFixed(1)}" cy="${Y(g).toFixed(1)
 // Mean extract and surface release for each tag, so a few tagged showers can be compared.
 function showerGroups(events) {
 const groups = [];
-[['door', 'closed', 'Door shut'], ['door', 'open', 'Door open'], ['boost', 'on', 'Boost on']].forEach(([kind, value, label]) => {
+[['door', 'closed', 'Door shut'], ['door', 'open', 'Door open'], ['towels', 'towel + mat', 'Towel + mat'], ['towels', 'mat', 'Mat'], ['towels', 'none', 'No towels'], ['boost', 'on', 'Boost on']].forEach(([kind, value, label]) => {
 const tag = SHOWER_TAGS.find((t) => t[0] === kind && t[1] === value);
 const hit = events.filter((e) => tagNotes(e, tag).length);
 if (hit.length) groups.push({ label, n: hit.length, ls: hit.reduce((a, e) => a + e.ls, 0) / hit.length, gh: hit.reduce((a, e) => a + e.releaseGh, 0) / hit.length });
@@ -539,18 +594,18 @@ const when = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', da
 el.innerHTML = `<details class="damp-shower"${showerOpen ? ' open' : ''}><summary>Shower clear-out</summary>${showerRows.map((r) => {
 const groups = showerGroups(r.events);
 const shown = r.events.slice(0, 8);
-return `<div class="damp-room${shown.some((e) => e.ls < PART_F_LS * 0.75) ? ' bad' : ''}">
+return `<div class="damp-room${shown.some((e) => e.towels && e.ls < PART_F_LS * 0.75) ? ' bad' : ''}">
 <div class="damp-head"><span class="damp-name">${escapeHtml(r.name)}</span> <span class="cc-muted">${r.events.length} kept</span> <label class="cc-muted"><input type="number" min="2" max="80" step="0.1" data-wet-m3="${escapeHtml(r.id)}" value="${r.m3}"> m³</label></div>
 ${groups.length ? `<div class="damp-why">${groups.map((g) => `<strong>${g.label}</strong> ${g.ls.toFixed(1)} l/s, ${Math.round(g.gh)} g/h (${g.n})`).join(' · ')}</div>` : ''}
 ${shown.length ? `<div class="shower-grid">${shown.map((e) => `<div class="shower-card">
-<div><strong>${when(e.at)}</strong> · <strong>${e.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${e.plateau ? ` · surfaces ${Math.round(e.releaseGh)} g/h` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">rough</span>' : ''}</div>
+<div><strong>${when(e.at)}</strong> · <strong>${e.range && e.range[1] - e.range[0] >= 0.1 ? `${e.range[0].toFixed(1)}–${e.range[1].toFixed(1)}` : e.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${e.fit ? ` <span class="cc-muted">${e.raw.toFixed(1)} before towels</span>` : e.towels ? '' : ' <span class="cc-muted">towels?</span>'}${e.plateau ? ` · surfaces ${Math.round(e.releaseGh)} g/h` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">rough</span>' : ''}</div>
 ${e.curve && e.curve.length > 2 ? showerChart(e, r.ref) : ''}
 ${e.rates && e.rates.length > 1 ? `<div class="cc-muted">½-hourly ${e.rates.map((k) => k.toFixed(1)).join(', ')}/h${e.tempHalfMin ? ` · heat ½ in ${Math.round(e.tempHalfMin)} min` : ''}</div>` : ''}
 <div class="shower-tags">${SHOWER_TAGS.map((t, i) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-tag="${i}" data-shower-at="${e.at}" data-shower-room="${escapeHtml(e.room)}" aria-pressed="${tagNotes(e, t).length ? 'true' : 'false'}">${t[2]}</button>`).join('')}</div>
 </div>`).join('')}</div>`
 : `<div class="damp-why">${r.logged ? 'No shower seen yet.' : 'Not in the NAS log yet.'}</div>`}
 </div>`;
-}).join('')}<div class="damp-foot">Blue: measured · dashed: fit · dotted: surfaces. Tag 3–5 showers each. Min ${PART_F_LS} l/s: Building Regs.</div></details>`;
+}).join('')}<div class="damp-foot">Blue: measured · dashed: fit · dotted: surfaces. Wet towels read as weak extract, so tag them: towel ${TOWEL_G} g, mat ${MAT_G} g. Min ${PART_F_LS} l/s: Building Regs.</div></details>`;
 }
 
 // ---- MVHR unit readout: sensors named "MVHR outdoor/intake/extract/supply" (or "Duct ...") during a test ----------
@@ -881,7 +936,25 @@ const d2 = showerDecays(wet2, refS, 600);
 ok('shower with a plateau: air changes recovered', d2[0] && Math.abs(d2[0].ach - 1.85) < 0.2, d2[0] && d2[0].ach);
 ok('shower with a plateau: plateau found', d2[0] && Math.abs(d2[0].plateau - 1.5) < 0.3, d2[0] && d2[0].plateau);
 ok('shower with a plateau: half-hour rates fall', d2[0] && d2[0].rates.length >= 3 && d2[0].rates[0] > d2[0].rates[d2[0].rates.length - 1] * 2, d2[0] && d2[0].rates);
-ok('shower: none in a flat series', showerDecays(refS, null, 600).length === 0);
+// 8 l/s with a wet towel (flat) and mat: the plain fit reads low, the towel fit gets it back.
+  const tw = [];
+  let gx = 8.8, gm = [TOWEL_G, MAT_G];
+  for (let s = 0; s <= 1080; s++) {
+    const d = DRY_REF - (6.3 * gx) / 8.8;
+    if (s % 60 === 0) tw.push([s / 6, gx, d]);
+    const out = gm.map((m, j) => ([0.52, 0.15][j] * d * m) / DRY_REF);
+    gx += (-1.846 * gx + (out[0] + out[1]) / 15.6) / 360;
+    gm = gm.map((m, j) => m - out[j] / 360);
+  }
+  const lsOf = (f) => f && (f.ach * 15.6) / 3.6;
+  const [hook, flat] = textiles('towel + mat').map((q) => lsOf(towelFit(tw, 15.6, q)));
+  const plain = lsOf({ ach: fitPlateau(tw.slice(1).map(([m, g]) => [m / 60, g])).k });
+  ok('towels: plain fit reads low', plain < 7, plain);
+  ok('towels: extract recovered', Math.abs(flat - 8) < 0.3, flat);
+  ok('towels: on a hook gives the low end', hook < flat && hook > 6.5, hook);
+  ok('towels: older curves without dryness still work', Math.abs(lsOf(towelFit(tw.map((q) => q.slice(0, 2)), 15.6, textiles('towel + mat')[1])) - 8) < 0.6);
+  ok('towels: too few readings, no answer', towelFit(tw.slice(0, 3), 15.6, textiles('mat')[0]) === null);
+  ok('shower: none in a flat series', showerDecays(refS, null, 600).length === 0);
 // MVHR: an intake warmed by the duct only, a working core, a balanced 30 l/s.
 let mv = mvhrRead({ outdoor: { t: 5, rh: 90 }, intake: { t: 12, rh: 56 }, supply: { t: 18, rh: 39 }, extract: { t: 21, rh: 60 } }, 30);
 ok('mvhr: warm intake, same water: duct heat gain', /duct gaining heat/.test(mv.findings[0].text), mv.findings[0].text);
