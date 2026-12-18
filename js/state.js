@@ -2811,6 +2811,8 @@ climateReading: null,
 climateSensorZones: {},
 // What was happening, noted by hand for the humidity analysis [{id, kind, value, room, from, to}] (epoch ms, room '' = whole flat), js/features/climatenotes.js.
 climateNotes: [],
+// Finished showers from the shower check, kept so a sample builds up [{id: sensorId@peakMs, sensorId, room, at, peakRh, ach, plateau, fitA, rates, tempHalfMin, r2, n, curve: [[min, g/m³]]}], js/features/dampadvice.js.
+showerResults: [],
 // Last command the dashboard sent each blind {blindId: {cmd, at}}, js/features/blinds.js: shown on RTS blinds' buttons, which can't report a position.
 blindLastSent: {},
 // Hindcast seed for the bled-in demand factor (modelbacktest.js hindcastSeed): {modelVersion, madeAt, today, asOf[], runs, rows:[{roomKey, date, p}], perDate[]}, or null.
@@ -3047,6 +3049,8 @@ if (data.heatingReading === undefined) data.heatingReading = null;
 if (data.climateReading === undefined) data.climateReading = null;
 if (!data.climateSensorZones || typeof data.climateSensorZones !== 'object') data.climateSensorZones = {};
 if (!Array.isArray(data.climateNotes)) data.climateNotes = [];
+if (!Array.isArray(data.showerResults)) data.showerResults = [];
+data.showerResults = data.showerResults.filter((x) => x && x.id && Number.isFinite(x.at));
 data.climateNotes = data.climateNotes.filter((n) => n && n.id && Number.isFinite(n.from) && Number.isFinite(n.to));
 if (!data.blindLastSent || typeof data.blindLastSent !== 'object') data.blindLastSent = {};
 if (data.bookingHindcast && (typeof data.bookingHindcast !== 'object' || !Array.isArray(data.bookingHindcast.rows))) data.bookingHindcast = null;

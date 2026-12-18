@@ -70,6 +70,7 @@ const COLLECTIONS = [
 // Home (v960): user settings and the last command sent, not the agent's readings (those are in WHOLE_DOC below).
 { key: 'climateSensorZones', kind: 'singleton', tab: 'property', label: 'Climate sensor rooms' },
 { key: 'climateNotes', kind: 'records', tab: 'property', label: 'Climate notes' },
+{ key: 'showerResults', kind: 'records', tab: 'property', label: 'Shower clear-out results' },
 { key: 'blindLastSent', kind: 'singleton', tab: 'property', label: 'Blinds: last command sent' },
 // Booking model (v960)
 { key: 'bookingHindcast', kind: 'singleton', tab: 'property', label: 'Booking model hindcast' },

@@ -122,6 +122,18 @@ onDataChange(render);
 window.addEventListener('climate-updated', render);
 }
 
+// For one-click tags elsewhere (the shower charts). A note of the same kind and room over the same stretch is replaced.
+function setNote(note) {
+data.climateNotes = [...notes().filter((n) => !(n.kind === note.kind && sameRoom(n.room, note.room) && n.from < note.to && n.to > note.from)), { id: uid(), ...note }];
+queueSave();
+window.dispatchEvent(new CustomEvent('climate-notes-changed'));
+}
+function removeNote(id) {
+data.climateNotes = notes().filter((n) => n.id !== id);
+queueSave();
+window.dispatchEvent(new CustomEvent('climate-notes-changed'));
+}
+
 function selfTest() {
 const res = [];
 const ok = (name, pass, got) => res.push({ name, pass: !!pass, got });
@@ -136,4 +148,4 @@ ok('touching ends do not overlap', notesOver(t0 + 2 * HOUR, t0 + 3 * HOUR, '', l
 return res;
 }
 
-export { initClimateNotes, notesOver, notesText, noteShort, roomOf, roomNames, KIND, selfTest };
+export { initClimateNotes, setNote, removeNote, notesOver, notesText, noteShort, roomOf, roomNames, KIND, selfTest };

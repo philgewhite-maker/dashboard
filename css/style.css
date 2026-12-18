@@ -4825,6 +4825,11 @@ background:var(--slate-bg);color:var(--slate);
 .damp-note-form select,.damp-note-form input[type="datetime-local"]{max-width:100%;}
 .damp-note-form input[type="datetime-local"]{min-width:12.5em;}
 .damp-note-list li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.shower-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin:6px 0;}
+.shower-card{border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:12px;display:flex;flex-direction:column;gap:4px;}
+.shower-chart{width:100%;height:auto;display:block;}
+.shower-tags{display:flex;flex-wrap:wrap;gap:4px;}
+.shower-tag[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:var(--card,#fff);}
 
 /* Room humidity + climate history (climate.js) */
 .heat-rh{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);flex:0 0 auto;min-width:2.6em;text-align:right;}
