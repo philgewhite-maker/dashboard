@@ -4,6 +4,7 @@
 import { run } from '../homeagent.js';
 import { data } from '../state.js';
 import { todayStr } from '../utils.js';
+import { matchStays } from './wifipresence.js';
 
 const STEP = 600, CHUNK_DAYS = 14, MAX_CHUNKS = 53; // two years, as long as the NAS keeps it
 
@@ -24,6 +25,25 @@ function joinChunks(chunks) {
     }));
   });
   return { t0, step, n, sensors: [...sensors.values()], series };
+}
+
+// Who was in: stays (room, guests, dates) with their Wi-Fi visits, and everyone else's visits by role. Devices become
+// d1, d2… so no MAC, device name or guest name leaves the app. sinceMs: only what overlaps the log. Pure, for the self-test.
+function occupancy(reservations, listings, devices, visits, sinceMs) {
+  const t = (iso) => { const v = Date.parse(iso || ''); return Number.isFinite(v) ? v : null; };
+  const alias = new Map();
+  const d = (mac) => { if (!alias.has(mac)) alias.set(mac, `d${alias.size + 1}`); return alias.get(mac); };
+  const spans = (mac) => (visits || []).filter((v) => v.mac === mac && (t(v.lastSeen || v.to) ?? Infinity) >= sinceMs)
+    .map((v) => [t(v.from), v.to == null ? null : t(v.lastSeen || v.to)]).filter((x) => x[0] != null).sort((a, b) => a[0] - b[0]);
+  const stays = (reservations || []).filter((s) => s && s.checkout && Date.parse(`${s.checkout}T23:59`) >= sinceMs);
+  const placed = new Map(matchStays(stays.filter((s) => s.source !== 'external'), devices || {}, visits || []).map((w) => [w.stay.id, w.devices]));
+  return {
+    listings: (listings || []).map((l) => ({ id: l.id, name: l.label || '' })),
+    stays: stays.map((s) => ({ listingId: s.listingId, checkin: s.checkin, checkout: s.checkout, status: s.status, source: s.source, guests: s.guests ?? null, arrivalTime: s.arrivalTime || '', departureTime: s.departureTime || '',
+      devices: (placed.get(s.id) || []).map((x) => ({ d: d(x.mac), ambiguous: (x.ambiguousWith || []).length > 0, visits: spans(x.mac) })) })),
+    people: Object.entries(devices || {}).filter(([, v]) => v && ['me', 'family', 'visitor', 'cleaner', 'household'].includes(v.role))
+      .map(([mac, v]) => ({ d: d(mac), role: v.role, net: v.net, visits: spans(mac) })).filter((x) => x.visits.length),
+  };
 }
 
 async function gatherLog(say, ask = run, now = Date.now()) {
@@ -50,6 +70,7 @@ async function exportClimate(say) {
   const out = {
     format: 'dashboard-climate-export-1', exportedAt: new Date().toISOString(), log,
     notes: data.climateNotes || [], showers: data.showerResults || [], sensorZones: data.climateSensorZones || {},
+    occupancy: occupancy(data.airbnbReservations, data.airbnbListings, data.wifiDevices, data.wifiVisits, (log.t0 + Math.max(0, (log.firstLogged || 0) - log.t0)) * 1000),
     sensorsNow: (data.climateReading && data.climateReading.sensors) || [],
     settings: { roomInfo: p.roomInfo || {}, wetRoomM3: p.wetRoomM3 || {}, dampKit: p.dampKit || {}, dampCosts: p.dampCosts || {}, mvhrFlowLs: p.mvhrFlowLs || null },
   };
@@ -89,7 +110,18 @@ async function selfTest() {
   ok('joined in order, nothing lost', g.n === 4032 && g.sensors.length === 1 && g.series['govee:x'].temp.every((v, i) => v === (g.t0 + i * 600 >= first ? g.t0 + i * 600 : null)), g.n);
   const part = joinChunks([{ t0: 1200, step: 600, n: 2, series: { b: { rh: [3, 4] } } }, { t0: 0, step: 600, n: 2, series: { a: { rh: [1, 2] } } }]);
   ok('a sensor added later starts blank', JSON.stringify(part.series) === JSON.stringify({ a: { rh: [1, 2, null, null] }, b: { rh: [null, null, 3, 4] } }), part.series);
+  const at = (dd, h) => new Date(`2026-03-${dd}T${String(h).padStart(2, '0')}:00:00`).toISOString();
+  const occ = occupancy(
+    [{ id: 'A', listingId: 'L1', checkin: '2026-03-10', checkout: '2026-03-12', status: 'completed', source: 'ics', guests: 2, guestName: 'Pat Example' }, { id: 'B', listingId: 'L1', checkin: '2026-01-01', checkout: '2026-01-03', status: 'completed', source: 'ics' }],
+    [{ id: 'L1', label: 'Room one', icsUrl: 'https://example.com/x.ics' }],
+    { 'AA:BB': { net: 'guest', role: '', hostname: 'Pats-phone', firstSeen: at(10, 15) }, 'CC:DD': { net: 'home', role: 'me', hostname: 'mine' }, 'EE:FF': { net: 'home', role: 'ignore' } },
+    [{ mac: 'AA:BB', from: at(10, 15), to: at(11, 9), lastSeen: at(11, 9) }, { mac: 'CC:DD', from: at(10, 18), to: null }, { mac: 'EE:FF', from: at(10, 1), to: null }],
+    Date.parse('2026-03-01'));
+  const txt = JSON.stringify(occ);
+  ok('occupancy: the stay in the log span, its guests and device visits', occ.stays.length === 1 && occ.stays[0].guests === 2 && occ.stays[0].devices[0].visits[0][1] === Date.parse(at(11, 9)), occ.stays);
+  ok('occupancy: own devices by role, ignored ones left out, open visit kept', occ.people.length === 1 && occ.people[0].role === 'me' && occ.people[0].visits[0][1] === null, occ.people);
+  ok('occupancy: no names, MACs or feed links', !/Pat|AA:BB|CC:DD|phone|ics/.test(txt.replace(/"source":"ics"/g, '')), txt);
   return res;
 }
 
-export { initClimateExport, joinChunks, gatherLog, exportClimate, selfTest };
+export { initClimateExport, occupancy, joinChunks, gatherLog, exportClimate, selfTest };
