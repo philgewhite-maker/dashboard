@@ -10,7 +10,7 @@
 // room: data.prefs.dampKit {sensorId: {dehumidifier, dry, window}} (missing = worked out from the sensor's name), and the prices
 // the options are costed at: data.prefs.dampCosts {elecP, heatP} (pence per kWh; missing = DEFAULT_COSTS).
 // Nothing is switched on or off by this: it only advises.
-import { snapshot } from '../homeagent.js';
+import { run, snapshot } from '../homeagent.js';
 import { getConfig } from '../sync/selfhost.js';
 import { data, queueSave, onDataChange } from '../state.js';
 import { escapeHtml } from '../utils.js';
@@ -19,6 +19,7 @@ import { notesText, notesOver, setNote, updateNote, removeNote, roomOf } from '.
 
 const TARGET_RH = 55; // stop here rather than at 60, so the advice doesn't come straight back
 const CHECK_MS = 15 * 60 * 1000;
+const LOG_STALE_MS = 25 * 60 * 1000;
 const OUT_MAX_AGE_MS = 20 * 60 * 1000;
 const READING_MAX_AGE_MS = 2 * 60 * 60 * 1000; // an older reading gives no advice
 const MIN_PURGE_DROP = 10; // RH points an open window must be worth, once the room is warm again: less is not worth the faff and cold
@@ -351,7 +352,13 @@ busy = true;
 try {
 if ((await getConfig()).configured) {
 const s = await snapshot('climate-2d').catch(() => null);
-const d = s && s.data;
+let d = s && s.data;
+const age = s ? Date.now() - Date.parse(s.at) : Infinity;
+if (!(d && age < LOG_STALE_MS)) { // the pushed copy has stopped or is late: ask the agent itself
+const to = Math.floor(Date.now() / 1000);
+const live = await run('climate.history', { from: to - 2 * 86400, to }, { timeoutMs: 60000 }).catch(() => null);
+if (live && Number(live.step) > 0) d = live;
+}
 if (d && Number(d.step) > 0 && Number.isFinite(Number(d.t0)) && d.series) log = { ...d, t0: Number(d.t0), step: Number(d.step) };
 }
 if (currentRooms().some((r) => r.rh > WARN_RH) && !(outdoor && Date.now() - outdoor.at < OUT_MAX_AGE_MS)) {
@@ -459,6 +466,26 @@ if (w.length >= 3) out.push(fitDecay(w).k);
 return out;
 }
 
+const ANOTHER_G = 2; // g/m³ back up from the lowest point: a new shower. Smaller rebounds are common in minute-by-minute data.
+// The log reaches the app up to about half an hour late, so the live reading goes on its end. Pure, for the self-test.
+function withLive(lg, sensors, atMs) {
+  if (!lg || !lg.series) return lg;
+  const i = Math.floor((atMs / 1000 - lg.t0) / lg.step);
+  const series = { ...lg.series };
+  let added = false;
+  (sensors || []).forEach((x) => {
+    const k = `govee:${x.id}`, sr = series[k];
+    if (x.online === false || !sr || !Array.isArray(sr.rh) || !Array.isArray(sr.temp) || !num(x.rh) || !num(x.tempC)) return;
+    if (i < sr.rh.length - 1 || i > sr.rh.length + 12 || num(sr.rh[i])) return;
+    const rh = [...sr.rh], temp = [...sr.temp];
+    while (rh.length <= i) { rh.push(null); temp.push(null); }
+    rh[i] = Number(x.rh); temp[i] = Number(x.tempC);
+    series[k] = { ...sr, rh, temp };
+    added = true;
+  });
+  return added ? { ...lg, series } : lg;
+}
+
 // wet, ref: {temp:[], rh:[]} on the same steps (ref may be null); stepS: seconds per step. Pure, for the self-test.
 function showerDecays(wet, ref, stepS) {
 const n = (wet.rh || []).length;
@@ -479,18 +506,22 @@ const peak = at(wet, p) - base(p);
 if (!(peak >= 2)) continue;
 // From the step after the peak: the shower may still have been running at the peak.
 const water = [], heat = [];
-let low = Infinity, end = p;
+let low = Infinity, end = p, gap = 0, fitting = true, fitTo = 0;
 for (let j = p + 1; j < Math.min(n, p + 1 + Math.round(10800 / stepS)); j++) {
 const a = at(wet, j), b = base(j);
-if (a == null || b == null) break;
+if (a == null || b == null) { if (++gap * stepS > 2400) break; continue; } // a missed reading or two is not the end
+gap = 0;
 const x = a - b;
-if (x > low + 0.5) break; // another shower
+if (x > low + ANOTHER_G) break; // another shower
 low = Math.min(low, x);
-if (x < 0.1) break;
+end = j;
+// The rebound of a door or a wet towel stays on the chart, but the fit stops at it.
+if (x < 0.1 || x > low + 0.5) fitting = false;
+if (!fitting) continue;
+fitTo = Math.round(((j - p) * stepS) / 60);
 water.push([((j - p) * stepS) / 3600, x]);
 const tx = Number(wet.temp[j]) - baseT(j);
 if (num(wet.temp[j]) && num(tx) && tx > 0.3 && heat.length === water.length - 1) heat.push([((j - p) * stepS) / 3600, tx]);
-end = j;
 }
 if (water.length < 3) continue;
 const w = fitDecay(water), h = heat.length >= 2 ? fitDecay(heat) : null; // heat often clears within two readings
@@ -504,7 +535,7 @@ const left = two <= end && at(wet, two) != null && base(two) != null ? at(wet, t
 // The curve for the chart: minutes from the peak, extra water in g/m³, from half an hour before.
 const curve = [];
 for (let j = Math.max(0, p - rise); j <= end; j++) { const a = at(wet, j), b = base(j); if (a != null && b != null) curve.push([Math.round(((j - p) * stepS) / 60), Math.round((a - b) * 100) / 100, Math.round((rho(Number(wet.temp[j]), 100) * 1000 - a) * 100) / 100]); }
-found.push({ i: p, left, curve, fitA: plateau ? Math.exp(plateau.a) : Math.exp(w.a), peakRh: rp, peakG: peak, ach: plateau ? plateau.k : w.k, plateau: plateau ? plateau.S : 0, rates: halfHourRates(water), r2: w.r2, n: water.length, halfMin: (Math.LN2 / w.k) * 60, tempHalfMin: h && h.k > 0 ? (Math.LN2 / h.k) * 60 : null });
+found.push({ i: p, left, curve, fitTo, fitA: plateau ? Math.exp(plateau.a) : Math.exp(w.a), peakRh: rp, peakG: peak, ach: plateau ? plateau.k : w.k, plateau: plateau ? plateau.S : 0, rates: halfHourRates(water), r2: w.r2, n: water.length, halfMin: (Math.LN2 / w.k) * 60, tempHalfMin: h && h.k > 0 ? (Math.LN2 / h.k) * 60 : null });
 p = end;
 }
 return found;
@@ -523,7 +554,8 @@ const tagNotes = (e, [kind, value, , roomly]) => notesOver(...tagSpan(e.at), roo
 // first), the same one on every device. Repeats saved before v1078 stay in the store, unseen, and are the first to go
 // when the list is full: removing them together would look like a lost list to the record store.
 const SAME_SHOWER = 20 * 60e3;
-const betterShower = (a, b) => (b.skip ? 1 : 0) - (a.skip ? 1 : 0) || (b.n || 0) - (a.n || 0) || a.at - b.at || (a.id < b.id ? -1 : 1);
+const span = (e) => (e.curve && e.curve.length) || e.n || 0; // the fit can stop before the curve does
+const betterShower = (a, b) => (b.skip ? 1 : 0) - (a.skip ? 1 : 0) || span(b) - span(a) || a.at - b.at || (a.id < b.id ? -1 : 1);
 const sameShower = (a, b) => a.sensorId === b.sensorId && Math.abs(a.at - b.at) <= SAME_SHOWER;
 function oneEach(list) {
   const out = [];
@@ -537,7 +569,7 @@ function keepShowers(saved, found, cap = KEEP_SHOWERS) {
   found.forEach((f) => {
     const old = oneEach(list).find((y) => sameShower(y, f));
     if (!old) { list = [...list, f]; changed = true; }
-    else if (f.n > old.n) { list = list.map((y) => (y === old ? { ...f, id: old.id, at: old.at, ...(old.skip ? { skip: true } : {}) } : y)); changed = true; }
+    else if (span(f) > span(old)) { list = list.map((y) => (y === old ? { ...f, id: old.id, at: old.at, ...(old.skip ? { skip: true } : {}) } : y)); changed = true; }
   });
   if (!changed) return null;
   list = [...list].sort((a, b) => b.at - a.at);
@@ -554,7 +586,8 @@ function keepShowers(saved, found, cap = KEEP_SHOWERS) {
 // when shown, so changing it re-works every saved one.
 function computeShowers() {
 const sensors = ((data.climateReading && data.climateReading.sensors) || []).filter((x) => !isDuctSensor(x));
-const series = (log && log.series) || {};
+const full = withLive(log, sensors, Number((data.climateReading || {}).fetchedAt) || 0);
+const series = (full && full.series) || {};
 const wets = sensors.filter(isWet);
   let added = false;
 showerRows = wets.map((x) => {
@@ -565,7 +598,7 @@ const refSr = ref && series[`govee:${ref.id}`];
 const room = roomOf(x);
 const live = sr && Array.isArray(sr.rh) ? showerDecays(sr, refSr || null, log.step).map((e) => {
 const at = (log.t0 + e.i * log.step) * 1000;
-const rec = { id: `${x.id}@${at}`, sensorId: x.id, room, at, peakRh: Math.round(e.peakRh), ach: e.ach, plateau: e.plateau, fitA: e.fitA, rates: e.rates.map((k) => Math.round(k * 100) / 100), tempHalfMin: e.tempHalfMin, r2: e.r2, n: e.n, curve: e.curve };
+const rec = { id: `${x.id}@${at}`, sensorId: x.id, room, at, peakRh: Math.round(e.peakRh), ach: e.ach, plateau: e.plateau, fitA: e.fitA, rates: e.rates.map((k) => Math.round(k * 100) / 100), tempHalfMin: e.tempHalfMin, r2: e.r2, n: e.n, curve: e.curve, fitTo: e.fitTo };
 return rec;
 }) : [];
     const kept = keepShowers(Array.isArray(data.showerResults) ? data.showerResults : [], live);
@@ -576,7 +609,7 @@ const events = all.map((e) => {
       const towels = (SHOWER_TAGS.find((t) => t[0] === 'towels' && tagNotes(e, t).length) || [])[1] || '';
       const raw = (e.ach * m3) / 3.6;
       const steam = tagNotes(e, SHOWER_TAGS.find((t) => t[0] === 'steam')).length > 0;
-      const fits = (textiles(towels) || []).map((parts) => towelFit(e.curve || [], m3, parts)).filter(Boolean);
+      const fits = (textiles(towels) || []).map((parts) => towelFit((e.curve || []).filter((q) => !e.fitTo || q[0] <= e.fitTo), m3, parts)).filter(Boolean);
       if (!fits.length) return { ...e, towels, steam, ls: raw, releaseGh: e.plateau * e.ach * m3 };
       const ls = fits.map((f) => (f.ach * m3) / 3.6).sort((p1, p2) => p1 - p2);
       const last = fits[fits.length - 1];
@@ -596,7 +629,7 @@ const X = (m) => L + ((m - x0) / (x1 - x0)) * (W - L - R), Y = (g) => T + (1 - M
 const obs = e.curve.map(([m, g]) => `${X(m).toFixed(1)},${Y(g).toFixed(1)}`).join(' ');
 const fitPts = [];
 if (e.fit) e.fit.forEach(([m, g]) => fitPts.push(`${X(m).toFixed(1)},${Y(g).toFixed(1)}`));
-  else for (let m = 10; m <= Math.max(...xs); m += 5) fitPts.push(`${X(m).toFixed(1)},${Y(e.plateau + e.fitA * Math.exp((-e.ach * m) / 60)).toFixed(1)}`);
+  else for (let m = 10; m <= (e.fitTo || Math.max(...xs)); m += 5) fitPts.push(`${X(m).toFixed(1)},${Y(e.plateau + e.fitA * Math.exp((-e.ach * m) / 60)).toFixed(1)}`);
 const ticks = [0, 60, 120, 180].filter((m) => m <= x1);
 return `<svg class="shower-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Extra water in the room after the shower, falling from ${e.curve.length ? Math.max(...ys).toFixed(1) : 0} g/m³">
 <line x1="${L}" y1="${Y(0)}" x2="${W - R}" y2="${Y(0)}" stroke="var(--line)" stroke-width="1"/>
@@ -648,6 +681,7 @@ return `<div class="damp-room${shown.some((e) => e.steam && e.ls < PART_F_LS * 0
 ${shown.length ? `<div class="shower-grid">${shown.map((e) => `<div class="shower-card">
 <div><strong>${when(e.at)}</strong> · <strong>${e.steam ? '' : '≥'}${e.range && e.range[1] - e.range[0] >= 0.1 ? `${e.range[0].toFixed(1)}–${e.range[1].toFixed(1)}` : e.ls.toFixed(1)} l/s</strong> (min ${PART_F_LS})${e.fit ? ` <span class="cc-muted">${e.raw.toFixed(1)} before towels</span>` : e.towels || e.steam ? '' : ' <span class="cc-muted">towels?</span>'}${e.plateau ? ` · surfaces ${Math.round(e.releaseGh)} g/h` : ''}${e.r2 < 0.9 || e.n < 4 ? ' <span class="cc-muted">rough</span>' : ''}</div>
 ${e.curve && e.curve.length > 2 ? showerChart(e, r.ref) : ''}
+${e.curve && e.curve.length && Date.now() - e.at < 3 * 3600e3 ? `<div class="cc-muted">Read to ${new Date(e.at + e.curve[e.curve.length - 1][0] * 60e3).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div>` : ''}
 ${e.rates && e.rates.length > 1 ? `<div class="cc-muted">½-hourly ${e.rates.map((k) => k.toFixed(1)).join(', ')}/h${e.tempHalfMin ? ` · heat ½ in ${Math.round(e.tempHalfMin)} min` : ''}</div>` : ''}
 <div class="shower-tags">${SHOWER_TAGS.map((t, i) => `<button type="button" class="sync-btn sm inline shower-tag" data-shower-tag="${i}" data-shower-at="${e.at}" data-shower-room="${escapeHtml(e.room)}" aria-pressed="${tagNotes(e, t).length ? 'true' : 'false'}">${t[2]}</button>`).join('')}<button type="button" class="sync-btn sm inline shower-tag" data-shower-skip="${escapeHtml(e.id)}" title="Not a shower: mopping, a spill… Left out here and in Where the moisture comes from">Other known cause</button></div>
 </div>`).join('')}</div>`
@@ -990,6 +1024,13 @@ const d = showerDecays(wetS, refS, 600);
 ok('shower: one found', d.length === 1, d.length);
 ok('shower: air changes recovered', d[0] && Math.abs(d[0].ach - 1.85) < 0.1, d[0] && d[0].ach);
 ok('shower: heat falls faster than water', d[0] && d[0].tempHalfMin < d[0].halfMin, d[0] && [d[0].halfMin, d[0].tempHalfMin]);
+// A rebound of 1 g/m³ an hour in is drawn but not fitted; 4 g/m³ is a new shower.
+const bump = (g) => showerDecays({ temp: [...wetS.temp], rh: wetS.rh.map((v, i) => (i >= 13 ? v + (100 * g) / (rho(wetS.temp[i], 100) * 1000) : v)) }, refS, 600)[0];
+ok('shower: a small rebound stays on the chart, out of the fit', bump(1.5).curve.length > bump(4).curve.length + 4 && bump(1.5).fitTo < 80 && Math.abs(bump(1.5).ach - 1.85) < 0.15, [bump(1.5).fitTo, bump(1.5).curve.length, bump(4).curve.length]);
+const cut = { t0: 0, step: 600, series: { 'govee:b': { temp: wetS.temp.slice(0, 12), rh: wetS.rh.slice(0, 12) }, 'govee:k': { temp: refS.temp.slice(0, 12), rh: refS.rh.slice(0, 12) } } };
+const lv = withLive(cut, [{ id: 'b', tempC: wetS.temp[14], rh: wetS.rh[14] }, { id: 'k', tempC: 21, rh: 55 }], 14.5 * 600e3).series;
+const dl = showerDecays(lv['govee:b'], lv['govee:k'], 600);
+ok('shower: live reading carries the trace past a late log', dl.length === 1 && dl[0].curve[dl[0].curve.length - 1][0] === 80 && Math.abs(dl[0].ach - 1.85) < 0.1, dl[0] && dl[0].curve.slice(-2));
 // The same shower with wet surfaces holding it 1.5 g/m³ up: the plateau is found and the air changes still come out.
 const wet2 = { temp: [], rh: [] };
 for (let i = 0; i < 30; i++) { const t = i >= 6 ? ((i - 6) * 600) / 3600 : null; const g = i < 5 ? kitG + 1 : i === 5 ? kitG + 6 : kitG + 1.5 + 10.5 * Math.exp(-1.85 * t); wet2.temp.push(21.5); wet2.rh.push((100 * g) / (rho(21.5, 100) * 1000)); }
