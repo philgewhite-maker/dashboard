@@ -14,6 +14,7 @@
 import { run, snapshot } from '../homeagent.js';
 import { data, queueSave, onDataChange } from '../state.js';
 import { escapeHtml } from '../utils.js';
+import { isRoomSensor, ductRole, calibrateReading, adjustHist } from './sensorsetup.js';
 
 const HOME = { lat: 51.5074, lon: -0.1278 }; // London, as the weather ticker uses
 const RANGES = [['2d', 2], ['7d', 7], ['30d', 30], ['90d', 90]];
@@ -45,7 +46,7 @@ const n = String(s.name || '').toLowerCase();
 return zones.find((z) => n.includes(String(z).toLowerCase()) || String(z).toLowerCase().includes(n)) || '';
 }
 
-const sensorForZone = (zone) => sensorsNow().find((s) => zoneOfSensor(s) === zone) || null;
+const sensorForZone = (zone) => sensorsNow().find((s) => isRoomSensor(s) && zoneOfSensor(s) === zone) || null;
 
 function dewPoint(t, rh) {
 if (t == null || rh == null || rh <= 0) return null;
@@ -65,11 +66,13 @@ const title = `Humidity and temperature at the ${s.name} sensor${s.online ? '' :
 return `<span class="heat-rh ${rhTone(s.rh)}${s.online ? '' : ' off'}" title="${escapeHtml(title)}">${rhText(s.rh)}${s.tempC != null ? `<span class="heat-rh-t"> · ${s.tempC.toFixed(1)}°</span>` : ''}</span>`;
 }
 
-// Sensors in no heating zone get their own row (heating.js), so a room without a thermostat still shows.
+// Sensors in no heating zone get their own row (heating.js), so a room without a thermostat still shows. So do sensors
+// moved out of their room (sensorsetup.js), named by where they are now.
 function climateExtraRowsHtml() {
 const zones = zoneNames();
-return sensorsNow().filter((s) => !zoneOfSensor(s, zones)).map((s) => `<div class="heat-item"><div class="heat-row climate-only">
-<span class="heat-zone">${escapeHtml(s.name || 'Sensor')}</span>
+const away = (s) => (isRoomSensor(s) ? '' : ductRole(s) ? `${ductRole(s)[0].toUpperCase()}${ductRole(s).slice(1)} duct` : 'side by side');
+return sensorsNow().filter((s) => !isRoomSensor(s) || !zoneOfSensor(s, zones)).map((s) => `<div class="heat-item"><div class="heat-row climate-only">
+<span class="heat-zone">${escapeHtml(s.name || 'Sensor')}${away(s) ? ` <span class="cc-muted">· ${away(s)}</span>` : ''}</span>
 <span class="heat-flags">${s.online ? '' : '<span class="heat-flag bad">offline</span>'}</span>
 <span class="heat-rh ${rhTone(s.rh)}">${rhText(s.rh)}</span>
 <span class="heat-actual">${s.tempC == null ? '–' : `${s.tempC.toFixed(1)}°`}</span>
@@ -116,7 +119,7 @@ if (climateBusy) return;
 climateBusy = true;
 try {
 const res = await run('climate.live', {}, { timeoutMs: 45000 });
-data.climateReading = { fetchedAt: Date.now(), sensors: res.sensors || [], appliances: res.appliances || [] };
+data.climateReading = calibrateReading({ fetchedAt: Date.now(), sensors: res.sensors || [], appliances: res.appliances || [] });
 climateError = (res.errors || []).length ? res.errors.join('; ') : '';
 queueSave();
 } catch (err) {
@@ -150,7 +153,7 @@ return out;
 function cleanHist(h) {
 const t0 = Number(h && h.t0), step = Number(h && h.step), n = Math.floor(Number(h && h.n));
 if (!Number.isFinite(t0) || !(step > 0) || !(n >= 0 && n <= 50000) || !Number.isFinite(step)) throw new Error('The climate log came back unreadable.');
-return { ...h, t0, step, n, firstLogged: Number(h.firstLogged) || 0, sensors: Array.isArray(h.sensors) ? h.sensors : [], series: h.series && typeof h.series === 'object' ? h.series : {} };
+return adjustHist({ ...h, t0, step, n, firstLogged: Number(h.firstLogged) || 0, sensors: Array.isArray(h.sensors) ? h.sensors : [], series: h.series && typeof h.series === 'object' ? h.series : {} }, { rooms: true });
 }
 
 // v966: the range is captured when the load starts. Before, picking 2d while the 7d load was still running dropped
@@ -477,7 +480,8 @@ function showHistoryForTest(hist, outdoor) { histCache[range] = { at: Date.now()
 // (70%), low is DRY_RH (35%). A read older than a day gives nothing; over 2 h says "as of".
 const DRY_RH = 35;
 // A sensor placed in the ventilation for a test (named with "duct" or "MVHR") measures air, not a room: no room alerts.
-const isDuctSensor = (s) => /duct|mvhr/i.test(`${(s && s.name) || ''}`);
+// Not in a room just now: on the MVHR ducts or side by side (sensorsetup.js). Named "MVHR …" / "Duct …" sensors always.
+const isDuctSensor = (s) => !isRoomSensor(s || {});
 
 function humidityAlerts(now = Date.now()) {
 const r = reading();

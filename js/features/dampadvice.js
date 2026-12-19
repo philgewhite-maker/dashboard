@@ -15,6 +15,7 @@ import { getConfig } from '../sync/selfhost.js';
 import { data, queueSave, onDataChange } from '../state.js';
 import { escapeHtml } from '../utils.js';
 import { HOME, WARN_RH, DAMP_RH, dewPoint, zoneOfSensor, isDuctSensor } from './climate.js';
+import { ductRole, adjustHist } from './sensorsetup.js';
 import { notesText, notesOver, setNote, updateNote, removeNote, roomOf } from './climatenotes.js';
 
 const TARGET_RH = 55; // stop here rather than at 60, so the advice doesn't come straight back
@@ -359,7 +360,11 @@ const to = Math.floor(Date.now() / 1000);
 const live = await run('climate.history', { from: to - 2 * 86400, to }, { timeoutMs: 60000 }).catch(() => null);
 if (live && Number(live.step) > 0) d = live;
 }
-if (d && Number(d.step) > 0 && Number.isFinite(Number(d.t0)) && d.series) log = { ...d, t0: Number(d.t0), step: Number(d.step) };
+if (d && Number(d.step) > 0 && Number.isFinite(Number(d.t0)) && d.series) {
+const h = { ...d, t0: Number(d.t0), step: Number(d.step) };
+log = adjustHist(h, { rooms: true }); // rooms only: a sensor on a duct or the shelf doesn't count for its room
+ductLog = adjustHist(h);
+}
 }
 if (currentRooms().some((r) => r.rh > WARN_RH) && !(outdoor && Date.now() - outdoor.at < OUT_MAX_AGE_MS)) {
 try { outdoor = await fetchOutdoorNow(); outdoorError = ''; } catch (e) { outdoorError = e.message || String(e); }
@@ -697,7 +702,7 @@ ${e.rates && e.rates.length > 1 ? `<div class="cc-muted">½-hourly ${e.rates.map
 const ROLES = [['outdoor', 'Outdoor', /outdoor|outside/i], ['intake', 'Intake (at the unit)', /intake|fresh/i], ['supply', 'Supply (at a grille)', /supply/i], ['extract', 'Extract (at the unit)', /extract|stale/i], ['exhaust', 'Exhaust (out duct)', /exhaust|discharge/i]];
 const WET_G = 0.7, WARM_C = 1.5;
 const AVG_H = 6;
-const roleOf = (sensor) => (isDuctSensor(sensor) ? (ROLES.find(([, , re]) => re.test(sensor.name || '')) || [])[0] || null : null);
+const roleOf = (sensor) => ductRole(sensor);
 
 // v: {outdoor?, intake?, supply?, extract?, exhaust?: {t, rh}}; flowLs: the unit's airflow in l/s, or 0. Pure, for the self-test.
 function mvhrRead(v, flowLs) {
@@ -746,24 +751,26 @@ return { findings: f, water, heatW, g: Object.fromEntries(Object.entries(v).filt
 
 let mvhr = null;
 let mvhrOpen = false;
+let ductLog = null; // the log with offsets but every placement kept, for the MVHR readout
 function computeMvhr(now = Date.now()) {
 const sensors = ((data.climateReading && data.climateReading.sensors) || []).filter(roleOf);
 if (!sensors.length) { mvhr = null; return; }
 const by = {};
 sensors.forEach((x) => { const r = roleOf(x); if (r && !by[r]) by[r] = x; });
 // Average the last AVG_H hours of steps where every placed sensor has a reading; otherwise use the latest readings.
-const series = (log && log.series) || {};
+const lg = ductLog || log;
+const series = (lg && lg.series) || {};
 const cols = Object.entries(by).map(([r, x]) => [r, series[`govee:${x.id}`]]);
 let v = {}, basis = 'latest', span = [now - 3600e3, now];
-if (log && cols.every(([, sr]) => sr && Array.isArray(sr.rh))) {
-const n = cols[0][1].rh.length, back = Math.round((AVG_H * 3600) / log.step);
+if (lg && cols.every(([, sr]) => sr && Array.isArray(sr.rh))) {
+const n = cols[0][1].rh.length, back = Math.round((AVG_H * 3600) / lg.step);
 const sums = {}; let k = 0;
 for (let j = Math.max(0, n - back); j < n; j++) {
 if (!cols.every(([, sr]) => num(sr.temp[j]) && num(sr.rh[j]))) continue;
 k++;
 cols.forEach(([r, sr]) => { sums[r] = sums[r] || { t: 0, rh: 0 }; sums[r].t += Number(sr.temp[j]); sums[r].rh += Number(sr.rh[j]); });
 }
-if (k >= 3) { Object.entries(sums).forEach(([r, x]) => { v[r] = { t: x.t / k, rh: x.rh / k }; }); basis = `${Math.round((k * log.step) / 3600 * 10) / 10} h average`; span = [(log.t0 + Math.max(0, n - back) * log.step) * 1000, now]; }
+if (k >= 3) { Object.entries(sums).forEach(([r, x]) => { v[r] = { t: x.t / k, rh: x.rh / k }; }); basis = `${Math.round((k * lg.step) / 3600 * 10) / 10} h average`; span = [(lg.t0 + Math.max(0, n - back) * lg.step) * 1000, now]; }
 }
 if (!Object.keys(v).length) Object.entries(by).forEach(([r, x]) => { if (num(x.tempC) && num(x.rh)) v[r] = { t: Number(x.tempC), rh: Number(x.rh) }; });
 // No outdoor sensor: the weather service's reading for the area, if fetched.

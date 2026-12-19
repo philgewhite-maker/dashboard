@@ -16,6 +16,7 @@ import { data } from '../state.js';
 import { snapshot } from '../homeagent.js';
 import { escapeHtml } from '../utils.js';
 import { fetchOutdoor, isDuctSensor } from './climate.js';
+import { adjustHist } from './sensorsetup.js';
 import { notesOver, roomOf } from './climatenotes.js';
 
 const WET_RE = /bath|shower|en-?suite/i;
@@ -160,7 +161,7 @@ if (busy) return;
 busy = true; error = ''; render();
 try {
 const snap = await snapshot('climate-30d');
-const h = snap && snap.data;
+const h = snap && snap.data && adjustHist({ ...snap.data, t0: Number(snap.data.t0), step: Number(snap.data.step) }, { rooms: true });
 if (!h || !h.series || !Number(h.step)) throw new Error('No 30-day log on the server yet: open the Climate history once, or check the NAS agent.');
 const t0 = Number(h.t0), step = Number(h.step);
 const sensors = ((data.climateReading && data.climateReading.sensors) || []).filter((s) => !isDuctSensor(s));

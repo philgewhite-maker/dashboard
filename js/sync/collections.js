@@ -71,6 +71,7 @@ const COLLECTIONS = [
 { key: 'climateSensorZones', kind: 'singleton', tab: 'property', label: 'Climate sensor rooms' },
 { key: 'climateNotes', kind: 'records', tab: 'property', label: 'Climate notes' },
 { key: 'showerResults', kind: 'records', tab: 'property', label: 'Shower clear-out results' },
+{ key: 'sensorSetup', kind: 'singleton', tab: 'property', label: 'Climate sensor setups and offsets' },
 { key: 'blindLastSent', kind: 'singleton', tab: 'property', label: 'Blinds: last command sent' },
 // Booking model (v960)
 { key: 'bookingHindcast', kind: 'singleton', tab: 'property', label: 'Booking model hindcast' },

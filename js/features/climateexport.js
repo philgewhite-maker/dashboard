@@ -71,6 +71,7 @@ async function exportClimate(say) {
     format: 'dashboard-climate-export-1', exportedAt: new Date().toISOString(), log,
     notes: data.climateNotes || [], showers: data.showerResults || [], sensorZones: data.climateSensorZones || {},
     occupancy: occupancy(data.airbnbReservations, data.airbnbListings, data.wifiDevices, data.wifiVisits, (log.t0 + Math.max(0, (log.firstLogged || 0) - log.t0)) * 1000),
+    sensorSetup: data.sensorSetup || null, // the log above is raw: these offsets and placements are not applied
     sensorsNow: (data.climateReading && data.climateReading.sensors) || [],
     settings: { roomInfo: p.roomInfo || {}, wetRoomM3: p.wetRoomM3 || {}, dampKit: p.dampKit || {}, dampCosts: p.dampCosts || {}, mvhrFlowLs: p.mvhrFlowLs || null },
   };
