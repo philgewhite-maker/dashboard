@@ -166,7 +166,7 @@ ${f ? `<table class="climate-table damp-kit"><thead><tr><th></th><th>Temp</th><t
 <div class="sync-row"><span class="cc-muted">${found.hours} h, against ${found.salt ? 'salt 75.3%' : 'the median'}</span> <button type="button" class="sync-btn sm inline" data-setup-use>Use these</button></div>` : ''}`;
   }
   el.innerHTML = `<details class="damp-shower"${open ? ' open' : ''}><summary>Sensor setup · ${SETUPS.find((x) => x[0] === active)[1]}${last ? ` since ${when(last.at)}` : ''}</summary>
-<div class="shower-tags">${SETUPS.map(([k, l]) => `<button type="button" class="sync-btn sm inline shower-tag" data-setup="${k}" aria-pressed="${k === active}">${l}</button>`).join('')}</div>
+<div class="shower-tags">${SETUPS.map(([k, l]) => `<button type="button" class="sync-btn sm inline shower-tag" data-setup="${k}" aria-pressed="${k === active}">${l}</button>`).join('')}${active === 'side' ? ' <span class="cc-muted">Tap again when they go into or come out of the salt box</span>' : ''}</div>
 ${body}
 ${offs.length ? `<div class="damp-foot">Offsets: ${offs.map((x) => `${name(x)} ${signed(s.offsets[x.id].t, 2, '°')} ${signed(s.offsets[x.id].rh, 1, '%')}`).join(' · ')} <button type="button" class="sync-btn sm inline" data-setup-clear>Clear</button></div>` : ''}
 <div class="damp-foot">Readings count for a room only while its sensor is there, from 30 min after it moves.</div></details>`;
@@ -179,7 +179,7 @@ function initSensorSetup() {
     const b = e.target.closest('button');
     if (!b) return;
     b.blur();
-    if (b.dataset.setup) { if (b.dataset.setup !== activeSetup()) switchTo(b.dataset.setup); return; }
+    if (b.dataset.setup) { if (b.dataset.setup !== activeSetup() || b.dataset.setup === 'side') switchTo(b.dataset.setup); return; } // Side by side again: a new spell (into or out of the salt box)
     if (b.hasAttribute('data-setup-measure')) { measure(); return; }
     if (b.hasAttribute('data-setup-use') && found) {
       const now = Date.now();
