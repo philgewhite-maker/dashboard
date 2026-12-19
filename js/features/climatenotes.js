@@ -17,6 +17,8 @@ const KINDS = [
 ['steam', 'Steam test', ['yes'], true, () => 'steam test'],
 ['other', 'Other known cause', ['yes'], true, () => 'other known cause'],
 ['away', 'Nobody home', ['yes'], false, () => 'nobody home'],
+['shower', 'Whose shower', ['me', 'guest'], true, (v) => (v === 'me' ? 'my shower' : 'guest shower')],
+['doors', 'All internal doors', ['shut', 'open'], false, (v) => `all doors ${v}`],
 ['dehumidifier', 'Dehumidifier', ['high', 'low'], true, (v) => `dehumidifier ${v}`],
 ['dry', 'AC Dry Mode', ['on'], true, () => 'Dry Mode'],
 ['bypass', 'MVHR bypass', ['on', 'off'], false, (v) => `bypass ${v}`],
