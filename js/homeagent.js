@@ -45,7 +45,7 @@ const COLLECT_ALLOWANCE_MS = 60000;
 
 async function request(path, options = {}) {
 const { endpoint, secret } = await commandsEndpoint();
-const controller = new AbortController();
+const controller = new AbortController(), started = performance.now();
 const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 try {
 const res = await fetch(`${endpoint}?${path}`, {
@@ -69,7 +69,7 @@ if (err.name === 'AbortError') throw new Error("The command server didn't respon
 // browser string, which every caller otherwise has to re-explain from
 // scratch (confirmed live as a real support dead-end: "Failed to fetch"
 // told nobody anything about where to even start looking).
-if (err instanceof TypeError) throw new Error(`Couldn't reach the command queue (${endpoint}) at all -- check your internet connection, and that the sync URL in Settings is still correct.`);
+if (err instanceof TypeError) throw new Error(`Couldn't reach the command queue (${endpoint}, ${String(path).split('&')[0]}, ${navigator.onLine ? 'online' : 'offline'}, ${Math.round(performance.now() - started)} ms: ${err.message}) at all -- check your internet connection, and that the sync URL in Settings is still correct.`);
 throw err;
 } finally {
 clearTimeout(timer);
