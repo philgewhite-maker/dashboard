@@ -318,10 +318,10 @@ let text = statusText;
 let cls = statusClass;
 if (text == null) {
 if (lastError) {
-text = `${at ? `Read ${at} · ` : ''}couldn't refresh: ${lastError.message}`;
+text = `${at ? `Heating read ${at} · ` : ''}couldn't refresh: ${lastError.message}`;
 cls = 'zero';
 } else {
-text = at ? `Read ${at}` : '';
+text = at ? `Heating read ${at}` : '';
 }
 const cs = climateStatusText();
 if (cs) text = text ? `${text} · ${cs}` : cs;
