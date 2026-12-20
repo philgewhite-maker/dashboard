@@ -93,8 +93,10 @@ function sideOffsets(h, fromMs, toMs, ids, salt = false) {
     if (ms < fromMs || ms > toMs) continue;
     const here = cols.filter(([, c]) => num(c.rh[i]) && num(c.temp[i]));
     if (here.length < 3) continue;
+    const mRaw = med(here.map(([, c]) => Number(c.rh[i])));
+    if (salt && (mRaw < 68 || mRaw > 82)) continue; // salt: only while they sat near 75% (in the box, settled)
     steps++;
-    const mt = med(here.map(([, c]) => Number(c.temp[i]))), mr = salt ? SALT_RH : med(here.map(([, c]) => Number(c.rh[i])));
+    const mt = med(here.map(([, c]) => Number(c.temp[i]))), mr = salt ? SALT_RH : mRaw;
     here.forEach(([id, c]) => { acc[id].t.push(mt - Number(c.temp[i])); acc[id].rh.push(mr - Number(c.rh[i])); });
   }
   const sd = (v) => { const m = v.reduce((a, b) => a + b, 0) / v.length; return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length); };
@@ -129,18 +131,35 @@ function switchTo(setup, ducts) {
   save({ switches: [...s.switches, entry].slice(-200) });
 }
 
+// Side-by-side spells, newest first: [from, to] between a Side by side tap and the next tap (or now).
+function sideSpells(now = Date.now()) {
+  const sw = [...state().switches].sort((a, b) => a.at - b.at);
+  return sw.map((x, i) => x.setup === 'side' ? [x.at, i + 1 < sw.length ? sw[i + 1].at : now] : null).filter(Boolean).reverse();
+}
+
 async function measure() {
-  const sw = [...state().switches].sort((a, b) => b.at - a.at)[0];
-  if (!sw || sw.setup !== 'side') return;
+  if (activeSetup() !== 'side') return;
   busy = true; foundErr = ''; render();
   try {
-    const from = sw.at + (salt ? SALT_SETTLE_MS : SETTLE_MS), now = Date.now();
-    const snap = await snapshot(now - sw.at > 40 * 3600e3 ? 'climate-7d' : 'climate-2d');
+    const now = Date.now();
+    // Salt: the most recent spell (up to 3 back) with 6 h+ near 75%, so the box spell can still be read after they've
+    // come out (Side by side tapped again or not: steps away from 75% are skipped).
+    const spells = (salt ? sideSpells(now).slice(0, 3) : sideSpells(now).slice(0, 1));
+    if (!spells.length) throw new Error('No side-by-side spell yet.');
+    const oldest = Math.min(...spells.map((x) => x[0]));
+    const snap = await snapshot(now - oldest > 40 * 3600e3 ? 'climate-7d' : 'climate-2d');
     const h = snap && snap.data;
     if (!h || !h.series) throw new Error('No log on the server yet.');
-    const r = sideOffsets({ ...h, t0: Number(h.t0), step: Number(h.step) }, from, now, sensorsNow().map((x) => x.id), salt);
-    if (!r || r.hours < MIN_HOURS) throw new Error(`${r ? r.hours : 0} h together so far: needs ${MIN_HOURS} h${salt ? ', after 3 h to settle in the salt box' : ''}.`);
-    found = { ...r, salt, at: now };
+    const hh = { ...h, t0: Number(h.t0), step: Number(h.step) }, ids = sensorsNow().map((x) => x.id);
+    let r = null, spell = null;
+    for (const [a, z] of spells) {
+      const from = a + (salt ? SALT_SETTLE_MS : SETTLE_MS);
+      const t = sideOffsets(hh, from, z, ids, salt);
+      if (!salt || (t && t.hours >= MIN_HOURS)) { r = t; spell = [a, z]; break; }
+    }
+    if (salt && !r) throw new Error(`No spell of ${MIN_HOURS} h+ near 75% (after 3 h to settle) in the last 3.`);
+    if (!r || r.hours < MIN_HOURS) throw new Error(`${r ? r.hours : 0} h together so far: needs ${MIN_HOURS} h.`);
+    found = { ...r, salt, at: now, spell };
   } catch (e) { foundErr = e.message || String(e); found = null; }
   busy = false; render();
 }
@@ -163,7 +182,7 @@ function render() {
     body = `<div class="sync-row"><label><input type="checkbox" data-setup-salt${salt ? ' checked' : ''}> In a salt box (75%)</label> <button type="button" class="sync-btn sm inline" data-setup-measure${busy ? ' disabled' : ''}>${busy ? 'Reading…' : 'Work out offsets'}</button></div>
 ${foundErr ? `<div class="cc-muted">${escapeHtml(foundErr)}</div>` : ''}
 ${f ? `<table class="climate-table damp-kit"><thead><tr><th></th><th>Temp</th><th>RH</th><th>RH wobble</th></tr></thead><tbody>${sensors.filter((x) => f[x.id]).map((x) => `<tr><td>${name(x)}</td><td>${signed(f[x.id].t, 2, '°')}</td><td>${signed(f[x.id].rh, 1, '%')}</td><td>${f[x.id].sdRh.toFixed(1)}</td></tr>`).join('')}</tbody></table>
-<div class="sync-row"><span class="cc-muted">${found.hours} h, against ${found.salt ? 'salt 75.3%' : 'the median'}</span> <button type="button" class="sync-btn sm inline" data-setup-use>Use these</button></div>` : ''}`;
+<div class="sync-row"><span class="cc-muted">${found.hours} h${found.spell ? ` from ${when(found.spell[0])}` : ''}, against ${found.salt ? 'salt 75.3%' : 'the median'}</span> <button type="button" class="sync-btn sm inline" data-setup-use>Use these</button></div>` : ''}`;
   }
   el.innerHTML = `<details class="damp-shower"${open ? ' open' : ''}><summary>Sensor setup · ${SETUPS.find((x) => x[0] === active)[1]}${last ? ` since ${when(last.at)}` : ''}</summary>
 <div class="shower-tags">${SETUPS.map(([k, l]) => `<button type="button" class="sync-btn sm inline shower-tag" data-setup="${k}" aria-pressed="${k === active}">${l}</button>`).join('')}${active === 'side' ? ' <span class="cc-muted">Tap again when they go into or come out of the salt box</span>' : ''}</div>
@@ -235,8 +254,10 @@ function selfTest() {
   ids.forEach((id, k) => { five.series[`govee:${id}`] = { temp: Array.from({ length: 60 }, (_, i) => 20 + (id === 'x' ? -0.3 : 0) + ((i + k) % 3) * 0.01), rh: Array.from({ length: 60 }, (_, i) => 55 + (hi[id] || 0) + Math.sin(i + k) * 0.05) }; });
   const so = sideOffsets(five, 0, 10 * H, ids);
   ok('side: offsets against the median', Math.abs(so.offsets.x.rh + 2) < 0.15 && Math.abs(so.offsets.x.t - 0.3) < 0.02 && Math.abs(so.offsets.z.rh + 0.4) < 0.15 && Math.abs(so.offsets.y.rh) < 0.15 && so.hours === 10, so.offsets);
-  const sa = sideOffsets(five, 0, 10 * H, ids, true);
-  ok('side: salt box sets RH against 75.3%', Math.abs(sa.offsets.y.rh - 20.3) < 0.15 && Math.abs(sa.offsets.x.rh - 18.3) < 0.15, sa.offsets);
+  // In the salt box (reading about 75%) for the first 5 h, then out in the room at 55% without a new tap.
+  const boxed = { t0: 0, step: 600, series: Object.fromEntries(ids.map((id) => [`govee:${id}`, { temp: five.series[`govee:${id}`].temp, rh: five.series[`govee:${id}`].rh.map((v, i) => (i < 30 ? v + 20 : v)) }])) };
+  const sa = sideOffsets(boxed, 0, 10 * H, ids, true);
+  ok('side: salt box sets RH against 75.3%, skipping the room-air steps', Math.abs(sa.offsets.y.rh - 0.3) < 0.15 && Math.abs(sa.offsets.x.rh + 1.7) < 0.15 && sa.hours === 5, sa);
   ok('side: under 3 sensors, nothing', sideOffsets(five, 0, 10 * H, ['x', 'y']).steps === 0);
   return res;
 }
