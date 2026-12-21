@@ -540,7 +540,7 @@ const left = two <= end && at(wet, two) != null && base(two) != null ? at(wet, t
 // The curve for the chart: minutes from the peak, extra water in g/m³, from half an hour before.
 const curve = [];
 for (let j = Math.max(0, p - rise); j <= end; j++) { const a = at(wet, j), b = base(j); if (a != null && b != null) curve.push([Math.round(((j - p) * stepS) / 60), Math.round((a - b) * 100) / 100, Math.round((rho(Number(wet.temp[j]), 100) * 1000 - a) * 100) / 100]); }
-found.push({ i: p, left, curve, fitTo, fitA: plateau ? Math.exp(plateau.a) : Math.exp(w.a), peakRh: rp, peakG: peak, ach: plateau ? plateau.k : w.k, plateau: plateau ? plateau.S : 0, rates: halfHourRates(water), r2: w.r2, n: water.length, halfMin: (Math.LN2 / w.k) * 60, tempHalfMin: h && h.k > 0 ? (Math.LN2 / h.k) * 60 : null });
+found.push({ i: p, own: at(ref, p) == null, left, curve, fitTo, fitA: plateau ? Math.exp(plateau.a) : Math.exp(w.a), peakRh: rp, peakG: peak, ach: plateau ? plateau.k : w.k, plateau: plateau ? plateau.S : 0, rates: halfHourRates(water), r2: w.r2, n: water.length, halfMin: (Math.LN2 / w.k) * 60, tempHalfMin: h && h.k > 0 ? (Math.LN2 / h.k) * 60 : null });
 p = end;
 }
 return found;
@@ -603,7 +603,7 @@ const refSr = ref && series[`govee:${ref.id}`];
 const room = roomOf(x);
 const live = sr && Array.isArray(sr.rh) ? showerDecays(sr, refSr || null, log.step).map((e) => {
 const at = (log.t0 + e.i * log.step) * 1000;
-const rec = { id: `${x.id}@${at}`, sensorId: x.id, room, at, peakRh: Math.round(e.peakRh), ach: e.ach, plateau: e.plateau, fitA: e.fitA, rates: e.rates.map((k) => Math.round(k * 100) / 100), tempHalfMin: e.tempHalfMin, r2: e.r2, n: e.n, curve: e.curve, fitTo: e.fitTo };
+const rec = { id: `${x.id}@${at}`, sensorId: x.id, room, at, peakRh: Math.round(e.peakRh), ach: e.ach, plateau: e.plateau, fitA: e.fitA, rates: e.rates.map((k) => Math.round(k * 100) / 100), tempHalfMin: e.tempHalfMin, r2: e.r2, n: e.n, curve: e.curve, fitTo: e.fitTo, ...(e.own ? { own: true } : {}) };
 return rec;
 }) : [];
     const kept = keepShowers(Array.isArray(data.showerResults) ? data.showerResults : [], live);
@@ -626,6 +626,8 @@ return { id: x.id, name: x.name || 'Sensor', room, m3, ref: ref ? roomOf(ref) : 
 }
 
 function showerChart(e, ref) {
+// own: no reading of the incoming air (its sensor was elsewhere), so the room's own level before the shower stands in.
+const over = e.own ? 'the level before' : `${escapeHtml(airName(ref))} air`;
 const W = 300, H = 112, L = 26, R = 8, T = 8, B = 18;
 const xs = e.curve.map((q) => q[0]), ys = e.curve.map((q) => q[1]);
 const x0 = Math.min(-30, ...xs), x1 = Math.max(120, ...xs);
@@ -641,11 +643,11 @@ return `<svg class="shower-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label=
 <line x1="${X(0)}" y1="${T}" x2="${X(0)}" y2="${Y(0)}" stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3"/>
 ${ticks.map((m) => `<text x="${X(m)}" y="${H - 5}" text-anchor="middle" font-size="9" fill="var(--muted)">${m}${m === ticks[ticks.length - 1] ? ' min' : ''}</text>`).join('')}
 <text x="${L - 4}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--muted)">${y1}</text><text x="${L - 4}" y="${Y(0) + 3}" text-anchor="end" font-size="9" fill="var(--muted)">0</text>
-<text x="${W - R}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--muted)">g/m³ over ${escapeHtml(airName(ref))} air</text>
+<text x="${W - R}" y="${T + 8}" text-anchor="end" font-size="9" fill="var(--muted)">g/m³ over ${over}</text>
 ${e.plateau ? `<line x1="${X(0)}" y1="${Y(e.plateau)}" x2="${W - R}" y2="${Y(e.plateau)}" stroke="var(--amber)" stroke-width="1.5" stroke-dasharray="1 3"/><text x="${W - R}" y="${Y(e.plateau) - 3}" text-anchor="end" font-size="9" fill="var(--muted)">surfaces</text>` : ''}
 ${fitPts.length > 1 ? `<polyline points="${fitPts.join(' ')}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3"/>` : ''}
 <polyline points="${obs}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round"/>
-${e.curve.map(([m, g]) => `<circle cx="${X(m).toFixed(1)}" cy="${Y(g).toFixed(1)}" r="3" fill="var(--blue)" stroke="var(--card, #fff)" stroke-width="1"><title>${m} min: ${g.toFixed(1)} g/m³ over ${escapeHtml(airName(ref))} air</title></circle>`).join('')}
+${e.curve.map(([m, g]) => `<circle cx="${X(m).toFixed(1)}" cy="${Y(g).toFixed(1)}" r="3" fill="var(--blue)" stroke="var(--card, #fff)" stroke-width="1"><title>${m} min: ${g.toFixed(1)} g/m³ over ${over}</title></circle>`).join('')}
 </svg>`;
 }
 

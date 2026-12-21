@@ -6,7 +6,10 @@
 // analysis never take a duct or shelf reading for a room. The first 30 minutes after a sensor moves are left out.
 // Offsets are added to every reading in the app; the NAS keeps the raw ones, so they can be worked out again.
 //
-// data.sensorSetup = { switches: [{setup, at, ducts: {sensorId: role}}], offsets: {sensorId: {t, rh, at, hours, ref}} }
+// A side-by-side group can stand in one of the rooms (room = the sensor that lives there): that sensor then goes on
+// counting for its room, so a shower with all of them on the bathroom cabinet still gets its chart.
+//
+// data.sensorSetup = { switches: [{setup, at, ducts: {sensorId: role}, room: sensorId}], offsets: {sensorId: {t, rh, at, hours, ref}} }
 import { snapshot } from '../homeagent.js';
 import { data, queueSave, onDataChange } from '../state.js';
 import { escapeHtml } from '../utils.js';
@@ -31,7 +34,7 @@ function placeAt(sensor, ms, switches = state().switches) {
   let sw = null;
   for (const x of switches) if (x.at <= ms && (!sw || x.at >= sw.at)) sw = x;
   if (!sw || sw.setup === 'rooms') return 'room';
-  if (sw.setup === 'side') return 'side';
+  if (sw.setup === 'side') return sw.room && sw.room === id ? 'room' : 'side';
   return (sw.ducts && sw.ducts[id]) || 'room';
 }
 // When the sensor last changed place at or before ms (0 = never).
@@ -127,7 +130,7 @@ function switchTo(setup, ducts) {
   const last = [...s.switches].sort((a, b) => b.at - a.at)[0];
   const keepDucts = ducts || (setup === 'mvhr' ? (last && last.ducts) || {} : undefined);
   const entry = { setup, at: Date.now(), ...(keepDucts ? { ducts: keepDucts } : {}) };
-  found = null;
+  found = null; stand = null;
   save({ switches: [...s.switches, entry].slice(-200) });
 }
 
@@ -136,6 +139,19 @@ function sideSpells(now = Date.now()) {
   const sw = [...state().switches].sort((a, b) => a.at - b.at);
   return sw.map((x, i) => x.setup === 'side' ? [x.at, i + 1 < sw.length ? sw[i + 1].at : now] : null).filter(Boolean).reverse();
 }
+
+// The group stands in a room (the one where sensor `room` lives; '' = none) since `at`. Later than the last tap: a new
+// spell from then, for a move that wasn't tapped. Otherwise the current spell gets the room. Pure.
+function standIn(switches, room, at, now = Date.now()) {
+  const s = [...switches].sort((a, b) => a.at - b.at), last = s[s.length - 1];
+  if (!last || last.setup !== 'side') return switches;
+  const put = (x) => { const { room: _r, ...rest } = x; return room ? { ...rest, room } : rest; };
+  const from = Math.min(now, Number(at) || 0);
+  if (from - last.at >= 60e3) return [...s, put({ setup: 'side', at: from })].slice(-200);
+  return [...s.slice(0, -1), put(last)];
+}
+const localInput = (ms) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16); };
+let stand = null; // {room, at} while being edited
 
 async function measure() {
   if (activeSetup() !== 'side') return;
@@ -179,7 +195,9 @@ function render() {
     body = `<table class="climate-table damp-kit"><tbody>${sensors.map((x) => `<tr><td>${name(x)}</td><td><select data-setup-duct="${escapeHtml(x.id)}" aria-label="${name(x)}: where"><option value="">In its room</option>${DUCTS.map(([k, l]) => `<option value="${k}"${((last && last.ducts) || {})[x.id] === k ? ' selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>`;
   } else if (active === 'side') {
     const f = found && found.offsets;
-    body = `<div class="sync-row"><label><input type="checkbox" data-setup-salt${salt ? ' checked' : ''}> In a salt box (75%)</label> <button type="button" class="sync-btn sm inline" data-setup-measure${busy ? ' disabled' : ''}>${busy ? 'Reading…' : 'Work out offsets'}</button></div>
+    const st = stand || { room: (last && last.room) || '', at: localInput(last ? last.at : Date.now()) };
+    body = `<div class="sync-row"><label>Standing in <select data-setup-room><option value="">no room</option>${sensors.map((x) => `<option value="${escapeHtml(x.id)}"${x.id === st.room ? ' selected' : ''}>${name(x)}</option>`).join('')}</select></label> <label>since <input type="datetime-local" data-setup-since value="${escapeHtml(st.at)}"></label> <button type="button" class="sync-btn sm inline" data-setup-stand>Set</button></div>
+<div class="sync-row"><label><input type="checkbox" data-setup-salt${salt ? ' checked' : ''}> In a salt box (75%)</label> <button type="button" class="sync-btn sm inline" data-setup-measure${busy ? ' disabled' : ''}>${busy ? 'Reading…' : 'Work out offsets'}</button></div>
 ${foundErr ? `<div class="cc-muted">${escapeHtml(foundErr)}</div>` : ''}
 ${f ? `<table class="climate-table damp-kit"><thead><tr><th></th><th>Temp</th><th>RH</th><th>RH wobble</th></tr></thead><tbody>${sensors.filter((x) => f[x.id]).map((x) => `<tr><td>${name(x)}</td><td>${signed(f[x.id].t, 2, '°')}</td><td>${signed(f[x.id].rh, 1, '%')}</td><td>${f[x.id].sdRh.toFixed(1)}</td></tr>`).join('')}</tbody></table>
 <div class="sync-row"><span class="cc-muted">${found.hours} h${found.spell ? ` from ${when(found.spell[0])}` : ''}, against ${found.salt ? 'salt 75.3%' : 'the median'}</span> <button type="button" class="sync-btn sm inline" data-setup-use>Use these</button></div>` : ''}`;
@@ -199,6 +217,12 @@ function initSensorSetup() {
     if (!b) return;
     b.blur();
     if (b.dataset.setup) { if (b.dataset.setup !== activeSetup() || b.dataset.setup === 'side') switchTo(b.dataset.setup); return; } // Side by side again: a new spell (into or out of the salt box)
+    if (b.hasAttribute('data-setup-stand')) {
+      const room = el.querySelector('[data-setup-room]').value, at = new Date(el.querySelector('[data-setup-since]').value).getTime();
+      stand = null; found = null;
+      save({ switches: standIn(state().switches, room, at) });
+      return;
+    }
     if (b.hasAttribute('data-setup-measure')) { measure(); return; }
     if (b.hasAttribute('data-setup-use') && found) {
       const now = Date.now();
@@ -211,6 +235,7 @@ function initSensorSetup() {
     if (b.hasAttribute('data-setup-clear')) save({ offsets: {} });
   });
   el.addEventListener('change', (e) => {
+    if (e.target.matches('[data-setup-room], [data-setup-since]')) { stand = { room: el.querySelector('[data-setup-room]').value, at: el.querySelector('[data-setup-since]').value }; return; }
     if (e.target.matches('[data-setup-salt]')) { salt = e.target.checked; found = null; e.target.blur(); render(); return; }
     const d = e.target.closest('[data-setup-duct]');
     if (!d) return;
@@ -248,6 +273,9 @@ function selfTest() {
   ok('raw kept when not asked for rooms', adjustHist(hist, { offsets: {}, switches: sw }).series['govee:a'].rh[at(15)] === 62);
   const live = calibrateSensor({ id: 'a', tempC: 21, rh: 62 }, { a: { t: 0.2, rh: -2 } });
   ok('live: offset added, raw kept, applying twice does not add twice', live.rh === 60 && live.rawRh === 62 && calibrateSensor(live, { a: { t: 0.2, rh: -2 } }).rh === 60);
+  const inBath = standIn([{ setup: 'side', at: 10 * H }], 'a', 20 * H, 30 * H);
+  ok('standing in the bathroom from 20 h: its own sensor counts from then, the others do not', inBath.length === 2 && placeAt(a, 15 * H, inBath) === 'side' && placeAt(a, 21 * H, inBath) === 'room' && placeAt(b, 21 * H, inBath) === 'side' && movedAt(a, 21 * H, inBath) === 20 * H, inBath);
+  ok('standing in: same start edits the spell, and can be undone', (() => { const x = standIn(inBath, '', 20 * H, 30 * H); return x.length === 2 && !x[1].room && placeAt(a, 21 * H, x) === 'side'; })());
   // Side by side: five sensors, x 2 points high and 0.3° low, z 0.4 points high, a little noise of their own.
   const five = { t0: 0, step: 600, series: {} };
   const ids = ['x', 'y', 'z', 'v', 'w'], hi = { x: 2, z: 0.4 };
