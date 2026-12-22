@@ -90,6 +90,7 @@ import { initMoneyPlan } from './features/moneyplan.js';
 import { initChildArrangements } from './features/childarrangements.js';
 import { initMarriottPoints } from './features/marriottpoints.js';
 import { initTaskBatches } from './features/taskbatches.js';
+import { initTaskPlan } from './features/taskplan.js';
 import { initSettings } from './features/settings.js';
 import { initGoogleAccount } from './features/googleaccount.js';
 import { initMail } from './features/mail.js';
@@ -193,6 +194,24 @@ document.addEventListener('tabshown', updateTabBarHeightVar);
 // touched again. Safe to omit for a link that isn't going into a
 // collapsed section (a bare `data-goto-tab` alone still works exactly as
 // before).
+// Opens every fold around an element and scrolls to it: #<tab>:@<element id>, so a task's link can point at
+// one exact setting or panel.
+const goToAnchor = (id) => {
+const target = document.getElementById(id);
+if (!target) return;
+for (let node = target.closest('details'); node; node = node.parentElement?.closest('details') ?? null) node.setAttribute('open', '');
+scrollAndFlash(`#${CSS.escape(id)}`);
+};
+// Such a link pressed inside the app goes there directly instead of opening a second copy of the app.
+document.addEventListener('click', (e) => {
+const a = e.target.closest('a[href*="#"]');
+if (!a) return;
+const m = /^#([a-z]+):@([\w-]+)$/.exec(a.hash);
+if (!m || a.origin !== location.origin || a.pathname.replace(/index\.html$/, '') !== location.pathname.replace(/index\.html$/, '')) return;
+e.preventDefault();
+switchTab(m[1]);
+setTimeout(() => goToAnchor(m[2]), 60);
+});
 document.addEventListener('click', (e) => {
 const link = e.target.closest('[data-goto-tab]');
 if (!link) return;
@@ -232,7 +251,8 @@ switchTab('settings');
 } else {
 const [fromHash, connId] = location.hash.slice(1).split(':');
 switchTab(validTabs.has(fromHash) ? fromHash : 'overview');
-if (connId) {
+if (connId && connId[0] === '@') setTimeout(() => goToAnchor(connId.slice(1)), 300);
+else if (connId) {
 import('./features/connections.js').then((m) => {
 m.expandConnection(connId);
 setTimeout(() => scrollAndFlash(`[data-conn-row="${connId}"]`), 80);
@@ -433,6 +453,7 @@ if (t && t.type === 'date' && t.value && Number(t.value.slice(0, 4)) < 1900) e.s
 initChildArrangements();
 initMarriottPoints();
 initTaskBatches();
+initTaskPlan();
 await initSettings();
 registerServiceWorker();
 initUpdateCheck();

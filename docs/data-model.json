@@ -14,7 +14,7 @@
     "system": ["settingsVault","schemaVersion","prefs","scheduledRuns","siteHealth","claudeAnswers","claudeApiSpend","claudeSubscriptionUsage","modelCheck"]
   },
   "fks": [
-    ["tasks","parentId","tasks"],["tasks","forConnectionId","connections"],
+    ["tasks","parentId","tasks"],["tasks","blockedBy","tasks"],["tasks","forConnectionId","connections"],
     ["trips","taskId","tasks"],
     ["plannerEntries","tripId","trips"],["plannerEntries","connectionId","connections"],["plannerEntries","activityId","plannerActivities"],["plannerEntries","taskId","tasks"],
     ["plannerActivities","connectionId","connections"],["plannerActivities","tripId","trips"],
