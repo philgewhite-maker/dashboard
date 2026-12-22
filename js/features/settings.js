@@ -35,7 +35,7 @@ const tableHtml = ({ rows, totalCost, anyUnpriced }, label) => `<table class="us
 <thead><tr><th>What</th><th>Calls</th><th>In</th><th>Out</th><th>Est. cost</th></tr></thead>
 <tbody>
 ${rows.map((r) => `<tr>
-<td>${escapeHtml(r.purpose)}${r.model ? `<span class="usage-model">${escapeHtml(r.model)}</span>` : ''}</td>
+<td>${escapeHtml(r.purpose)}${r.model ? `<span class="usage-model">${escapeHtml(r.model)}${r.searches ? ` · ${fmt(r.searches)} search${r.searches === 1 ? '' : 'es'}` : ''}${r.cached ? ` · ${fmt(r.cached)} cached` : ''}</span>` : ''}</td>
 <td>${fmt(r.calls)}</td>
 <td>${fmt(r.input)}</td>
 <td>${fmt(r.output)}</td>
@@ -44,7 +44,7 @@ ${rows.map((r) => `<tr>
 </tbody>
 <tfoot><tr><td>${escapeHtml(label)}, ${escapeHtml(month)}</td><td></td><td></td><td></td><td>$${totalCost.toFixed(2)}${anyUnpriced ? '+' : ''}</td></tr></tfoot>
 </table>`;
-const note = (anyUnpriced) => `<div class="settings-note" style="margin:6px 0 0;">Estimated from reported token counts at list prices${anyUnpriced ? ', excluding models with no price on file' : ''}.</div>`;
+const note = (anyUnpriced) => `<div class="settings-note" style="margin:6px 0 0;">Estimated at list prices from reported tokens, cached tokens and web search fees (the last two counted from 22 Dec 2026)${anyUnpriced ? ', excluding models with no price on file' : ''}.</div>`;
 // All-devices table once at least one call has been itemised into the
 // synced record; the device's own log stays available beneath it, since
 // it holds history that predates the synced breakdown.

@@ -20,41 +20,78 @@ function useModel(id) { MODELS_IN_USE.add(id); return id; }
 function modelsInUse() { return new Set(MODELS_IN_USE); }
 const DEFAULT_MODEL = useModel('claude-opus-5-5');
 
-// Anthropic list prices in USD per million tokens. Only ever used for the
-// rough spend estimate shown in Settings — nothing functional depends on it,
-// so a stale entry costs you an inaccurate number, not a broken feature.
-// Update here if prices change; an unknown model shows tokens but no cost
-// rather than guessing.
+// Anthropic list prices in USD per million tokens, from
+// https://platform.claude.com/docs/en/about-claude/pricing (checked
+// 2026-12-22). Only ever used for the spend estimate shown in Settings --
+// nothing functional depends on it, so a stale entry costs you an inaccurate
+// number, not a broken feature. An unknown model shows tokens but no cost
+// rather than guessing. Models nothing calls yet are listed so the monthly
+// model check can compare rates.
 const PRICES_PER_MTOK = {
-'claude-opus-5': { input: 5, output: 25 },
-// Not called anywhere yet; here so the model check can compare against it
-// (Anthropic's pricing page: $4/$20, down from Opus 5's $5/$25).
-'claude-opus-5-5': { input: 4, output: 20 },
-// Sonnet 5 was $2/$10 at launch as introductory pricing, with a rise to
-// $3/$15 scheduled for 1 Sept 2026 -- Anthropic's pricing page now says
-// that rise will NOT happen and $2/$10 is the standard price. This used
-// to say 3/15, which overstated every Sonnet 5 call's estimated cost by
-// 50%. Sonnet 5.5 has the SAME $2/$10 rate card -- its saving is not a
-// lower rate but fewer tokens per task (Anthropic: "up to 30% less per
-// task", https://www.anthropic.com/claude/sonnet; cache reads also drop
-// to $0.10 from $0.20, which this table doesn't model). That's a vendor
-// claim: Settings' model check shows calls and tokens per call, so it can
-// be checked against this app's own usage rather than taken on trust.
-'claude-sonnet-5': { input: 2, output: 10 },
-'claude-sonnet-5-5': { input: 2, output: 10 },
-// Haiku 5.5 actually has two rate cards (low tier up to a 100K-token
-// prompt, a higher one above it) -- this table has no notion of a
-// per-request tier, and every call this app makes to it is a small,
-// single-shot prompt nowhere near that threshold, so the low-tier rate
-// is the one that will actually apply in practice. Flag this comment for
-// a second look if a Haiku call here ever grows a genuinely long prompt.
-'claude-haiku-5-5': { input: 0.1, output: 0.5 },
-// Kept, not replaced -- past months' usage log (settings.apiUsage) still
-// has real entries keyed on the old model string, and those need pricing
-// too even though nothing calls this model going forward.
-'claude-haiku-4-5': { input: 1, output: 5 },
-'claude-haiku-4-5-20251001': { input: 1, output: 5 },
+'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2 },
+'claude-fable-5-1': { input: 10, output: 50, cacheRead: 0.25 },
+'claude-fable-5': { input: 10, output: 50, cacheRead: 1 },
+'claude-opus-5-6': { input: 4, output: 20, cacheRead: 0.2 },
+'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2 },
+'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5 },
+'claude-sonnet-5-6': { input: 2, output: 10, cacheRead: 0.1 },
+'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1 },
+'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2 },
+// Two rate cards: a prompt over 100K tokens (cached tokens included) is
+// charged at the higher one. The media-recommendations flow can reach it.
+'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, longOver: 100000, long: { input: 0.5, output: 2.5, cacheRead: 0.05 } },
+// Kept: past months' usage log still has entries under the old model.
+'claude-haiku-4-5': { input: 1, output: 5, cacheRead: 0.1 },
+'claude-haiku-4-5-20251001': { input: 1, output: 5, cacheRead: 0.1 },
 };
+// Web search is billed per search on top of tokens ($10 per 1,000). Web fetch
+// has no fee of its own.
+const WEB_SEARCH_USD = 0.01;
+
+// What one call cost, split in two: `base` is plain input + output at the
+// ordinary rate (what the calls/input/output counters alone can reproduce),
+// `extra` is everything they can't: cached tokens, search fees and the
+// long-prompt rate. Null when the model has no price on file.
+function costOfCall(model, usage) {
+const u = usage || {};
+const input = u.input_tokens || 0;
+const output = u.output_tokens || 0;
+const cacheRead = u.cache_read_input_tokens || 0;
+const cacheWrite = u.cache_creation_input_tokens || 0;
+const write1h = Math.min(cacheWrite, (u.cache_creation && u.cache_creation.ephemeral_1h_input_tokens) || 0);
+const searches = (u.server_tool_use && u.server_tool_use.web_search_requests) || 0;
+const price = PRICES_PER_MTOK[model];
+if (!price) return { base: null, extra: null, cacheRead, cacheWrite, searches };
+const base = (input * price.input + output * price.output) / 1e6;
+const rate = price.longOver && input + cacheRead + cacheWrite > price.longOver ? price.long : price;
+const full = (input * rate.input + output * rate.output + cacheRead * rate.cacheRead
++ (cacheWrite - write1h) * rate.input * 1.25 + write1h * rate.input * 2) / 1e6 + searches * WEB_SEARCH_USD;
+return { base, extra: full - base, cacheRead, cacheWrite, searches };
+}
+
+// Adds one call's extras to a running {cost, searches, cacheRead, cacheWrite}.
+function addExtras(prev, c) {
+const p = prev || {};
+return {
+cost: (p.cost || 0) + (c.extra || 0),
+searches: (p.searches || 0) + c.searches,
+cacheRead: (p.cacheRead || 0) + c.cacheRead,
+cacheWrite: (p.cacheWrite || 0) + c.cacheWrite,
+};
+}
+const hasExtras = (c) => !!(c.extra || c.searches || c.cacheRead || c.cacheWrite);
+
+// Effort to ask for when a caller names none. Older models default to "high";
+// Opus from 5.5 and Sonnet from 5.6 default to "medium", so moving a feature
+// to one would quietly make its answers shallower. Asking for "high" there
+// keeps the depth every caller was tuned on. '' = send nothing (the model's
+// own default is already "high", or, like Haiku 4.5, it rejects the setting).
+function defaultEffort(model) {
+const m = /^claude-(opus|sonnet)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(String(model || ''));
+if (!m) return '';
+const rank = Number(m[2]) * 100 + Number(m[3] || 0);
+return rank >= (m[1] === 'opus' ? 505 : 506) ? 'high' : '';
+}
 
 // Claude's vision API only accepts an EXACT match against these four MIME
 // strings — a browser's own Blob/File.type can carry extra parameters
@@ -89,10 +126,13 @@ const all = { ...(settings.apiUsage || {}) };
 const monthEntry = { ...(all[month] || {}) };
 const key = `${purpose}|${model}`;
 const prev = monthEntry[key] || { calls: 0, input: 0, output: 0 };
+const c = costOfCall(model, usage);
+const extras = hasExtras(c) ? addExtras(prev.extras, c) : prev.extras;
 monthEntry[key] = {
 calls: prev.calls + 1,
 input: prev.input + (usage.input_tokens || 0),
 output: prev.output + (usage.output_tokens || 0),
+...(extras ? { extras } : {}),
 };
 all[month] = monthEntry;
 await setLocalSetting('apiUsage', all);
@@ -112,10 +152,10 @@ if (!data.claudeApiSpend || typeof data.claudeApiSpend !== 'object') return;
 if (!data.claudeApiSpend.months || typeof data.claudeApiSpend.months !== 'object') data.claudeApiSpend.months = {};
 const months = data.claudeApiSpend.months;
 const prev = months[month] || { calls: 0, input: 0, output: 0, cost: 0 };
-const price = PRICES_PER_MTOK[model];
 const inputTokens = usage.input_tokens || 0;
 const outputTokens = usage.output_tokens || 0;
-const callCost = price ? (inputTokens / 1e6) * price.input + (outputTokens / 1e6) * price.output : 0;
+const c = costOfCall(model, usage);
+const callCost = (c.base || 0) + (c.extra || 0);
 // Per purpose+model, same key as the device-local log, so the
 // itemised table can be all-devices too. Months written before this
 // existed have totals but no byKey; summarizeSyncedUsage reports the
@@ -131,13 +171,32 @@ output: prev.output + outputTokens,
 cost: prev.cost + callCost,
 byKey,
 };
+// Beside `months`, not inside it: a device still on an older build rewrites
+// a month's entry with only the fields it knows, which would drop these.
+if (hasExtras(c)) {
+const spend = data.claudeApiSpend;
+if (!spend.extras || typeof spend.extras !== 'object') spend.extras = {};
+const mine = { ...(spend.extras[month] || {}) };
+mine[key] = addExtras(mine[key], c);
+spend.extras[month] = mine;
+}
 // Rolling 12 months -- drop anything older so this never grows unbounded.
 const cutoff = new Date();
 cutoff.setMonth(cutoff.getMonth() - 12);
 const cutoffKey = cutoff.toISOString().slice(0, 7);
-Object.keys(months).forEach((k) => { if (k < cutoffKey) delete months[k]; });
+[months, data.claudeApiSpend.extras || {}].forEach((o) => Object.keys(o).forEach((k) => { if (k < cutoffKey) delete o[k]; }));
 data.claudeApiSpend.lastDeviceUpdateAt = new Date().toISOString();
 queueSave();
+}
+
+// One display row from a counter entry plus its extras (either may be old and
+// lack them). `searches` and `cached` are for showing, `cost` includes both.
+function usageRow(key, v, extras) {
+const [purpose, model] = key.split('|');
+const x = extras || {};
+const price = PRICES_PER_MTOK[model];
+const cost = price ? (v.input * price.input + v.output * price.output) / 1e6 + (x.cost || 0) : null;
+return { purpose, model, calls: v.calls, input: v.input, output: v.output, searches: x.searches || 0, cached: (x.cacheRead || 0) + (x.cacheWrite || 0), cost };
 }
 
 // Rolls the stored buckets for one month into display rows plus a total.
@@ -148,11 +207,9 @@ const entry = (apiUsage || {})[month] || {};
 let totalCost = 0;
 let anyUnpriced = false;
 const rows = Object.entries(entry).map(([key, v]) => {
-const [purpose, model] = key.split('|');
-const price = PRICES_PER_MTOK[model];
-const cost = price ? (v.input / 1e6) * price.input + (v.output / 1e6) * price.output : null;
-if (cost === null) anyUnpriced = true; else totalCost += cost;
-return { purpose, model, calls: v.calls, input: v.input, output: v.output, cost };
+const row = usageRow(key, v, v.extras);
+if (row.cost === null) anyUnpriced = true; else totalCost += row.cost;
+return row;
 }).sort((a, b) => (b.cost || 0) - (a.cost || 0));
 return { rows, totalCost, anyUnpriced };
 }
@@ -164,16 +221,15 @@ return { rows, totalCost, anyUnpriced };
 function summarizeSyncedUsage(claudeApiSpend, month) {
 const entry = ((claudeApiSpend && claudeApiSpend.months) || {})[month];
 if (!entry) return null;
+const extras = (claudeApiSpend.extras || {})[month] || {};
 let itemCost = 0;
 let anyUnpriced = false;
 const sums = { calls: 0, input: 0, output: 0 };
 const rows = Object.entries(entry.byKey || {}).map(([key, v]) => {
-const [purpose, model] = key.split('|');
-const price = PRICES_PER_MTOK[model];
-const cost = price ? (v.input / 1e6) * price.input + (v.output / 1e6) * price.output : null;
-if (cost === null) anyUnpriced = true; else itemCost += cost;
+const row = usageRow(key, v, extras[key]);
+if (row.cost === null) anyUnpriced = true; else itemCost += row.cost;
 sums.calls += v.calls; sums.input += v.input; sums.output += v.output;
-return { purpose, model, calls: v.calls, input: v.input, output: v.output, cost };
+return row;
 }).sort((a, b) => (b.cost || 0) - (a.cost || 0));
 const rest = { calls: (entry.calls || 0) - sums.calls, input: (entry.input || 0) - sums.input, output: (entry.output || 0) - sums.output, cost: (entry.cost || 0) - itemCost };
 if (rest.calls > 0) rows.push({ purpose: 'Earlier, not itemised', model: '', calls: rest.calls, input: Math.max(rest.input, 0), output: Math.max(rest.output, 0), cost: Math.max(rest.cost, 0) });
@@ -260,7 +316,7 @@ const settings = await getLocalSettings();
 const apiKey = (settings.anthropicApiKey || '').trim();
 if (!apiKey) throw new MissingKeyError();
 const model = modelOverride || settings.anthropicModel || DEFAULT_MODEL;
-const effortToSend = effort || (/^claude-opus-5-5/.test(model) ? 'high' : '');
+const effortToSend = effort || defaultEffort(model);
 // Every call is logged (js/airuns.js) with what was sent and what came back,
 // so a flow can be rated and its inputs replayed on a newer model. Logging
 // only queues; it can never fail or slow the call itself.
@@ -300,11 +356,7 @@ messages: [{ role: 'user', content }],
 // Callers doing plain structured extraction (not open-ended
 // reasoning) pass 'low' here so the model skips thinking rather than
 // silently eating the token budget on a task that doesn't need it.
-// Opus 5.5's default effort is one tier below Opus 5's ("high" became
-// "medium"), so a call that names no effort would quietly get shallower
-// answers after the move. Asking for "high" keeps Opus 5 behaviour; drop
-// to "medium" here if the Models panel shows tokens per call climbing
-// without the answers needing it.
+// When the caller names none, see defaultEffort above.
 ...(effortToSend ? { output_config: { effort: effortToSend } } : {}),
 }),
 });
@@ -328,6 +380,14 @@ console.error(`Anthropic API error ${res.status}:`, body);
 let detail = body;
 try { detail = JSON.parse(body).error?.message || body; } catch (e) { /* not JSON, use as-is */ }
 logFailure(`HTTP ${res.status}: ${detail.slice(0, 300)}`);
+// The two money stops read like faults otherwise; nothing is broken and
+// retrying won't help.
+if (/API usage limits/i.test(detail) || /enforced_spend_limit/i.test(body)) {
+throw new Error('Anthropic spend limit reached, so AI features are paused. Raise it at platform.claude.com/spending/spend-limits, or wait for it to reset.');
+}
+if (/credit balance is too low/i.test(detail)) {
+throw new Error('Anthropic API credit has run out, so AI features are paused. Top up in the Claude Console, under Billing.');
+}
 throw new Error(`Anthropic API error ${res.status}: ${detail.slice(0, 300)}`);
 }
 let result;
@@ -354,8 +414,8 @@ console.warn('Response was truncated at max_tokens — the JSON may be incomplet
 const text = tools
 ? (result.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n')
 : ((result.content || []).find((b) => b.type === 'text') || {}).text;
-// Only Haiku 5.5 among the models this file calls can decline like this
-// (an ordinary HTTP 200, no error) -- a bare "No text in response" would
+// Every current model can decline like this (an ordinary HTTP 200, no
+// error) -- a bare "No text in response" would
 // have been genuinely misleading here, since nothing actually broke.
 const runResult = { stopReason: result.stop_reason || '', usage: result.usage, responseText: text || null };
 if (!text && result.stop_reason === 'refusal') {
@@ -397,11 +457,13 @@ throw parseErr;
 }
 }
 
-async function callVision(base64, mediaType, promptText, maxTokens, modelOverride, effort) {
+// purpose: 'Photo import: …', so each screenshot type is costed and rated on
+// its own. All of them used to be logged as plain "Photo import".
+async function callVision(base64, mediaType, promptText, maxTokens, modelOverride, effort, purpose = 'Photo import') {
 return callAnthropic([
 { type: 'image', source: { type: 'base64', media_type: normalizeImageMediaType(mediaType), data: base64 } },
 { type: 'text', text: promptText },
-], maxTokens, modelOverride || null, 'Photo import', null, effort);
+], maxTokens, modelOverride || null, purpose, null, effort);
 }
 
 // Text-only Claude call, no image — used for reasoning-over-JSON tasks like
@@ -430,15 +492,10 @@ const PROFILE_MAX_TOKENS = 3000;
 // once per import -- worth pricing right, not just inheriting the user's
 // chosen default.
 const PROFILE_PARSE_MODEL = useModel('claude-sonnet-5-5');
-// Escalation for an image tall/narrow enough to need more than one band
-// even on the standard vision tier -- see VISION_TIER_HIGH_RES for why
-// that specifically means Opus, not "a smarter model": Opus 4.7+ gets a
-// materially larger native-resolution budget (2576px/4784 tokens vs
-// Sonnet's 1568/1568), so the same image needs roughly half as many
-// bands, each at higher fidelity, cutting the band-boundary risk that
-// BAND_OVERLAP exists to manage. Reserved for the images that actually
-// need it -- a normal-length profile never triggers this and stays on
-// cheaper Sonnet.
+// Escalation for an image too tall for one standard-tier band. Chosen when
+// only Opus was thought to have the larger image budget; Anthropic's docs say
+// Sonnet 5 and later have it too (see VISION_TIER_STANDARD), so this could
+// move to Sonnet once a side-by-side test shows the same quality.
 const PROFILE_PARSE_MODEL_TALL = useModel('claude-opus-5-5');
 // Bumped whenever profilePrompt()'s requested fields change. The rich-parse
 // cache is keyed on this alongside the image hash -- without it, re-parsing
@@ -473,28 +530,15 @@ const PROFILE_SCHEMA_VERSION = 11;
 // resolution, so bands are only as tall as they can be without triggering
 // any server-side downscale, rather than a single guessed constant.
 //
-// Standard tier (1568px edge / 1568 tokens), not the high-resolution
-// tier (2576/4784). Briefly tried the high-res numbers on the theory
-// that "Claude 4.7 and later models" (the docs' cutoff) would include
-// Sonnet 5 by release order -- reverted after checking Sonnet 5's own
-// changelog page directly: it explicitly bills itself as a drop-in
-// upgrade for Sonnet 4.6 "with three behavior changes" (adaptive
-// thinking default, extended thinking removed, sampling params
-// rejected) and states the page "summarizes everything new at launch."
-// No vision/resolution change is mentioned anywhere on it, and Sonnet
-// 4.6 predates the numeric "4.7" cutoff, so Sonnet 4.6 -- and therefore,
-// by inheritance, Sonnet 5 -- is standard tier. The "4.7 and later"
-// phrase in the vision docs is a per-family version cutoff at the point
-// high-res was introduced, not a cross-family chronological one; Sonnet
-// never had a "4.7", it jumped straight from 4.6 to 5.
+// These numbers are the older, smaller tier. Corrected 2026-12-22: the vision
+// docs put "Claude 4.7 and later models" on the high-resolution tier below,
+// and Anthropic's model guide names Sonnet 5 as the first Sonnet with it. So
+// standard-tier bands are safe but smaller (and more numerous) than needed.
+// Left as they are until a side-by-side test, because band size changes what
+// the model sees.
 const VISION_TIER_STANDARD = { longEdge: 1568, maxTokens: 1568 };
-// Confirmed live (Opus 5 migration guide): "Claude Opus 4.7 is the first
-// Claude model with high-resolution image support" -- an Opus-lineage
-// feature inherited by 4.8 and 5, automatic, no opt-in. Sonnet never had
-// a 4.7 release and stays on the standard tier above (see the note on
-// VISION_TIER_STANDARD's callers). Used only when escalating a
-// too-tall-for-standard-tier image to Opus -- see the model-selection
-// comment in extractProfileFromScreenshot/extractMatchesFromScreenshot.
+// The high-resolution tier: Opus from 4.7, Sonnet from 5. Used today only
+// for a too-tall profile screenshot, in extractProfileBandsFromFile.
 const VISION_TIER_HIGH_RES = { longEdge: 2576, maxTokens: 4784 };
 const VISION_PATCH = 28;
 function safeBandHeight(width, tier) {
@@ -596,7 +640,7 @@ const isBanded = bands.length > 1;
 const settled = await Promise.allSettled(bands.map(async (band) => {
 const bandBase64 = isBanded ? await sliceToBase64(img, band.y0, band.h) : base64;
 const bandMediaType = isBanded ? 'image/png' : mediaType;
-const { data: raw, truncated } = await callVision(bandBase64, bandMediaType, matchesPrompt(isBanded, app), MATCHES_MAX_TOKENS);
+const { data: raw, truncated } = await callVision(bandBase64, bandMediaType, matchesPrompt(isBanded, app), MATCHES_MAX_TOKENS, null, undefined, 'Photo import: matches list');
 if (!Array.isArray(raw)) return { people: [], truncated: false };
 const people = raw.filter((r) => r.bbox).map((r) => ({
 ...r,
@@ -818,7 +862,7 @@ const isBanded = bands.length > 1;
 const settled = await Promise.allSettled(bands.map(async (band) => {
 const bandBase64 = isBanded ? await sliceToBase64(img, band.y0, band.h) : base64;
 const bandMediaType = isBanded ? 'image/png' : mediaType;
-const { data } = await callVision(bandBase64, bandMediaType, profilePrompt(isBanded, app), PROFILE_MAX_TOKENS, parseModel, 'low');
+const { data } = await callVision(bandBase64, bandMediaType, profilePrompt(isBanded, app), PROFILE_MAX_TOKENS, parseModel, 'low', 'Photo import: profile');
 return data;
 }));
 const textResults = [];
@@ -1819,7 +1863,7 @@ const IDENTIFY_PRODUCT_MAX_TOKENS = 400;
 async function identifyProduct(file) {
 const base64 = await fileToBase64(file);
 const prompt = 'This photo shows a household, grocery, or pharmacy product (or its packaging/label, possibly empty -- being photographed as a reminder to buy more). Identify the exact product name and brand as you\'d search for it online, e.g. "Method Floor Cleaner, Lavender" or "Sudafed Blocked Nose 12 tablets". Reply with ONLY a JSON object, no other text: {"name":""} -- empty string if you can\'t make out a specific product.';
-const { data } = await callVision(base64, file.type, prompt, IDENTIFY_PRODUCT_MAX_TOKENS, IDENTIFY_PRODUCT_MODEL, 'low');
+const { data } = await callVision(base64, file.type, prompt, IDENTIFY_PRODUCT_MAX_TOKENS, IDENTIFY_PRODUCT_MODEL, 'low', 'Photo import: product');
 return String((data && data.name) || '').trim();
 }
 
@@ -2779,7 +2823,7 @@ return { openers };
 
 export {
 MissingKeyError, extractMatchesFromScreenshot, extractProfileFromScreenshot, quickScanScreenshot, scanForCaptureMarker,
-callTextJson, DEFAULT_MODEL, useModel, modelsInUse, summarizeUsage, summarizeSyncedUsage, summarizeClaudeApiSpend, currentMonthKey, priceFor, compareFaces,
+callTextJson, DEFAULT_MODEL, useModel, modelsInUse, summarizeUsage, summarizeSyncedUsage, summarizeClaudeApiSpend, costOfCall, defaultEffort, currentMonthKey, priceFor, compareFaces,
 extractRecipeFromImage, extractRecipeFromPdf, extractRecipeFromHtml, searchShoppingItem, searchAgentProvocateurElsewhere, searchEbayResaleEstimate, cleanEstimateText, searchDepartmentStoresForMissingSetPiece, generateAirbnbRateReview, analyseOngoingAccountValue, identifyProduct, translateText, romanizeName, parseCaptureIntent,
 resolveUrlTitle, resolveJobPostingUrl, resolveBookDetails, resolveSeriesBooks,
 identifyCountry, identifyPlaces, nameOrigin, suggestOpeners, extractWellnessScreenshot,

@@ -49,10 +49,17 @@ async function unseal(payload) {
   return c.decryptDocument(payload);
 }
 
+// "Photo import" was split into "Photo import: profile" and so on; switching
+// the old name off still covers all of them.
+function flowIsOff(offList, flow) {
+  const off = Array.isArray(offList) ? offList : [];
+  return off.includes(flow) || off.includes(String(flow).split(':')[0]);
+}
+
 async function loggingEnabled(flow) {
   const s = await getLocalSettings();
   if (s.aiRunLogging === false) return false;
-  return !(Array.isArray(s.aiRunLoggingOff) && s.aiRunLoggingOff.includes(flow));
+  return !flowIsOff(s.aiRunLoggingOff, flow);
 }
 
 async function readQueue() {
@@ -263,4 +270,4 @@ function status() { return lastStatus; }
 // Flush whatever an earlier session left behind.
 function initAiRuns() { scheduleFlush(8000); }
 
-export { newRunId, logRun, recordOutcome, rateRun, flush, listRuns, runStats, getRun, queuedCount, status, initAiRuns };
+export { newRunId, logRun, flowIsOff, recordOutcome, rateRun, flush, listRuns, runStats, getRun, queuedCount, status, initAiRuns };

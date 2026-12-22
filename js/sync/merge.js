@@ -23,10 +23,10 @@ const hasIds = (arr) => arr.every((x) => isPlainObject(x) && typeof x.id === 'st
 // outcome is acceptable, so they resolve themselves instead of being reported
 // as conflicts (which would offer a backup for nothing).
 //   scheduledRuns.<task>            "when did this last run": the later run wins
-//   claudeApiSpend.months.*.<count> running totals: both devices' additions are kept
+//   claudeApiSpend.months.*.<count> (and .extras) running totals: both devices' additions are kept
 //   claudeApiSpend.lastDeviceUpdateAt  the later stamp wins
 const SCHEDULED_RUN = /^\.?scheduledRuns\.[^.]+$/;
-const SPEND_COUNTER = /^\.?claudeApiSpend\.months\..+\.(calls|input|output|cost)$/;
+const SPEND_COUNTER = /^\.?claudeApiSpend\.(months|extras)\..+\.(calls|input|output|cost|searches|cacheRead|cacheWrite)$/;
 const SPEND_STAMP = /^\.?claudeApiSpend\.lastDeviceUpdateAt$/;
 // "When did I last contact / answer / start the chase timer": two devices
 // both setting these is normal (e.g. a Sent tap on each), and the later date
