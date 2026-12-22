@@ -15,6 +15,8 @@ const KINDS = [
 ['towels', 'Wet towels', ['towel + mat', 'mat', 'none'], true, (v) => (v === 'none' ? 'no wet towels' : `wet ${v}`)],
   ['cooking', 'Cooking', ['yes'], false, () => 'cooking'],
 ['steam', 'Steam test', ['yes'], true, () => 'steam test'],
+['wiped', 'Wiped down', ['yes'], true, () => 'tiles and glass wiped'],
+['condensation', 'Window condensation', ['yes', 'none'], true, (v) => (v === 'none' ? 'no window condensation' : 'window condensation')],
 ['other', 'Other known cause', ['yes'], true, () => 'other known cause'],
 ['away', 'Nobody home', ['yes'], false, () => 'nobody home'],
 ['shower', 'Whose shower', ['me', 'guest'], true, (v) => (v === 'me' ? 'my shower' : 'guest shower')],

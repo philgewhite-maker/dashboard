@@ -550,7 +550,7 @@ let showerRows = [];
 let showerOpen = false;
 const KEEP_SHOWERS = 150;
 // One-click tags under each shower chart: [kind, value, label, room-specific]. Each covers 30 min before to 2 h after.
-const SHOWER_TAGS = [['door', 'closed', 'Door shut', true], ['door', 'open', 'Door open', true], ['towels', 'towel + mat', 'Towel + mat in', true], ['towels', 'mat', 'Mat in', true], ['towels', 'none', 'Neither in', true], ['window', 'open', 'Window open', true], ['boost', 'on', 'Boost on', false], ['bypass', 'on', 'Bypass on', false], ['steam', 'yes', 'Steam test', true], ['shower', 'me', 'Mine', true]];
+const SHOWER_TAGS = [['door', 'closed', 'Door shut', true], ['door', 'open', 'Door open', true], ['towels', 'towel + mat', 'Towel + mat in', true], ['towels', 'mat', 'Mat in', true], ['towels', 'none', 'Neither in', true], ['window', 'open', 'Window open', true], ['boost', 'on', 'Boost on', false], ['bypass', 'on', 'Bypass on', false], ['wiped', 'yes', 'Wiped down', true], ['steam', 'yes', 'Steam test', true], ['shower', 'me', 'Mine', true]];
 const tagSpan = (at) => [at - 1800e3, at + 7200e3];
 const tagNotes = (e, [kind, value, , roomly]) => notesOver(...tagSpan(e.at), roomly ? e.room : '').filter((n) => n.kind === kind && n.value === value && (!roomly || (n.room || '').toLowerCase() === e.room.toLowerCase()));
 
@@ -665,7 +665,7 @@ function showerSummary(events, hasTag = (e, t) => tagNotes(e, t).length > 0) {
   const tests = events.filter((e) => e.steam), known = events.filter((e) => e.towels);
   const head = sumUp('', tests.length ? tests : known.length ? known : events);
   if (!head) return null;
-  const rows = [['steam', 'yes', 'Steam test'], ['door', 'closed', 'Door shut'], ['door', 'open', 'Door open'], ['towels', 'none', 'No towels'], ['towels', 'mat', 'Mat in'], ['towels', 'towel + mat', 'Towel + mat'], ['window', 'open', 'Window open'], ['boost', 'on', 'Boost on'], ['bypass', 'on', 'Bypass on'], ['shower', 'me', 'Mine']]
+  const rows = [['steam', 'yes', 'Steam test'], ['door', 'closed', 'Door shut'], ['door', 'open', 'Door open'], ['towels', 'none', 'No towels'], ['towels', 'mat', 'Mat in'], ['towels', 'towel + mat', 'Towel + mat'], ['window', 'open', 'Window open'], ['boost', 'on', 'Boost on'], ['bypass', 'on', 'Bypass on'], ['wiped', 'yes', 'Wiped down'], ['shower', 'me', 'Mine']]
     .map(([kind, value, label]) => sumUp(label, events.filter((e) => hasTag(e, SHOWER_TAGS.find((t) => t[0] === kind && t[1] === value))))).filter(Boolean);
   return { ...head, steam: tests.length > 0, known: tests.length > 0 || known.length > 0, rows: [...rows, sumUp('All', events)] };
 }
