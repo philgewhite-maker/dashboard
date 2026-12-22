@@ -35,6 +35,8 @@ const SYNCABLE = [
 // silently stops draining the staging mailbox (9 days unnoticed after the 9 Dec data loss).
 { key: 'agentWriteUrl', label: 'Agent-write URL', domId: 'agent-write-url-input', byDefault: true, followIfEmpty: true },
 { key: 'agentSecret', label: 'Agent-write secret', domId: 'agent-secret-input', secret: true, byDefault: true, followIfEmpty: true },
+// No domId: its box never shows the saved value. Any device can send the prices, so any device may take it.
+{ key: 'directFeedSecret', label: 'Direct booking site feed secret', secret: true, byDefault: true, followIfEmpty: true },
 ];
 const KEYS = new Set(SYNCABLE.map((s) => s.key));
 const OPTED_KEY = 'vaultKeys'; // local setting: which keys this device syncs
