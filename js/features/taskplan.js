@@ -237,7 +237,7 @@ function rowHtml(r) {
       .map((f) => `<div><strong>${LABEL[f] || escapeHtml(f)}:</strong> ${c.op === 'update' ? `<s>${escapeHtml(show(f, task && task[f]))}</s> &rarr; ` : ''}${escapeHtml(show(f, c.set[f]))}</div>`);
   const box = r.state === 'ok' ? `<input type="checkbox" data-tp-tick="${r.i}"${loaded.ticked.has(r.i) ? ' checked' : ''} aria-label="Include ${escapeHtml(title)}">` : '';
   const link = task ? `<span class="inline-goto-link" data-tp-open="${escapeHtml(task.id)}" title="Open the task">open</span>` : '';
-  return `<li style="margin:4px 0;display:flex;gap:8px;align-items:flex-start;">${box}<details style="flex:1;min-width:0;"><summary>${escapeHtml(title)}${r.state === 'skip' ? ` <em>&middot; ${escapeHtml(r.reason)}</em>` : ''}</summary>
+  return `<li style="margin:4px 0;display:flex;gap:8px;align-items:flex-start;">${box}<details style="flex:1;min-width:0;"><summary style="text-transform:none;letter-spacing:normal;font-family:inherit;font-size:14px;">${escapeHtml(title)}${r.state === 'skip' ? ` <em>&middot; ${escapeHtml(r.reason)}</em>` : ''}</summary>
 <div class="settings-note" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 8px;">${c.why ? `<div>${escapeHtml(c.why)}</div>` : ''}${diffs.join('')}${link}</div></details></li>`;
 }
 

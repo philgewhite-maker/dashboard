@@ -143,15 +143,21 @@ function fitsSituation(t, kind, sit) {
 // What has to happen before a deploy step: earlier open steps under the same
 // parent, and open build steps in the same project.
 function prereqsOf(t, byId) {
+  // Said outright (the agent inbox's "First:" line, or a reviewed plan): that alone decides.
+  if (Array.isArray(t.blockedBy)) return t.blockedBy.map((id) => byId.get(id)).filter((s) => s && s.bucket !== 'done');
   const out = [];
+  // A long-lived agent group holds unrelated jobs, so only steps that arrived in the same batch are in order.
+  const parentTask = t.parentId ? byId.get(t.parentId) : null;
+  const batch = (x) => (x.source && x.source.kind === 'claude' ? x.source.label : '');
+  const related = (s) => !(parentTask && parentTask.agentGroupKey) || (!!batch(t) && batch(s) === batch(t));
   if (t.parentId) {
     data.tasks.forEach((s) => {
-      if (s.id !== t.id && s.parentId === t.parentId && s.bucket !== 'done' && (s.createdAt || '') < (t.createdAt || '')) out.push(s);
+      if (s.id !== t.id && s.parentId === t.parentId && s.bucket !== 'done' && (s.createdAt || '') < (t.createdAt || '') && related(s)) out.push(s);
     });
     const parent = byId.get(t.parentId);
     if (parent && parent.parentId) {
       const buildGroup = data.tasks.find((g) => g.parentId === parent.parentId && g.agentGroupKey === BUILD_GROUP_KEY && g.id !== parent.id && g.bucket !== 'done');
-      if (buildGroup) data.tasks.forEach((s) => { if (s.parentId === buildGroup.id && s.bucket !== 'done') out.push(s); });
+      if (buildGroup) data.tasks.forEach((s) => { if (s.parentId === buildGroup.id && s.bucket !== 'done' && related(s)) out.push(s); });
     }
   }
   return out;
@@ -176,7 +182,7 @@ function tasksFor(sitId, maxMins) {
     const kind = kindOf(t, byId);
     if (!fitsSituation(t, kind, sit)) return;
     if (maxMins && !(Number(t.estMins) > 0 && Number(t.estMins) <= maxMins)) return;
-    const prereqs = kind === 'deploy' ? prereqsOf(t, byId) : [];
+    const prereqs = kind === 'deploy' || Array.isArray(t.blockedBy) ? prereqsOf(t, byId) : [];
     rows.push({ t, kind, prereqs, score: score(t, prereqs.length > 0) });
   });
   rows.sort((a, b) => a.score - b.score);

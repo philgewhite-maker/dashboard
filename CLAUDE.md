@@ -307,6 +307,41 @@ task), and to anything already done and verified. When it's unclear which
 side of that line a step falls on, push it: a task they didn't need is
 dismissed in one click, a step that only lived in chat gets lost.
 
+**Every task arrives complete.** The first lines of its `notes` are these labels, one per line, then a blank line, then
+the steps (read by `js/taskbrief.js`; the server refuses a step without the first five once the current
+`agent-write.php` is uploaded, and the inbox shows the owner what is missing until then):
+
+```
+Time: 15 min            2, 5, 15, 30, 60 or 120. Longer than 60: split it
+Kind: deploy            deploy | build | research | admin | call | errand | diy
+Priority: high          urgent | high | normal | low
+Done when: the log's first line says "Agent 1.31 starting"
+Why: Skip to next does nothing until then
+Key: nas-agent-update   the same job always has the same key
+First: web-files        key or title of what must come before it (repeat the line for more)
+```
+
+- **Title:** the machine or place, then a verb and the thing: "NAS: update the home agent". Under 80 characters, no version
+  history, no "Phase 3".
+- **Priority** by what happens if it is not done: `urgent` = data loss, exposure or a real date within a week; `high` = something
+  built does not work until it is done; `normal` = useful; `low` = could be dropped. Most tasks are `normal`.
+- **contexts**, required, from what "What to do now" knows: `Home PC` (also the NAS over SSH and the web host), `Phone`, `Home`,
+  `Office`, `Calls`, `Outdoor errands`, `With Claude`. Never `PC`, `Desktop`, `NAS`, `Mobile` or `Dashboard`: those hid tasks.
+- **link** straight to where it is done. For a panel or setting use
+  `https://philgewhite-maker.github.io/dashboard/#settings:@<element id>` (any tab name, any id): it opens every fold around it.
+  Still name the full menu path in the steps.
+- **due** only for a real date. Never a made-up one.
+- **Commands:** numbered, the machine named, exact, each with what to expect.
+- **One job, one task.** Before pushing, look in `C:\Users\philg\OneDrive\Claude\task-rebaseline\KEYS.md` (outside the repo).
+  Same job: same key, and the open task is updated in place, so never push "deploy agent 1.31" beside "deploy agent 1.30". New job: add its
+  key there in the same turn. Several files for one machine are one task.
+- **Don't push** a "reload every device" step, a check Claude can run, or a step that exists only to confirm the last one: that is its `Done when`.
+- With a `projectKey`, the root node only names the project; its own notes are ignored.
+
+**Changing many existing tasks** is done with a reviewed plan file (Tasks, Lists, "Claude's tasks: export and tidy";
+`js/features/taskplan.js`), never by deleting and re-adding: ids are linked from other records, and the record store refuses
+bulk deletes.
+
 ## Deploy ritual
 
 Every shipped change: bump `sw.js`'s `CACHE_NAME` and `index.html`'s

@@ -19,7 +19,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1093</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1094</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -4553,10 +4553,21 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-q">How do I handle tasks a Claude Code session has proposed?</div>
 <ol class="guide-steps">
 <li>When there are proposals, a panel called <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#agent-inbox-panel">Proposed by Claude</span> appears on Tasks (it is hidden while there are none). Each card shows when it arrived, a title, the project it belongs to (if any), and the tasks it would create with their contexts and due dates.</li>
-<li>Press <strong>Accept</strong> to create them for real, or the &times; to throw the proposal away. Nothing exists as a task until you accept.</li>
+<li>Each task shows its minutes, place and priority, and anything it doesn't say. "(guess)" means the app filled it in.</li>
+<li>A task you already have says so and starts unticked. "Updates" means the open task is changed instead of adding another. Tick or untick any row.</li>
+<li>Press <strong>Accept</strong> to create the ticked ones for real, or the &times; to throw the proposal away. Nothing exists as a task until you accept.</li>
 <li>A project proposal files into your existing project of that name, or creates it the first time. A proposal with no project files its top task under Projects with its steps beneath it.</li>
 </ol>
 <div class="guide-tip">Proposals only arrive if this device has the agent URL and secret saved in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#agent-write-url-input">Settings &rarr; Agent-write channel</span>. Contexts that a proposal names (for example With Claude) are added to your Contexts list if you don't have them yet.</div>
+</div>
+<div class="guide-task">
+<div class="guide-q">How do I tidy the tasks Claude has already added?</div>
+<ol class="guide-steps">
+<li>Open <a href="#tasks:@task-plan-panel">Claude's tasks: export and tidy</a> at the bottom of Lists and press <strong>Export tasks</strong>. It only reads.</li>
+<li>Ask Claude to make a plan from the file, then press <strong>Load a plan or undo file</strong>.</li>
+<li>Look through the list, untick anything you don't want, and press <strong>Apply</strong>. Finished ones move to Done; nothing is deleted.</li>
+<li>To go back, press <strong>Undo the plan</strong>, or load the undo file on another device. Edits you made since are kept.</li>
+</ol>
 </div>
 </details>
 </div>

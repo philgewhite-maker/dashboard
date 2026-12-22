@@ -55,6 +55,18 @@ declare(strict_types=1);
  *     node.contexts -- ["With Claude"] for setup/build steps Claude can do,
  *       ["Mobile"] for things to try on the phone, etc.
  *     Keys are lowercase slugs [a-z0-9-], max 40; use the same ones every time.
+ *
+ *   EVERY TASK SAYS THESE, as the first lines of its notes (read by
+ *   js/taskbrief.js, which has the full list). A step without them is refused
+ *   with 400 and a message naming what is missing:
+ *       Time: 15 min
+ *       Kind: deploy|build|research|admin|call|errand|diy
+ *       Priority: urgent|high|normal|low
+ *       Done when: the check that proves it worked
+ *       Why: what happens if it isn't done
+ *     and optionally  Key: <slug>  (same job, same key: a newer batch updates
+ *     the open task instead of adding another) and  First: <key or title>.
+ *     It also needs a context. Groups, projects and parents of steps are exempt.
  *   POST {rev, action:"consume", field:"agentInbox", ids:[...]}
  *
  * Upload next to sync.php (cPanel -> File Manager), generate a secret
@@ -310,6 +322,33 @@ function validate_proposal_nodes($nodes): array {
     return $clean;
 }
 
+// What each step leaves out. Mirrors js/taskbrief.js: labelled lines count only
+// at the top of the notes. Returns lines like '"Upload x": no Time, no Why'.
+function missing_details(array $nodes, bool $hasProject): array {
+    $parents = [];
+    foreach ($nodes as $n) if ($n['parentTempId'] !== null) $parents[$n['parentTempId']] = true;
+    $out = [];
+    foreach ($nodes as $n) {
+        $single = count($nodes) === 1;
+        if (isset($parents[$n['tempId']]) || ($n['groupKey'] !== '' && !$single) || ($hasProject && $n['parentTempId'] === null && !$single)) continue;
+        $have = [];
+        foreach (preg_split('/\r\n|\n|\r/', $n['notes']) as $line) {
+            if (trim($line) === '') continue;
+            if (!preg_match('/^\s*(time|kind|priority|key|first|done when|why)\s*:\s*(.+?)\s*$/i', $line, $m)) break;
+            $have[strtolower($m[1])] = strtolower($m[2]);
+        }
+        $gaps = [];
+        if (!preg_match('/[1-9]/', $have['time'] ?? '')) $gaps[] = 'Time';
+        if (!in_array($have['kind'] ?? '', ['deploy', 'build', 'research', 'admin', 'call', 'errand', 'diy'], true)) $gaps[] = 'Kind';
+        if (!in_array($have['priority'] ?? '', ['urgent', 'high', 'normal', 'low'], true)) $gaps[] = 'Priority';
+        if (($have['done when'] ?? '') === '') $gaps[] = 'Done when';
+        if (($have['why'] ?? '') === '') $gaps[] = 'Why';
+        if (count(array_filter($n['contexts'], fn($c) => trim($c) !== '')) === 0) $gaps[] = 'a context';
+        if ($gaps) $out[] = '"' . mb_substr($n['title'], 0, 80) . '": no ' . implode(', no ', $gaps);
+    }
+    return $out;
+}
+
 // ---- Request handling ----------------------------------------------------
 
 $rawBody = file_get_contents('php://input') ?: '';
@@ -399,6 +438,15 @@ if ($action === 'replace' && $field === 'claudeSubscriptionUsage') {
         fail(400, 'value must be {label, nodes:[...]}.');
     }
     $cleanNodes = validate_proposal_nodes($value['nodes']); // fails the request itself on any problem
+    $gaps = missing_details($cleanNodes, clean_key($value['projectKey'] ?? null) !== '');
+    $label = trim((string) ($value['label'] ?? ''));
+    $waiting = array_filter($current['agentInbox'], function ($e) use ($label) { return $label !== '' && strcasecmp(trim((string) ($e['label'] ?? '')), $label) === 0; });
+    if ($gaps || $waiting) {
+        flock($lock, LOCK_UN); fclose($lock);
+        audit_log($LOG_FILE, $action, $field, false, $current['rev'], $gaps ? 'missing details' : 'same label waiting');
+        if ($waiting) fail(400, 'A batch called "' . $label . '" is already waiting in the inbox. Nothing was added.');
+        fail(400, 'Nothing was added. Start each task\'s notes with Time, Kind, Priority, Done when and Why lines, and give it a context (see the top of server/agent-write.php). ' . implode('; ', $gaps));
+    }
     $id = bin2hex(random_bytes(8)); // 16 hex chars -- a different length from both uid()'s format and files.php's 32-hex ids, so an id's shape alone says which system minted it
     $entry = [
         'id' => $id,
