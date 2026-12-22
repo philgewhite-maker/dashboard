@@ -1,18 +1,22 @@
-// Sends the direct booking site what each room asks for: nightly prices, stay rules, Airbnb fees and discounts, and the
-// latest projection of the free nights. Off until switched on in Settings -> Direct booking site. It runs here, in a
-// signed-in dashboard, because only that can read the encrypted data. No guest, stay, account or message is sent.
+// Sends the direct booking site what each room asks for: nightly prices, stay rules, Airbnb fees and discounts, and
+// which free nights are quiet with the lowest price worth taking. Off until switched on in Settings -> Direct booking
+// site. It runs here, in a signed-in dashboard, because only that can read the encrypted data. The model's chances and
+// expected income stay here (quietNights); no guest, stay, account or message is sent either. The site keeps the feed
+// encrypted under a key of its own, never the dashboard's.
 // The site checks and stores it (src/Feed.php there); one feed replaces the last.
 //
 // data.prefs.directFeed = { on, url }. The secret is a device setting, carried between devices only encrypted
 // (js/settingsvault.js), so it is never in a backup. The last result is kept per device (localStorage).
 import { data, queueSave, getLocalSettings, setLocalSetting } from '../state.js';
-import { escapeHtml, todayStr } from '../utils.js';
+import { escapeHtml, todayStr, dateStrAdd } from '../utils.js';
 import { recordSyncHealth } from '../sync/recordsync.js';
 
 const LAST_LS = 'direct-feed-last'; // { at, sig, ok, text }
 const CHECK_MS = 5 * 60 * 1000;
 const RESEND_MS = 20 * 3600 * 1000; // unchanged prices still go daily, so the site knows they are current
 const FRESH_MS = 15 * 60 * 1000;
+const QUIET_BELOW = 0.5; // a night with at most this chance of booking is quiet
+const MARGIN = 1.1; // a lower price must beat the night's expected income by this
 const startedAt = Date.now();
 let sending = null;
 
@@ -41,27 +45,42 @@ function termsFor({ keys, room, settings }) {
   return out;
 }
 
+// One room's quiet nights: { date, floor }, floor = the lowest price worth taking, null when that is no lower than the
+// asking price or no price is known. Worked out here so the chance and income behind it never leave. The floor is
+// never below half the asking price and goes up to the next 5, so for most quiet nights it says nothing about income.
+// (The site never offers below about 0.6 of the asking price, or 0.55 in its one reminder, so nothing is lost.)
+function quietNights(voids, prices) {
+  const out = [];
+  voids.forEach((v) => (v.nightProb || []).forEach((prob, i) => {
+    const income = (v.nightIncome || [])[i];
+    if (!has(prob) || !has(income) || Number(prob) > QUIET_BELOW) return;
+    const date = dateStrAdd(v.from, i);
+    const ask = Number(prices.get(date)) || 0;
+    const floor = Math.ceil(Math.max(Number(income) * MARGIN, ask / 2) / 5) * 5;
+    out.push({ date, floor: ask > 0 && floor < ask ? floor : null });
+  }));
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
 // Pure: the feed for these records. rooms = evaluatorRooms(); projection = latestProjection() or null.
 function buildFeed({ ledger, listings, rooms, projection, settings = {}, today, now = new Date() }) {
   const byId = new Map((listings || []).map((l) => [String(l.id), l]));
   return {
-    v: 1,
+    v: 2,
     madeAt: now.toISOString(),
     projectedAt: projection ? projection.madeAt : null,
     rooms: rooms.map((room) => {
       const nums = room.listingIds.map((id) => [String(id), airbnbNumber(byId.get(String(id)))]).filter(([, n]) => n);
+      const days = (ledger || []).filter((r) => r.roomKey === room.key && r.date >= today).sort((a, b) => a.date.localeCompare(b.date));
+      const ofRoom = (list) => ((projection && list) || []).filter((v) => v.roomKey === room.key);
       return {
         key: room.key,
         airbnbIds: nums.map(([, n]) => n),
         terms: Object.fromEntries(nums.map(([id, n]) => [n, termsFor({ keys: [id, n], room, settings })])),
-        days: (ledger || []).filter((r) => r.roomKey === room.key && r.date >= today)
-          .sort((a, b) => a.date.localeCompare(b.date))
-          .map((r) => ({ date: r.date, price1: r.price, minStay: r.minStay, maxStay: r.maxStay, override: r.override || 'none' })),
-        voids: ((projection && projection.voids) || []).filter((v) => v.roomKey === room.key).map((v) => {
-          const dead = (projection.deadVoids || []).find((d) => d.roomKey === v.roomKey && d.from === v.from && d.to === v.to);
-          return { from: v.from, to: v.to, open: !!v.open, nightProb: v.nightProb, nightIncome: v.nightIncome,
-            best: dead && dead.best ? { pct: dead.best.pct, minNights: dead.best.minNights } : null };
-        }),
+        days: days.map((r) => ({ date: r.date, price1: r.price, minStay: r.minStay, maxStay: r.maxStay, override: r.override || 'none' })),
+        projectedTo: projection ? projection.to : null,
+        quiet: quietNights(ofRoom(projection && projection.voids), new Map(days.map((r) => [r.date, r.price]))).filter((n) => n.date >= today),
+        fixes: ofRoom(projection && projection.deadVoids).filter((d) => d.best).map((d) => ({ from: d.from, to: d.to, minNights: d.best.minNights, pct: d.best.pct })),
       };
     }),
   };
@@ -152,9 +171,10 @@ async function renderDirectFeedSettings() {
   const c = config();
   const saved = await readSecret();
   el.innerHTML = `<label class="be-set-row" style="cursor:pointer;"><input type="checkbox" id="direct-feed-on"${c.on ? ' checked' : ''}> <strong>Send prices to the direct booking site</strong></label>
-<div class="settings-note" style="margin:6px 0;">While this is on, these can be read on the web host that runs the site. They are not encrypted there:
-<ul style="margin:4px 0 4px 18px;padding:0;"><li>each room's asking price, minimum and maximum stay and closed nights</li><li>its Airbnb listing number, cleaning fee, extra guest fee and discounts</li><li>each free night's chance of being booked and expected income</li></ul>
-Never sent: guests, stays, messages, accounts, or the sync secret and encryption key.</div>
+<div class="settings-note" style="margin:6px 0;">Sent while this is on:
+<ul style="margin:4px 0 4px 18px;padding:0;"><li>each room's asking price, minimum and maximum stay and closed nights</li><li>its Airbnb listing number, cleaning fee, extra guest fee and discounts</li><li>which free nights are quiet, a rounded lowest price for each, and the model's best fix for empty gaps</li></ul>
+Never sent: chances of booking, expected income, guests, stays, messages, accounts, or the sync secret and encryption key.
+<details style="margin-top:6px;"><summary style="cursor:pointer;">Who could read it</summary>The site keeps it encrypted, under its own key in its config file. A copied database or backup without that file shows nothing. The site has to decrypt it to quote, so anyone who controls the whole web host could read it. A lowest price still hints at what a night is worth.</details></div>
 <label for="direct-feed-url" style="font-size:13px;font-weight:500;display:block;margin:10px 0 6px;">Site address</label>
 <input type="text" inputmode="url" autocomplete="off" id="direct-feed-url" class="settings-input" placeholder="https://rooms.example.com" value="${escapeHtml(c.url || '')}">
 <label for="direct-feed-secret" style="font-size:13px;font-weight:500;display:block;margin:10px 0 6px;">Feed secret</label>
@@ -206,4 +226,4 @@ function initDirectFeed() {
   setInterval(check, CHECK_MS);
 }
 
-export { initDirectFeed, renderDirectFeedSettings, runDirectFeed, buildFeed, termsFor, feedUrl };
+export { initDirectFeed, renderDirectFeedSettings, runDirectFeed, buildFeed, quietNights, termsFor, feedUrl };
