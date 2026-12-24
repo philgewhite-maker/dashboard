@@ -93,7 +93,7 @@ const RULES = [
 { id: 'leave', keys: ['trips', 'leaveYears'], panels: ['#leave-panel'], render: renderLeave },
 { id: 'connections', keys: ['connections', 'trips', 'plannerEntries'], panels: ['#connections-panel'], render: renderConnections, heavy: true },
 { id: 'overview', keys: ['connections'], panels: ['#overview-panel'], render: renderOverview, heavy: true },
-{ id: 'family', keys: ['connections', 'trips'], panels: ['#family-panel'], render: renderFamily },
+{ id: 'family', keys: ['connections', 'trips', 'kindleBooks'], panels: ['#family-panel'], render: renderFamily },
 { id: 'calendars', keys: ['calendars'], panels: ['#calendars-panel'], render: renderCalendars },
 // Panels that only renderAll() used to redraw (added for targeted remote redraws, PERF-PLAN C8).
 { id: 'habits', keys: ['habits'], panels: ['#habits-list'], render: renderHabits },
@@ -112,7 +112,7 @@ const RULES = [
 { id: 'ap-orders', keys: ['apOrders', 'tasks'], panels: ['#ap-orders-list'], render: renderApOrders },
 { id: 'tag-cleanup', keys: ['connections', 'flagRules'], panels: ['#tag-cleanup'], render: renderTagCleanup, heavy: true },
 { id: 'telegram-family', keys: ['telegramThreads', 'telegramUnclaimed', 'connections', 'trips', 'tasks'], panels: ['#telegramfamily-body'], render: renderTelegramFamily },
-{ id: 'books', keys: ['books', 'kindleBooks', 'connections', 'mediaItems'], panels: ['#books-list'], render: renderBooks },
+{ id: 'books', keys: ['books', 'kindleBooks', 'connections', 'mediaItems'], panels: ['#books-list', '#books-links'], render: renderBooks },
 { id: 'school-calendar', keys: ['schoolCalendarUpdates'], panels: ['#school-calendar-list'], render: renderSchoolCalendar },
 { id: 'shopping', keys: ['tasks', 'inventory', 'setCompletionFinds', 'cashbackTracked', 'ebayResaleEstimates', 'connections'], panels: ['#shopping-lists', '#inventory-list'], render: refreshShopping, heavy: true },
 { id: 'day-queue', keys: ['dayQueue', 'connections'], panels: ['#day-queue-content'], render: renderDayQueue, heavy: true },

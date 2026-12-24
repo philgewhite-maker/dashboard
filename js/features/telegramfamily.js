@@ -21,6 +21,7 @@ import { data, queueSave, blankConnection, blankTelegramThread, getLocalSettings
 import { escapeHtml, scrollAndFlash, TELEGRAM_BOT_LINK_HTML } from '../utils.js';
 import { connectionPickerHtml, connectionPickerNewRowHtml } from '../recordpicker.js';
 import { parseBookMessage } from '../bookask.js';
+import { routeOf, openLinkRequest } from '../bookroute.js';
 import { bookChipHtml, bindBookChips, findOnShelf, markShelfRead } from './books.js';
 
 function familyConnections() {
@@ -108,14 +109,31 @@ queueSave();
 return thread;
 }
 
+// A message you wrote and pressed Send on, with no answer expected: kept in the history, not left "awaiting reply".
+async function tellFamily(connectionId, text) {
+const conn = data.connections.find((c) => c.id === connectionId);
+if (!conn || !conn.telegramChatId) throw new Error('That person has no linked Telegram chat yet.');
+await botRequest('POST', '?action=send', { chatId: conn.telegramChatId, text });
+data.telegramThreads.push(blankTelegramThread({ connectionId, question: text, status: 'resolved', resolvedAt: new Date().toISOString() }));
+queueSave();
+}
+
 // The same id on every device, so two that file one message at the same moment end up with one record.
 const messageId = (entry) => `tg-${String(entry.chatId).slice(-5)}-${Date.parse(entry.receivedAt) || entry.receivedAt}`;
 
 // "Can I have Holes on my Kindle?" goes straight onto the Kindle requests, where it waits to be found and sent.
-// Only a plain request is taken; one already on the Kindle stays in the replies, which say so. True if logged.
+// Someone whose books come as PDF links (their "Books come" setting) gets a link request instead, and someone with no
+// setting and no Kindle is left for you to decide. Only a plain request is taken; one already on the Kindle stays in the replies, which say so. True if logged.
 async function logBookRequest(conn, entry) {
 const ask = parseBookMessage(entry.text);
 if (!ask || ask.kind !== 'request') return false;
+const route = routeOf(conn);
+if (!route) return false;
+if (route === 'pdf-link') {
+if (!openLinkRequest(conn.id, ask.title)) await logLinkRequest(conn, messageId(entry), entry, ask);
+fileAsDone(conn, entry);
+return true;
+}
 const [{ addKindleRequest }, { onAKindle, sameBook }, { nextInSeries }] = await Promise.all([import('./kindle.js'), import('../kindlematch.js'), import('./books.js')]);
 let want = ask;
 if (ask.next) {
@@ -124,16 +142,23 @@ if (next?.held) return false;
 if (next) want = { ...ask, ...next };
 }
 if (onAKindle().some((k) => sameBook(want, k))) return false;
-if (!(data.kindleBooks || []).some((k) => k.status === 'requested' && sameBook(want, k))) {
+if (!(data.kindleBooks || []).some((k) => k.supply !== 'pdf-link' && k.status === 'requested' && sameBook(want, k))) {
 addKindleRequest({
 id: `kb-${messageId(entry)}`, title: want.title, author: want.author || '', series: want.series || '', seriesOrder: want.seriesOrder || '',
-...(conn.kindleEmail ? { forId: conn.id } : {}), requestedById: conn.id, requestedAt: entry.receivedAt.slice(0, 10), source: 'message', notes: entry.text,
+forId: conn.id, requestedById: conn.id, requestedAt: entry.receivedAt.slice(0, 10), source: 'message', notes: entry.text,
 });
 }
-data.telegramThreads.push(blankTelegramThread({
+fileAsDone(conn, entry);
+return true;
+}
+
+const fileAsDone = (conn, entry) => data.telegramThreads.push(blankTelegramThread({
 id: messageId(entry), connectionId: conn.id, status: 'resolved', replyText: entry.text, repliedAt: entry.receivedAt, sentAt: entry.receivedAt, resolvedAt: new Date().toISOString(),
 }));
-return true;
+
+async function logLinkRequest(conn, msgId, entry, said) {
+const { addLinkRequest } = await import('./booklinks.js');
+return addLinkRequest(conn.id, { id: `kb-${msgId}`, title: said.title, author: said.author || '', requestedAt: String(entry.receivedAt || '').slice(0, 10), source: 'message', notes: entry.text });
 }
 
 // Absorbs new entries from the bot's append-only inbox log (GET, no
@@ -325,7 +350,7 @@ ${t.question ? `<div class="alloc-notes">Asked: ${escapeHtml(t.question)}</div>`
 ${bookLineHtml(t)}
 <div class="alloc-controls">
 <button class="add-btn" type="button" data-telegramfamily-resolve="${t.id}">Mark resolved</button>
-<button class="add-btn" type="button" data-telegramfamily-kindle="${t.id}" title="Their message is a book they want: add it to the Kindle requests">&#128241; Kindle request</button>
+<button class="add-btn" type="button" data-telegramfamily-kindle="${t.id}" title="Their message is a book they want: log it">&#128214; Book request${conn && routeOf(conn) === 'pdf-link' ? ' (PDF link)' : ' (Kindle)'}</button>
 <button class="add-btn" type="button" data-telegramfamily-media="${t.id}" title="Their message is a film/series/album they want — add it to the Media tab's list, crediting them">&#127916; Watch/listen list</button>
 </div>
 </div>`;
@@ -456,8 +481,10 @@ const t = data.telegramThreads.find((x) => x.id === btn.dataset.telegramfamilyKi
 const text = (t?.replyText || '').trim().split('\n')[0].slice(0, 120);
 if (!text) return;
 const said = parseBookMessage(text) || { title: text, author: '' };
-const [{ addKindleRequest, revealKindleBook }, { switchTab }] = await Promise.all([import('./kindle.js'), import('../tabs.js')]);
-const b = addKindleRequest({ id: `kb-${t.id}`, title: said.title, author: said.author, requestedById: t.connectionId, requestedAt: (t.repliedAt || '').slice(0, 10), source: 'message', notes: t.replyText });
+const conn = data.connections.find((c) => c.id === t.connectionId);
+const pdf = conn && routeOf(conn) === 'pdf-link';
+const [{ logAndPrepare, revealKindleBook }, { switchTab }] = await Promise.all([import('./kindle.js'), import('../tabs.js')]);
+const b = pdf ? await logLinkRequest(conn, t.id, { receivedAt: t.repliedAt, text: t.replyText }, said) : logAndPrepare({ id: `kb-${t.id}`, ...(conn && routeOf(conn) === 'kindle' ? { forId: conn.id } : {}), title: said.title, author: said.author, requestedById: t.connectionId, requestedAt: (t.repliedAt || '').slice(0, 10), source: 'message', notes: t.replyText });
 settle(t);
 switchTab('media');
 revealKindleBook(b.id);
@@ -546,4 +573,4 @@ await pollTelegramInbox();
 startPolling();
 }
 
-export { initTelegramFamily, renderTelegramFamily, askQuestion, pollTelegramInbox, sendDocument };
+export { initTelegramFamily, renderTelegramFamily, askQuestion, tellFamily, pollTelegramInbox, sendDocument };

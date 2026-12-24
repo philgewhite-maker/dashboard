@@ -17,7 +17,7 @@ const PACE_MS = 1200;
 const NOT_A_BOOK = /^(index|read ?me|cover|contents|catalogue|sample|test|untitled|unknown|notes?|metadata)$/;
 
 const ui = { open: false, busy: '', armed: false };
-const kindle = () => data.kindleBooks || [];
+const kindle = () => (data.kindleBooks || []).filter((k) => k.supply !== 'pdf-link'); // those titles were typed by a person
 const all = () => [...(data.books || []), ...kindle()];
 const settled = (r) => ['you', 'undone'].includes(r.tidied?.by);
 const fromFile = (r) => r.source === 'preload';

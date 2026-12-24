@@ -69,6 +69,7 @@ import { initMedia } from './features/media.js';
 import { initMediaRecs } from './features/mediarecs.js';
 import { initKindle } from './features/kindle.js';
 import { initFamily } from './features/family.js';
+import { initBooks } from './features/books.js';
 import { initVoiceCapture } from './features/voicecapture.js';
 import { initTravel } from './features/travel.js';
 import { initMarriottAvailability } from './features/marriottavailability.js';
@@ -198,9 +199,15 @@ document.addEventListener('tabshown', updateTabBarHeightVar);
 // before).
 // Opens every fold around an element and scrolls to it: #<tab>:@<element id>, so a task's link can point at
 // one exact setting or panel.
+// A panel may have moved since a link to it was written or saved: go to the tab it is on now.
+const goHome = (target) => {
+const home = target.closest('[data-tab]')?.dataset.tab;
+if (home && !target.offsetParent && location.hash.slice(1) !== home) switchTab(home);
+};
 const goToAnchor = (id) => {
 const target = document.getElementById(id);
 if (!target) return;
+goHome(target);
 for (let node = target.closest('details'); node; node = node.parentElement?.closest('details') ?? null) node.setAttribute('open', '');
 scrollAndFlash(`#${CSS.escape(id)}`);
 };
@@ -223,6 +230,7 @@ if (targetSelector) {
 setTimeout(() => {
 const target = document.querySelector(targetSelector);
 if (!target) return;
+goHome(target);
 let node = target.closest('details');
 while (node) {
 node.setAttribute('open', '');
@@ -391,6 +399,7 @@ initReadingList();
 initMedia();
 initMediaRecs();
 initKindle();
+initBooks();
 initFamily();
 initVoiceCapture();
 initTravel();

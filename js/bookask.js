@@ -45,12 +45,22 @@ function parseBookMessage(raw) {
     if (onKindle) wanted = onKindle[1];
     else if (/^(?:the book|a book called|book called) \S/i.test(core)) wanted = core.replace(/^a book called/i, 'the book');
     else if (/^(?:the )?next .+ book\b/i.test(core)) wanted = core;
+    // "the Organic Chemistry textbook", "a textbook called X". "The PDF of ..." could be anything, so that isn't enough.
+    else if (/\btextbook\b/i.test(core)) wanted = core.replace(/^(?:the|a|my) /i, '').replace(/^textbook(?: called| named| for)? /i, '').replace(/(?: textbook)(?= by |[\s,.!?]|$).*?(?= by |$)/i, '');
     else if (/^i\b.*\bto read\b/i.test(said) || /^i\b/i.test(said) && /^read /i.test(rest)) wanted = core;
   }
   const got = titleAndAuthor(wanted);
-  if (!got.title || /^(?:a|an|any|some|another|new|it|this|that|one|my|the|more)?\s*(?:(?:new|good|more)\b\s*)?(?:books?|kindle|it|one)?$/i.test(got.title)) return null;
+  if (!got.title || /^(?:a|an|any|some|another|new|it|this|that|one|my|the|more)?\s*(?:(?:new|good|more)\b\s*)?(?:(?:text)?books?|kindle|it|one)?$/i.test(got.title)) return null;
   const next = got.title.match(/^(?:the )?next (.+?)(?: one| book)?$/i);
   return { kind: 'request', ...got, ...(next ? { next: next[1] } : {}) };
 }
 
-export { parseBookMessage };
+// A title typed into the Log box: kept as typed, only "by Someone" is split off. ("The Book Thief" and "Stand by Me" are titles.)
+function typedBook(raw) {
+  const t = String(raw || '').replace(/\s+/g, ' ').trim();
+  const m = t.match(/^(.+) by ([\p{L}][\p{L}.'\u2019 -]+)$/iu);
+  if (!m || /^(?:me|you|night|day|numbers|one|side|sea|design|heart)$/i.test(m[2]) || m[1].toLowerCase().endsWith(m[2].toLowerCase())) return { title: t, author: '' };
+  return { title: m[1].trim(), author: m[2].trim() };
+}
+
+export { parseBookMessage, typedBook };

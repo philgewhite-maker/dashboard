@@ -23,15 +23,19 @@
 import { data, queueSave, currentAge, blankConnection } from '../state.js';
 import { escapeHtml, avatarHtml, hydratePhotoBackgrounds, bindBackdropClose } from '../utils.js';
 import { photoDelete } from '../db.js';
-import { initBooks, renderBooks } from './books.js';
+import { ROUTES, routeOf, linkRequests } from '../bookroute.js';
 import { initSchoolCalendar, renderSchoolCalendar } from './schoolcalendar.js';
 
 function kidCardHtml(c) {
 const age = currentAge(c);
+const route = routeOf(c);
+const asks = (route === 'pdf-link' ? linkRequests() : (data.kindleBooks || []).filter((k) => k.supply !== 'pdf-link')).filter((k) => k.forId === c.id && (k.status === 'requested' || k.status === 'ready')).length;
+const books = asks ? `<span class="inline-goto-link" data-goto-tab="media" data-goto-target="${route === 'pdf-link' ? '#books-links' : '#kindle-panel'}">${asks} book request${asks === 1 ? '' : 's'}</span>` : '';
 return `<div class="mail-row" data-family-kid-row="${c.id}">
 ${avatarHtml(c.photoId, c.name, 'sm')}
 <span class="mail-subject">${escapeHtml(c.name)}</span>
 ${age ? `<span class="settings-note" style="margin:0;">${age.value} yrs</span>` : `<span class="settings-note" style="margin:0;">No date of birth set</span>`}
+${books}
 <button type="button" class="sync-btn sm book-inline-btn" data-family-edit="${c.id}">Edit</button>
 </div>`;
 }
@@ -48,6 +52,7 @@ dialog.innerHTML = `<div class="mail-view-card" style="max-width:360px;">
 <label style="font-size:12px;display:block;margin-bottom:6px;">Date of birth <span class="settings-note" style="display:inline;margin:0;">(what "next to read" matches age against)</span><input type="date" class="tag-add-input" data-kid-field="dob" value="${escapeHtml(existing?.dob || '')}" style="width:100%;display:block;"></label>
 <label style="font-size:12px;display:block;margin-bottom:6px;">Email <span class="settings-note" style="display:inline;margin:0;">(where reports like the owner statement are sent)</span><input type="email" autocomplete="off" class="tag-add-input" data-kid-field="email" value="${escapeHtml(existing?.email || '')}" style="width:100%;display:block;"></label>
 <label style="font-size:12px;display:block;margin-bottom:6px;">Send-to-Kindle email <span class="settings-note" style="display:inline;margin:0;">(ends @kindle.com; books from Media &rarr; Kindle books go here)</span><input type="email" autocomplete="off" class="tag-add-input" data-kid-field="kindleEmail" value="${escapeHtml(existing?.kindleEmail || '')}" style="width:100%;display:block;"></label>
+<label style="font-size:12px;display:block;margin-bottom:6px;">Books come<select class="tag-add-input" data-kid-field="bookRoute" style="width:100%;display:block;">${ROUTES.map(([v, l]) => `<option value="${v}"${v === routeOf(existing) ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
 <div class="mail-view-actions">
 ${existing ? '<button class="sync-btn sm" type="button" data-kid-remove title="Delete this family member">Remove</button>' : ''}
 <button class="sync-btn sm" type="button" data-kid-cancel>Cancel</button>
@@ -88,18 +93,21 @@ const name = dialog.querySelector('[data-kid-field="name"]').value.trim();
 const dob = dialog.querySelector('[data-kid-field="dob"]').value.trim();
 const email = dialog.querySelector('[data-kid-field="email"]').value.trim();
 const kindleEmail = dialog.querySelector('[data-kid-field="kindleEmail"]').value.trim();
+const bookRoute = dialog.querySelector('[data-kid-field="bookRoute"]').value;
 if (!name) return;
 if (existing) {
 existing.name = name;
 existing.dob = dob;
 existing.email = email;
 existing.kindleEmail = kindleEmail;
+existing.bookRoute = bookRoute;
 } else {
-data.connections.push({ ...blankConnection({ name, dob, email, isFamily: true }), kindleEmail });
+data.connections.push({ ...blankConnection({ name, dob, email, isFamily: true }), kindleEmail, bookRoute });
 }
 queueSave();
 renderFamily();
 import('./kindle.js').then((m) => m.renderKindle()).catch(() => {});
+import('./booklinks.js').then((m) => m.renderBookLinks()).catch(() => {});
 close();
 });
 }
@@ -121,12 +129,10 @@ btn.addEventListener('click', () => openKidDialog(btn.dataset.familyEdit));
 const addBtn = document.getElementById('family-add-kid-btn');
 if (addBtn) addBtn.addEventListener('click', () => openKidDialog(null));
 }
-renderBooks();
 renderSchoolCalendar();
 }
 
 function initFamily() {
-initBooks();
 initSchoolCalendar();
 renderFamily();
 }

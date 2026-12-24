@@ -2359,7 +2359,7 @@ foundAt: new Date().toISOString(), dismissed: false,
 };
 }
 
-// A physical book on the Family tab's shelf. `holderId` deliberately
+// A physical book on the Media tab's shelf. `holderId` deliberately
 // means exactly what it means on blankInventoryItem above -- blank is
 // "at your home", set is "given permanently to that connection" -- the
 // same question ("who has this physical thing"), so it gets the same
@@ -2697,6 +2697,7 @@ importIgnored: [],
 isFamily: false,
 // A family member's Send-to-Kindle address (kindle.js): where Media -> Kindle books emails their books.
 kindleEmail: '',
+bookRoute: '', // how they get books: '' (a Kindle if there is an address above) | 'kindle' | 'pdf-link' (js/bookroute.js)
 telegramChatId: '', // learned the first time this person messages the bot -- see data.telegramUnclaimed
 telegramUsername: '', // optional, entered by hand -- purely a label, chat id is what actually addresses them
 ...Object.fromEntries(TAG_FIELDS.map((t) => [t.field, []])),

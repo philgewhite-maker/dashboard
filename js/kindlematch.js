@@ -1,4 +1,4 @@
-// Which physical book (data.books, Family shelf) and which Kindle book (data.kindleBooks, Media) are the same book.
+// Which physical book (data.books, the shelf) and which Kindle book (data.kindleBooks) are the same book.
 // Nothing is stored: the two lists are matched by title and author each time, so correcting a title fixes the link.
 import { data } from './state.js';
 import { escapeHtml } from './utils.js';

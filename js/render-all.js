@@ -108,7 +108,7 @@ const RENDERERS = [
   [renderTaskBatches, 'overview'],
   [renderTicker, null],
   [renderLeave, 'travel'],
-  [renderBooks, 'family'],
+  [renderBooks, 'media'],
   [renderSchoolCalendar, 'family'],
   [refreshShopping, 'shopping'],
 ];

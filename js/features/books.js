@@ -1,4 +1,4 @@
-// Physical books on the Family tab's shelf. Mostly bought for the youngest
+// Physical books on the Media tab's shelf. Mostly bought for the youngest
 // (lives away) but shared across the three kids -- the real question
 // this exists to answer is "what's read, what fits her age right now,
 // what should I pack for the next visit" without walking over to the
@@ -9,6 +9,8 @@
 // blankInventoryItem's own holderId meaning exactly (shopping.js's AP
 // inventory): blank is "at your home", set is "given permanently to
 // that connection" -- same question, same answer shape.
+import { byLink } from '../bookroute.js';
+import { initBookLinks, renderBookLinks } from './booklinks.js';
 import { safeHref } from '../utils.js';
 import { data, queueSave, blankBookItem, currentAge } from '../state.js';
 import { escapeHtml, affiliateLink, scrollAndFlash, hydratePhotoBackgrounds, splitCsvLine, todayStr, MISSING_KEY_LINK_HTML, bindBackdropClose } from '../utils.js';
@@ -218,7 +220,7 @@ document.addEventListener('click', async (e) => {
 const chip = e.target.closest('[data-open-book]');
 if (!chip) return;
 const { switchTab } = await import('../tabs.js');
-switchTab('family');
+switchTab('media');
 revealBookItem(chip.dataset.openBook);
 });
 }
@@ -788,7 +790,7 @@ if (!el) return;
 const mine = ++nextWanted;
 if (!el.offsetParent) return;
 const done = bookGroups().filter((g) => g.series && g.allRead).map((g) => ({ g, at: g.items.map((b) => b.readAt || '').sort().pop() || '' })).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 3);
-const asked = matcher((data.kindleBooks || []).filter((k) => k.status !== 'dropped'));
+const asked = matcher((data.kindleBooks || []).filter((k) => k.status !== 'dropped' && !byLink(k)));
 const found = [];
 for (const { g } of done) {
 const next = await nextInSeries(g.series).catch(() => null);
@@ -846,6 +848,7 @@ ${pick('copy', formatFilter, [['all', 'Any copy'], ['paper', 'Hard copy'], ['kin
 function renderBooks() {
 const el = document.getElementById('books-list');
 if (!el) return;
+renderBookLinks();
 shelfNow = null;
 renderNextToRead();
 bindTidy(() => { renderBooks(); import('./kindle.js').then((m) => m.renderKindle()); });
@@ -986,7 +989,7 @@ function initBooks() {
 bindBookChips();
 const search = document.getElementById('books-search');
 let typing = null;
-document.addEventListener('tabshown', (e) => { if (e.detail.tab === 'family') { renderNextToGet(); tidySoon(renderBooks); } });
+document.addEventListener('tabshown', (e) => { if (e.detail.tab === 'media') { renderNextToGet(); tidySoon(renderBooks); } });
 if (search) search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { query = search.value.trim(); limit = PAGE; renderBooks(); }, 150); });
 const addBtn = document.getElementById('books-add-btn');
 if (addBtn) addBtn.addEventListener('click', () => openBookDialog());
@@ -1010,6 +1013,7 @@ const file = e.target.files[0];
 if (file) handleCsvFile(file);
 e.target.value = '';
 });
+initBookLinks();
 renderBooks();
 }
 

@@ -217,7 +217,7 @@ return `<span class="task-context media-id-chip unset" data-media-id="${item.id}
 return [...have.map((k) => chip(k, true)), ...offered.map((k) => chip(k, false))].join('');
 }
 
-// A book-kind want's path onto the Family tab's shelf -- addBookFromMediaItem
+// A book-kind want's path onto the Books shelf -- addBookFromMediaItem
 // (books.js) carries title/creator/imageUrl/link across, same shape
 // shopping.js's offerToRecordOwned already uses for AP wants. Once it's
 // flowed across, the record-reference rule applies going the OTHER way
@@ -229,7 +229,7 @@ function bookLinkHtml(item) {
 if (item.kind !== 'book') return '';
 const book = (data.books || []).find((b) => b.fromMediaId === item.id);
 if (book) return `<span class="task-chip" data-open-book="${escapeHtml(book.id)}">&#128214; On your shelf</span>`;
-return `<button class="mini-task-btn" type="button" data-media-add-book="${item.id}" title="Add this to your physical Books inventory on the Family tab">&#128214; Add to Books</button>`;
+return `<button class="mini-task-btn" type="button" data-media-add-book="${item.id}" title="Add this to your shelf in Books, on this tab">&#128214; Add to Books</button>`;
 }
 
 // The row while it is being edited: the fields a wrong lookup or a wrong

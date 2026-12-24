@@ -18,6 +18,7 @@ import { connectionPickerHtml, bindConnPickers, setConnPickerValue } from '../re
 import { connectionChipHtml, bindConnectionChips } from './connections.js';
 import { bookChipHtml, bindBookChips } from './books.js';
 import { hardCopies, sameBook, titleKey } from '../kindlematch.js';
+import { routeOf, byLink } from '../bookroute.js';
 import { tidyBooks, tidyAuthor, authorKey, seriesKey } from '../booktitle.js';
 import { tidySoon, tidyTitles, toCheck, openKindleEdit, bookListsHtml } from './booktidy.js';
 import { run as agentRun } from '../homeagent.js';
@@ -30,10 +31,11 @@ const SOURCES = [['call', 'Phone call'], ['message', 'Message'], ['in person', '
 const STATUS_LABELS = { requested: 'Requested', ready: 'Ready to send', 'on-kindle': 'On the Kindle', dropped: 'Dropped' };
 const VIA_LABELS = { email: 'emailed', usb: 'copied by USB', store: 'bought on Amazon', web: 'Send to Kindle web' };
 
-const ui = { open: new Set(), free: {}, busy: {}, err: {}, nasQuery: '', haveQuery: '', picked: new Set(), covers: {}, batch: null, groups: new Set() };
+const ui = { open: new Set(), free: {}, busy: {}, err: {}, sendBox: new Set(), nasQuery: '', haveQuery: '', picked: new Set(), covers: {}, batch: null, groups: new Set() };
 
 const books = () => (Array.isArray(data.kindleBooks) ? data.kindleBooks : (data.kindleBooks = []));
-const family = () => (data.connections || []).filter((c) => c.isFamily);
+// Whoever gets their books as PDF links has no part in this panel, nor do their requests (booklinks.js).
+const family = () => (data.connections || []).filter((c) => c.isFamily && routeOf(c) !== 'pdf-link');
 function reader() {
   const id = data.prefs.kindleForId;
   return family().find((c) => c.id === id) || family().find((c) => c.kindleEmail) || family()[0] || null;
@@ -101,19 +103,20 @@ function readerHtml() {
     ? `Send-to-Kindle address <b>${escapeHtml(r.kindleEmail)}</b> &middot; change it on ${editChip}`
     : `<b>No Send-to-Kindle address yet.</b> Click ${editChip} to add it (step 2 of the setup below says where to find it).`;
   return `<div class="sync-row" style="align-items:flex-start;flex-wrap:wrap;gap:8px;">
-<span style="font-size:12px;">Books for</span>${connectionPickerHtml('kindle-for', 'Choose…', '', { value: r.id, filter: (c) => c.isFamily })}
+<span style="font-size:12px;">Books for</span>${connectionPickerHtml('kindle-for', 'Choose…', '', { value: r.id, filter: (c) => family().includes(c) })}
 <span class="settings-note" style="margin:0;">${addr}</span></div>`;
 }
 
 function formHtml() {
   const r = reader();
-  return `<div class="kindle-form sync-row" style="flex-wrap:wrap;align-items:flex-start;gap:6px;margin-top:8px;">
+  return `<div class="settings-note" style="margin:6px 0 0;">Quickest: type the title in <span class="inline-goto-link" data-goto-tab="media" data-goto-target="#books-search">Books</span> and press <b>Log</b>.</div>
+<details class="settings-subgroup" id="kindle-new"${ui.newOpen ? ' open' : ''}><summary>Log with more detail</summary><div class="kindle-form sync-row" style="flex-wrap:wrap;align-items:flex-start;gap:6px;margin-top:8px;">
 <input type="text" autocomplete="off" class="tag-add-input" id="kindle-new-title" placeholder="Book title (or series)" style="flex:2 1 200px;">
 <input type="text" autocomplete="off" class="tag-add-input" id="kindle-new-author" placeholder="Author (if known)" list="book-authors" style="flex:1 1 140px;">${bookListsHtml()}
 ${connectionPickerHtml('kindle-new-by', 'Who asked?', '', { value: r?.id || '', suggestedIds: family().map((c) => c.id) })}
 <select id="kindle-new-source" class="mini" title="How the request came in">${SOURCES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
 <input type="date" id="kindle-new-date" value="${todayStr()}" class="mini">
-<button class="add-btn" type="button" id="kindle-new-add">Log request</button></div>`;
+<button class="add-btn" type="button" id="kindle-new-add">Log request</button></div></details>`;
 }
 
 function statusBadge(b) {
@@ -205,7 +208,7 @@ function requestRowHtml(b) {
 <div class="sync-row" style="align-items:flex-start;gap:4px;flex:0 0 auto;">
 ${b.status !== 'on-kindle' ? `<button class="mini-task-btn" type="button" data-kindle-find="${b.id}">${ui.open.has(b.id) ? 'Hide' : 'Find&hellip;'}</button>` : ''}
 <button class="mini-task-btn" type="button" data-kindle-edit-book="${b.id}">Edit</button>
-<select class="mini" data-kindle-mark="${b.id}" title="Record a book that got onto the Kindle some other way"><option value="">Got there another way&hellip;</option><option value="store">Bought on Amazon</option><option value="usb">Copied by USB</option><option value="web">Send to Kindle web</option></select>
+<select class="mini" data-kindle-mark="${b.id}" title="Record a book that got onto the Kindle some other way"><option value="">Got there another way&hellip;</option><option value="store">Bought on Amazon</option><option value="usb">Copied by USB</option><option value="web">Send to Kindle web</option><option value="pdf-link">Send a PDF link instead</option></select>
 ${b.status !== 'dropped' && b.status !== 'on-kindle' ? `<button class="mini-task-btn" type="button" data-kindle-drop="${b.id}" title="No longer wanted">Drop</button>` : ''}
 <span class="del-x" data-kindle-remove="${b.id}" title="Remove">&times;</span>
 </div>
@@ -439,7 +442,7 @@ function renderKindle() {
   const host = document.getElementById('kindle-body');
   if (!host) return;
   const r = reader();
-  const mine = books().filter((b) => !r || b.forId === r.id || !b.forId);
+  const mine = books().filter((b) => !byLink(b) && (!r || b.forId === r.id || !b.forId));
   const open = mine.filter((b) => b.status === 'requested' || b.status === 'ready').sort((a, b) => String(b.requestedAt).localeCompare(String(a.requestedAt)));
   const onK = mine.filter((b) => b.status === 'on-kindle').sort((a, b) => String((b.deliveries || []).slice(-1)[0]?.at || '').localeCompare(String((a.deliveries || []).slice(-1)[0]?.at || '')));
   const dropped = mine.filter((b) => b.status === 'dropped');
@@ -458,6 +461,7 @@ ${setupHtml()}`;
   hydratePhotoBackgrounds(host);
   paintCovers(host);
   tidySoon(refreshBoth);
+  ui.sendBox.forEach((id) => { const b = byId(id); if (b?.status === 'ready') openSendBox(b); else ui.sendBox.delete(id); });
   if (focusId) { const s = document.getElementById(focusId); if (s) { s.focus(); s.setSelectionRange(focus, focus); } }
 }
 
@@ -508,10 +512,34 @@ function addKindleRequest(fields) {
 }
 
 // Straight on to converting and checking when the book is certainly on the NAS. Sending still waits for you.
-function prepareIfCertain(b) {
-  if (alreadyOnKindle(b).length) return;
+async function prepareIfCertain(b) {
+  if (byLink(b) || alreadyOnKindle(b).length) return;
+  if (!nasIndex()) {
+    ui.busy[b.id] = 'Reading the NAS library…'; ui.err[b.id] = '';
+    renderKindle();
+    try { saveIndex({ at: new Date().toISOString(), items: (await agentRun('ebooks.index', {}, { timeoutMs: 120000 })).items || [] }); } catch (err) { ui.err[b.id] = `Couldn't read the NAS library: ${err.message || err}`; }
+    ui.busy[b.id] = '';
+    renderKindle();
+    if (byId(b.id)?.status !== 'requested' || byLink(b)) return; // dropped, or prepared by hand, meanwhile
+  }
   const it = certainNasMatch(b);
   if (it) prepareFrom(b, 'ebooks.prepare', { path: it.path }, { nasPath: it.path, gutenbergId: '' });
+}
+
+// A request typed in: the same one again is not logged twice.
+function logAndPrepare(fields) {
+  const there = books().find((b) => !byLink(b) && b.forId === fields.forId && (b.status === 'requested' || b.status === 'ready') && sameBook(fields, b));
+  const b = there || addKindleRequest(fields);
+  if (b.status === 'requested' && !ui.busy[b.id]) prepareIfCertain(b);
+  return b;
+}
+
+// A link request that is to go on a Kindle after all.
+function takeOver(b) {
+  if (!family().some((c) => c.id === b.forId)) b.forId = reader()?.id || '';
+  queueSave();
+  revealKindleBook(b.id);
+  prepareIfCertain(b);
 }
 
 async function readIndex() {
@@ -541,6 +569,8 @@ async function prepareFrom(b, verb, args, patch) {
     });
     if (!b.author && p.author) b.author = p.author;
     queueSave();
+    // Nothing to question: the one press left is Send.
+    if (b.prepared.fileId && b.prepared.check.ok && !alreadyOnKindle(b).length && (data.connections || []).find((c) => c.id === b.forId)?.kindleEmail) ui.sendBox.add(b.id);
   } catch (err) {
     ui.err[b.id] = `Couldn't prepare it: ${err.message || err}`;
   } finally {
@@ -576,6 +606,9 @@ async function sendNow(b, box) {
     out('Sending needs permission first: turn on "Allow sending email from my Gmail" in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#gmail-send-toggle">Settings → Gmail sending</span>, then sign out and back in. Nothing was sent.');
     return;
   }
+  if (ui.sending === b.id) return;
+  ui.sending = b.id;
+  ui.sendBox.delete(b.id); // a redraw must not offer Send again while this one is going
   const btn = box.querySelector('[data-kindle-send-go]');
   btn.disabled = true;
   try {
@@ -595,6 +628,7 @@ async function sendNow(b, box) {
   } catch (err) {
     out(`Couldn't send: ${escapeHtml(err.message || String(err))}. Nothing was sent.`);
   } finally {
+    ui.sending = '';
     btn.disabled = false;
   }
 }
@@ -624,6 +658,12 @@ function bindKindle() {
     if (t.dataset.kindleBatchGroup !== undefined) { if (t.checked) ui.batch.off.delete(t.dataset.kindleBatchGroup); else ui.batch.off.add(t.dataset.kindleBatchGroup); renderKindle(); return; }
     if (t.dataset.kindleMark !== undefined && t.value) {
       const b = byId(t.dataset.kindleMark);
+      if (b && t.value === 'pdf-link') {
+        b.supply = 'pdf-link'; b.status = 'requested';
+        queueSave(); renderKindle();
+        import('./booklinks.js').then((m) => m.revealLinkRequest(b.id));
+        return;
+      }
       if (b) {
         b.deliveries = [...(b.deliveries || []), { at: todayStr(), via: t.value, format: t.value === 'store' ? 'Kindle' : t.value === 'usb' ? (b.nasPath.split('.').pop() || '').toUpperCase() : 'EPUB' }];
         b.status = 'on-kindle';
@@ -643,7 +683,7 @@ function bindKindle() {
     if (e.target.id === 'kindle-nas-search') { ui.nasQuery = e.target.value; clearTimeout(ui.qTimer); ui.qTimer = setTimeout(renderKindle, 200); }
     if (e.target.id === 'kindle-have-search') { ui.haveQuery = e.target.value; clearTimeout(ui.qTimer); ui.qTimer = setTimeout(renderKindle, 200); }
   });
-  host.addEventListener('toggle', (e) => { if (e.target.id === 'kindle-nas-library') ui.libOpen = e.target.open; if (e.target.id === 'kindle-have') ui.haveOpen = e.target.open; if (e.target.id === 'kindle-batch') ui.batchOpen = e.target.open;
+  host.addEventListener('toggle', (e) => { if (e.target.id === 'kindle-nas-library') ui.libOpen = e.target.open; if (e.target.id === 'kindle-have') ui.haveOpen = e.target.open; if (e.target.id === 'kindle-new') ui.newOpen = e.target.open; if (e.target.id === 'kindle-batch') ui.batchOpen = e.target.open;
     const g = e.target.dataset?.kindleShelf;
     if (g && !ui.haveQuery && e.target.open !== ui.groups.has(g)) { if (e.target.open) ui.groups.add(g); else ui.groups.delete(g); renderKindle(); } }, true);
   host.addEventListener('click', (e) => {
@@ -671,7 +711,7 @@ function bindKindle() {
     }
     if (d.kindleFreeUse) { const b = byId(d.kindleFreeUse); if (b) prepareFrom(b, 'ebooks.freeFetch', { id: d.kindleGid }, { gutenbergId: d.kindleGid, nasPath: '' }); return; }
     if (d.kindleSend) { const b = byId(d.kindleSend); if (b) openSendBox(b); return; }
-    if (d.kindleSendCancel) { const box = document.querySelector(`[data-kindle-send-box="${d.kindleSendCancel}"]`); if (box) box.innerHTML = ''; return; }
+    if (d.kindleSendCancel) { ui.sendBox.delete(d.kindleSendCancel); const box = document.querySelector(`[data-kindle-send-box="${d.kindleSendCancel}"]`); if (box) box.innerHTML = ''; return; }
     if (d.kindleSendGo) { const b = byId(d.kindleSendGo); const box = el.closest('[data-kindle-send-box]'); if (b && box) sendNow(b, box); return; }
     if (d.kindleDownload) {
       const b = byId(d.kindleDownload); if (!b?.prepared?.fileId) return;
@@ -721,6 +761,7 @@ function bindKindle() {
 function revealKindleBook(id) {
   const b = byId(id);
   if (!b) return;
+  if (byLink(b)) { import('./booklinks.js').then((m) => m.revealLinkRequest(id)); return; }
   if (b.forId && b.forId !== reader()?.id) { data.prefs.kindleForId = b.forId; queueSave(); }
   ui.haveOpen = true;
   ui.haveQuery = '';
@@ -737,4 +778,4 @@ function initKindle() {
   renderKindle();
 }
 
-export { initKindle, renderKindle, revealKindleBook, paintCovers, addKindleRequest, alreadyOnKindle };
+export { initKindle, renderKindle, revealKindleBook, paintCovers, addKindleRequest, alreadyOnKindle, logAndPrepare, takeOver };
