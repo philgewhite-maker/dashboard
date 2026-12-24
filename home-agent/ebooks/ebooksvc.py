@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 import zipfile
@@ -40,6 +41,7 @@ CACHE = os.path.realpath(os.environ.get("EBOOKS_CACHE", "/cache"))
 TOKEN = os.environ.get("EBOOKS_TOKEN", "")
 PORT = int(os.environ.get("EBOOKS_PORT", "8771") or 8771)
 CONVERT = os.environ.get("EBOOK_CONVERT", "ebook-convert")
+META = os.environ.get("EBOOK_META", "ebook-meta")
 CONVERT_TIMEOUT = int(os.environ.get("EBOOKS_CONVERT_TIMEOUT", "240") or 240)
 BOOK_EXTS = {".epub", ".mobi", ".azw3", ".azw", ".pdf", ".txt"}
 CONVERTIBLE = {".mobi", ".azw3", ".azw"}
@@ -270,13 +272,124 @@ def safe_filename(title, author):
     return base[:120] + ".epub"
 
 
+# ---- better covers and tidy titles --------------------------------------------------------------------------
+
+# Editions whose cover would be the wrong picture for the book itself.
+OTHER_EDITION = re.compile(r"study guide|summary|illustrated edition|box(ed)? ?set|collection|trilogy|graphic|teacher|companion|"
+                           r"unabridged|scripts?\b|omnibus|sampler|books? \d ?[-\u2013&]", re.I)
+
+
+def plain(s):
+    """Lower case, no accents or punctuation, '&' as 'and', no leading The/A/An: for comparing titles."""
+    s = unicodedata.normalize("NFKD", str(s or "").lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = re.sub(r"['\u2019\u2018]", "", s).replace("&", " and ")
+    s = re.sub(r"[\W_]+", " ", s).strip()
+    return re.sub(r"^(the|a|an) ", "", s).replace("hitch hiker", "hitchhiker")
+
+
+def tidy_title(title):
+    """'4. Mostly Kites (v5.0)' -> 'Mostly Kites'. A number is only dropped with its full stop, so '1984' stays."""
+    t = re.sub(r"\s*\((v\d+(\.\d+)?|US|UK)\)", "", title or "")
+    t = re.sub(r"^\d{1,2}\.\s+(?=\D)", "", t)
+    return re.sub(r",\s*Book \d+$", "", t).strip() or (title or "")
+
+
+def shop_cover(title, author):
+    """The cover Apple's UK book store shows (free search, no key; sends only the title and author), when the title
+    and an author's surname both match. b"" if there is no sure match, or on any error."""
+    want, names = plain(title), {plain(a).split()[-1] for a in re.split(r"[,;&]| and ", author or "") if plain(a)}
+    names |= set(plain(author).split()[:1]) if "," in (author or "") else set()  # "Surname, First"
+    if not want or not names:
+        return b""
+    try:
+        q = urllib.parse.urlencode({"term": re.sub(r"(?i)hitch[ -]hiker", "Hitchhiker", f"{title} {author}"), "entity": "ebook", "country": "gb", "limit": 25})
+        best = (0, 0, "")
+        for x in json.loads(http_get("https://itunes.apple.com/search?" + q, 15)).get("results") or []:
+            name, art = x.get("trackName") or "", x.get("artworkUrl100") or ""
+            if not art or OTHER_EDITION.search(name) or not names & set(plain(x.get("artistName")).split()):
+                continue
+            bare = re.sub(r"\(.*?\)", "", name)
+            if want in (plain(name), plain(bare)):
+                score = 3
+            elif want in {plain(p) for p in re.split(r"[:(\u2013]| - ", name)}:
+                score = 2
+            else:
+                continue
+            best = max(best, (score, x.get("userRatingCount") or 0, art))
+        if best[2]:
+            raw = http_get(best[2].replace("100x100bb", "1200x1200bb"), 20)
+            if raw[:2] == b"\xff\xd8" or raw[:4] == b"\x89PNG":
+                return raw
+    except Exception as err:  # noqa: BLE001 - a better cover is a bonus; the book still goes with its own
+        log(f"cover lookup: {type(err).__name__}: {err}")
+    return b""
+
+
+def identify(title, author):
+    """(title, author, shop cover, swapped). Some files hold "Jane Smith - [Kites 04]" as the title and the real title
+    as the author; they are only swapped back when the shop has that pair and not the one in the file."""
+    tidy = tidy_title(title)
+    cover = shop_cover(tidy, author)
+    if cover or not author:
+        return tidy, author, cover, False
+    writer = re.sub(r"[\s-]*\[.*?\]", "", title).strip()
+    other = tidy_title(author)
+    for t in dict.fromkeys((other, re.sub(r"^\D+ \d{1,2}[\s,-]+", "", other))):  # "Kites 01 Red Kite" -> "Red Kite"
+        cover = shop_cover(t, writer)
+        if cover:
+            return t, writer, cover, True
+    return tidy, author, b"", False
+
+
+def improve(epub, title, author, tmp):
+    """A copy of the EPUB with a shop cover, a tidy title, and title and author put the right way round when only the
+    swapped pair is a real book. Returns (path, what changed); the original path if nothing did or it went wrong."""
+    new_title, new_author, cover, swapped = identify(title, author)
+    args, notes = [], []
+    if new_title != title:
+        args += ["--title", new_title]
+        notes.append("The file had the title and author swapped: fixed" if swapped else f'Title tidied from "{title}"')
+    if swapped:
+        args += ["--authors", new_author]
+    if cover:
+        path = os.path.join(tmp, "cover" + (".png" if cover[:4] == b"\x89PNG" else ".jpg"))
+        with open(path, "wb") as f:
+            f.write(cover)
+        args += ["--cover", path]
+        notes.append("Cover from Apple Books")
+    if not args:
+        return epub, []
+    out = os.path.join(tmp, "improved.epub")
+    shutil.copyfile(epub, out)
+    try:
+        run = subprocess.run([META, out, *args], capture_output=True, text=True, timeout=60, env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
+        before, after = check_epub(epub)[0], check_epub(out)[0]
+        if run.returncode == 0 and len(after["problems"]) <= len(before["problems"]) and after["chars"] >= before["chars"] * 0.98:
+            return out, notes
+        log("improve: kept the original (" + ((run.stderr or "").strip().splitlines() or ["the changed copy checked worse"])[-1] + ")")
+    except Exception as err:  # noqa: BLE001
+        log(f"improve: kept the original ({type(err).__name__}: {err})")
+    return epub, []
+
+
 def prepare(rel):
     src = resolve(rel)
     epub, converted = to_epub(src)
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        meta = check_epub(epub)[1]
+        better, notes = improve(epub, meta["title"], meta["author"], tmp) if meta["title"] else (epub, [])
+        if better != epub and os.path.getsize(better) > MAX_SEND_BYTES:
+            better, notes = epub, []
+        return package(rel, src, better, converted, notes)
+
+
+def package(rel, src, epub, converted, notes):
     size = os.path.getsize(epub)
     if size > MAX_SEND_BYTES:
         raise ValueError(f"The EPUB is {size // 1048576} MB, over the {MAX_SEND_BYTES // 1048576} MB limit for sending")
     check, meta = check_epub(epub)
+    check["warnings"] = notes + check["warnings"]
     with open(epub, "rb") as f:
         body = f.read()
     cover = meta["cover"] if meta["cover"] and len(meta["cover"]) < 3 * 1024 * 1024 else None

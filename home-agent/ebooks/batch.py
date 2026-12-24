@@ -11,8 +11,17 @@ The library is mounted read-only and never changed. In the output folder:
   report.html           every book with its cover, the ones needing a look first
   state.json            what's done, so a stopped run carries on where it left off
 
-Covers: the book's own; if it has none, Open Library's (sends the title and author there; --offline skips it);
-if that has none, a plain one with the title and author on it. The last two are marked in the report.
+Covers: the one Apple's book store shows, when title and author both match; else the book's own; else Open Library's;
+else a plain one with the title and author on it. The last two are marked in the report. The lookups send only the
+title and author; --offline skips them.
+
+--fixes <folder>: corrections checked by hand. fixes.json there maps a book's library path to any of:
+  title, author, series, order   the right ones
+  shown                          the title the Kindle shows, e.g. "Discworld 04: Mort", so a series sorts in order
+  cover                          a picture in that folder's covers/ to use instead of the book's own
+  ok                             looked at: ready even though the check finds almost no text (a book of pictures)
+  same_as                        a poorer copy of that other path: noted, not converted
+  skip                           why it is left out: not converted
 """
 import argparse
 import html
@@ -78,7 +87,7 @@ def tool(args):
     return run.returncode, out
 
 
-def convert(src, dest, cover="", title="", author=""):
+def convert(src, dest, cover="", title="", author="", series="", order=""):
     args = [svc.CONVERT, src, dest]
     if cover:
         args += ["--cover", cover]
@@ -86,6 +95,10 @@ def convert(src, dest, cover="", title="", author=""):
         args += ["--title", title]
     if author:
         args += ["--authors", author]
+    if series:
+        args += ["--series", series]
+        if order:
+            args += ["--series-index", order]
     code, out = tool(args)
     if code != 0 or not os.path.isfile(dest):
         if "DRM" in out:
@@ -134,13 +147,19 @@ def free_path(folder, name):
     return path
 
 
-def process(item, out, seen, offline):
+def process(item, out, seen, offline, fix=None, fixes_dir=""):
+    fix = fix or {}
     src = os.path.join(svc.ROOT, *item["path"].split("/"))
     notes = []
     with tempfile.TemporaryDirectory() as tmp:
         cover, cover_from = own_cover(src, tmp), "own"
+        if fix.get("cover"):
+            cover, cover_from = os.path.join(fixes_dir, "covers", os.path.basename(fix["cover"])), "chosen"
+            if not os.path.isfile(cover):
+                raise RuntimeError(f"The chosen cover {fix['cover']} is missing from the fixes folder")
         epub = os.path.join(tmp, "book.epub")
-        convert(src, epub, cover)
+        convert(src, epub, cover, fix.get("shown") or fix.get("title", ""), fix.get("author", ""),
+                fix.get("series", ""), fix.get("order", ""))
         _, meta = svc.check_epub(epub)
         title, author, redo = meta["title"], meta["author"], False
         if poor_title(title):
@@ -150,6 +169,18 @@ def process(item, out, seen, offline):
             author = item["author"]
             redo = redo or bool(author)
             notes.append("Author guessed from the file or folder name" if author else "No author")
+        if not fix:
+            tidy, shop = svc.tidy_title(title), b""
+            if not offline:
+                tidy, author, shop, swapped = svc.identify(title, author)
+                if swapped:
+                    notes.append("The file had the title and author swapped: fixed")
+            redo = redo or tidy != title or bool(shop)
+            title = tidy
+            if shop:
+                cover, cover_from = os.path.join(tmp, "shop-cover.jpg"), "shop"
+                with open(cover, "wb") as f:
+                    f.write(shop)
         if not cover:
             cover = "" if offline or not author else online_cover(title, author, tmp)
             cover_from = "online" if cover else "plain"
@@ -157,16 +188,21 @@ def process(item, out, seen, offline):
             redo = redo or bool(cover)
         if redo:
             os.remove(epub)
-            convert(src, epub, cover, title, author)
+            convert(src, epub, cover, title, author, fix.get("series", ""), fix.get("order", ""))
         check, meta = svc.check_epub(epub)
         title, author = meta["title"] or title, meta["author"] or author
-        notes += check["problems"]
+        # The dashboard gets the plain title; the one with the series in front is only for the Kindle's own list.
+        file_title, title, author = title, fix.get("title") or title, fix.get("author") or author
+        if fix.get("ok"):
+            notes.append("A book of pictures, so the text size can't be changed")
+        else:
+            notes += check["problems"]
         if not meta["cover"]:
             notes.append("Still no cover")
         elif cover_from == "own" and 0 < image_width(meta["cover"]) < SMALL_COVER:
             notes.append(f"Small cover ({image_width(meta['cover'])} px wide)")
         key = f"{norm(title)}|{norm(author)}"
-        good = check["ok"] and bool(meta["cover"])
+        good = (check["ok"] or fix.get("ok")) and bool(meta["cover"])
         duplicate = seen.get(key) if not unknown(author) else None
         if duplicate:
             notes.append(f"Same title and author as {duplicate}")
@@ -175,7 +211,7 @@ def process(item, out, seen, offline):
             seen[key] = item["path"]
         folder = os.path.join(out, kind, *[p for p in item["folder"].split("/") if p != "."])
         os.makedirs(folder, exist_ok=True)
-        dest = free_path(folder, svc.safe_filename(title, author))
+        dest = free_path(folder, svc.safe_filename(file_title, author))
         shutil.copyfile(epub, dest)
         thumb = ""
         if meta["cover"]:
@@ -184,7 +220,7 @@ def process(item, out, seen, offline):
             thumb = "covers/" + os.path.basename(svc.cached_epub_for(src))[:-5] + ext
             with open(os.path.join(out, thumb), "wb") as f:
                 f.write(meta["cover"])
-        series, number = series_of(epub)
+        series, number = (fix.get("series", ""), fix.get("order", "")) if fix else series_of(epub)
         return {"kind": kind, "series": series, "series_order": number, "title": title, "author": author, "cover": cover_from, "thumb": thumb, "notes": notes, "same_as": duplicate or "",
                 "out": os.path.relpath(dest, out).replace(os.sep, "/"), "size": os.path.getsize(dest)}
 
@@ -206,7 +242,7 @@ def write_report(out, state, skipped):
 <style>body{{font:15px sans-serif;margin:20px;background:#fff;color:#222}}main{{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:16px}}
 main>div{{border:1px solid #ccc;padding:8px;overflow-wrap:anywhere}}main>.look{{border:2px solid #c60}}img,.none{{width:100%;height:220px;object-fit:contain;background:#eee}}ul{{padding-left:18px;color:#a40}}small{{color:#666}}</style>
 <h1>Kindle books</h1><p>{counts["ready"]} ready, {counts["check"]} to check, {counts["duplicates"]} duplicates, {counts["failed"]} failed. {look} have a note (orange), and those come first in each group.</p>
-<main>{"".join(cards)}</main>{"<h2>Not converted (PDF and text files)</h2><ul>" + other + "</ul>" if other else ""}</html>"""
+<main>{"".join(cards)}</main>{"<h2>Not converted</h2><ul>" + other + "</ul>" if other else ""}</html>"""
     with open(os.path.join(out, "report.html"), "w", encoding="utf-8") as f:
         f.write(page)
     return counts
@@ -224,13 +260,22 @@ def main():
     ap.add_argument("--only", default="", help="just this folder of the library")
     ap.add_argument("--limit", type=int, default=0, help="stop after this many books (for a test)")
     ap.add_argument("--offline", action="store_true", help="don't look for missing covers online")
+    ap.add_argument("--fixes", default="", help="folder with fixes.json and covers/ (see above)")
     a = ap.parse_args()
+    os.umask(0)  # so the books can be moved or deleted over the network share, not only by this container's user
+    fixes = {}
+    if a.fixes:
+        with open(os.path.join(a.fixes, "fixes.json"), encoding="utf-8") as f:
+            fixes = json.load(f)
     items = svc.build_index()
     if a.only:
         want = a.only.strip("/")
         items = [i for i in items if i["folder"] == want or i["folder"].startswith(want + "/")]
     skipped = [i["path"] for i in items if i["ext"] not in ORDER]
     todo = sorted((i for i in items if i["ext"] in ORDER), key=lambda i: (ORDER[i["ext"]], i["path"]))
+    dropped = [i["path"] for i in todo if fixes.get(i["path"], {}).get("skip")]
+    skipped += [f"{p} - {fixes[p]['skip']}" for p in dropped]
+    todo = [i for i in todo if i["path"] not in dropped]
     state_path = os.path.join(a.out, "state.json")
     state = {}
     if os.path.isfile(state_path):
@@ -238,8 +283,15 @@ def main():
             state = json.load(f)
     seen = {f"{norm(r['title'])}|{norm(r['author'])}": p for p, r in state.items() if r["kind"] == "ready"}
     # A failed book is tried again; anything else counts as done while its EPUB is still there.
+    copies = [i for i in todo if fixes.get(i["path"], {}).get("same_as")]
+    for i in copies:
+        f = fixes[i["path"]]
+        state[i["path"]] = {"kind": "duplicates", "title": f["title"], "author": f["author"], "series": f.get("series", ""),
+                            "series_order": f.get("order", ""), "cover": "", "thumb": "", "out": "", "size": 0,
+                            "notes": [f"A poorer copy of {f['same_as']}, so not converted"], "same_as": f["same_as"]}
+    todo = [i for i in todo if i not in copies]
     left = [i for i in todo if not (state.get(i["path"], {}).get("out") and os.path.isfile(os.path.join(a.out, state[i["path"]]["out"])))]
-    svc.log(f"{len(todo)} books, {len(todo) - len(left)} already done, {len(skipped)} PDF/text files left alone")
+    svc.log(f"{len(todo)} books, {len(todo) - len(left)} already done, {len(copies)} duplicates, {len(skipped)} left out")
     if a.limit:
         left = left[::max(1, len(left) // a.limit)][:a.limit]  # spread across the file types and folders
     for n, item in enumerate(left, 1):
@@ -247,7 +299,7 @@ def main():
         # A book redone because its EPUB was deleted must not count as a duplicate of itself.
         seen = {k: p for k, p in seen.items() if p != item["path"]}
         try:
-            r = process(item, a.out, seen, a.offline)
+            r = process(item, a.out, seen, a.offline, fixes.get(item["path"]), a.fixes)
         except Exception as err:  # noqa: BLE001 - one bad book never stops the run
             r = {"kind": "failed", "title": item["title"], "author": item["author"], "cover": "", "thumb": "",
                  "notes": [str(err) or type(err).__name__], "out": "", "size": 0}
