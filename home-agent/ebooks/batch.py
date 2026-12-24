@@ -177,7 +177,7 @@ def process(item, out, seen, offline):
             thumb = "covers/" + os.path.basename(svc.cached_epub_for(src))[:-5] + ext
             with open(os.path.join(out, thumb), "wb") as f:
                 f.write(meta["cover"])
-        return {"kind": kind, "title": title, "author": author, "cover": cover_from, "thumb": thumb, "notes": notes,
+        return {"kind": kind, "title": title, "author": author, "cover": cover_from, "thumb": thumb, "notes": notes, "same_as": duplicate or "",
                 "out": os.path.relpath(dest, out).replace(os.sep, "/"), "size": os.path.getsize(dest)}
 
 
