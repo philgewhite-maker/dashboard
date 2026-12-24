@@ -112,7 +112,7 @@ const RULES = [
 { id: 'ap-orders', keys: ['apOrders', 'tasks'], panels: ['#ap-orders-list'], render: renderApOrders },
 { id: 'tag-cleanup', keys: ['connections', 'flagRules'], panels: ['#tag-cleanup'], render: renderTagCleanup, heavy: true },
 { id: 'telegram-family', keys: ['telegramThreads', 'telegramUnclaimed', 'connections', 'trips', 'tasks'], panels: ['#telegramfamily-body'], render: renderTelegramFamily },
-{ id: 'books', keys: ['books', 'connections', 'mediaItems'], panels: ['#books-list'], render: renderBooks },
+{ id: 'books', keys: ['books', 'kindleBooks', 'connections', 'mediaItems'], panels: ['#books-list'], render: renderBooks },
 { id: 'school-calendar', keys: ['schoolCalendarUpdates'], panels: ['#school-calendar-list'], render: renderSchoolCalendar },
 { id: 'shopping', keys: ['tasks', 'inventory', 'setCompletionFinds', 'cashbackTracked', 'ebayResaleEstimates', 'connections'], panels: ['#shopping-lists', '#inventory-list'], render: refreshShopping, heavy: true },
 { id: 'day-queue', keys: ['dayQueue', 'connections'], panels: ['#day-queue-content'], render: renderDayQueue, heavy: true },

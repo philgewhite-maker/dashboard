@@ -99,6 +99,13 @@ def own_cover(src, tmp):
     return path if os.path.isfile(path) and os.path.getsize(path) > 0 else ""
 
 
+def series_of(epub):
+    """(series, number) from the book's own metadata; most MOBIs have none."""
+    _, out = tool([META, epub])
+    m = re.search(r"^Series\s*:\s*(.+?) #([\d.]+)\s*$", out, re.M)
+    return (m.group(1), re.sub(r"\.0+$", "", m.group(2))) if m else ("", "")
+
+
 def online_cover(title, author, tmp):
     """Open Library's cover, only when its title matches and an author's surname does too."""
     try:
@@ -177,7 +184,8 @@ def process(item, out, seen, offline):
             thumb = "covers/" + os.path.basename(svc.cached_epub_for(src))[:-5] + ext
             with open(os.path.join(out, thumb), "wb") as f:
                 f.write(meta["cover"])
-        return {"kind": kind, "title": title, "author": author, "cover": cover_from, "thumb": thumb, "notes": notes, "same_as": duplicate or "",
+        series, number = series_of(epub)
+        return {"kind": kind, "series": series, "series_order": number, "title": title, "author": author, "cover": cover_from, "thumb": thumb, "notes": notes, "same_as": duplicate or "",
                 "out": os.path.relpath(dest, out).replace(os.sep, "/"), "size": os.path.getsize(dest)}
 
 

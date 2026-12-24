@@ -16,6 +16,8 @@ import { data, queueSave } from '../state.js';
 import { escapeHtml, todayStr, uid, scrollAndFlash, hydratePhotoBackgrounds } from '../utils.js';
 import { connectionPickerHtml, bindConnPickers, setConnPickerValue } from '../recordpicker.js';
 import { connectionChipHtml, bindConnectionChips } from './connections.js';
+import { bookChipHtml, bindBookChips } from './books.js';
+import { hardCopies } from '../kindlematch.js';
 import { run as agentRun } from '../homeagent.js';
 import { fetchAttachment, formatBytes, uploadAttachment } from '../files.js';
 import { sendMessage } from '../googlemail.js';
@@ -166,11 +168,12 @@ ${ui.err[b.id] ? `<div class="sync-status kindle-bad">${escapeHtml(ui.err[b.id])
 
 function requestRowHtml(b) {
   const by = (data.connections || []).find((c) => c.id === b.requestedById);
+  const paper = hardCopies(b);
   const src = (SOURCES.find(([v]) => v === b.source) || [])[1] || b.source || '';
   return `<div class="mail-row kindle-row" data-kindle-row="${b.id}" style="flex-wrap:wrap;align-items:flex-start;">
 <div style="flex:1 1 260px;min-width:0;">
 <div><b>${escapeHtml(b.title)}</b>${b.author ? ` &mdash; ${escapeHtml(b.author)}` : ''} ${statusBadge(b)}</div>
-<div class="settings-note" style="margin:2px 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">${by ? connectionChipHtml(by) : ''}<span>${escapeHtml(src)} &middot; ${escapeHtml(b.requestedAt || '')}</span>${(b.deliveries || []).map((d) => `<span>&middot; ${deliveryLine(d)}</span>`).join('')}</div>
+<div class="settings-note" style="margin:2px 0;display:flex;gap:6px;align-items:center;flex-wrap:wrap;">${by ? connectionChipHtml(by) : ''}<span>${escapeHtml(src)} &middot; ${escapeHtml(b.requestedAt || '')}</span>${(b.deliveries || []).map((d) => `<span>&middot; ${deliveryLine(d)}</span>`).join('')}${paper.length ? `<span>&middot; hard copy:</span>${paper.map((x) => bookChipHtml(x)).join('')}` : ''}</div>
 </div>
 <div class="sync-row" style="align-items:flex-start;gap:4px;flex:0 0 auto;">
 ${b.status !== 'on-kindle' ? `<button class="mini-task-btn" type="button" data-kindle-find="${b.id}">${ui.open.has(b.id) ? 'Hide' : 'Find&hellip;'}</button>` : ''}
@@ -192,7 +195,7 @@ function haveHtml(onK) {
   const body = [...groups.entries()].sort((a, b) => (a[0] === 'Other books') - (b[0] === 'Other books') || a[0].localeCompare(b[0])).map(([g, bs]) => `<div class="kindle-finder-head">${escapeHtml(g)} (${bs.length})</div>
 <div class="kindle-grid">${bs.sort((a, b) => a.title.localeCompare(b.title, 'en', { numeric: true })).map((b) => (ui.open.has(b.id)
     ? `<div class="kindle-grid-open"><button class="mini-task-btn" type="button" data-kindle-find="${b.id}">Close</button>${requestRowHtml(b)}</div>`
-    : `<button type="button" class="kindle-tile" data-kindle-row="${b.id}" data-kindle-find="${b.id}" title="${escapeHtml((b.deliveries || []).map((d) => `${VIA_LABELS[d.via] || d.via} ${d.at || ''}`).join('; '))}"><span class="kindle-cover" data-kindle-cover="${escapeHtml(b.prepared?.coverId || '')}">${b.prepared?.coverId ? '' : '<span>No cover</span>'}</span><b>${escapeHtml(b.title)}</b><small>${escapeHtml(b.author || '')}</small></button>`)).join('')}</div>`).join('');
+    : `<button type="button" class="kindle-tile" data-kindle-row="${b.id}" data-kindle-find="${b.id}" title="${escapeHtml((b.deliveries || []).map((d) => `${VIA_LABELS[d.via] || d.via} ${d.at || ''}`).join('; '))}"><span class="kindle-cover" data-kindle-cover="${escapeHtml(b.prepared?.coverId || '')}">${b.prepared?.coverId ? '' : '<span>No cover</span>'}</span><b>${escapeHtml(b.title)}</b><small>${escapeHtml(b.author || '')}${hardCopies(b).length ? ' &middot; hard copy too' : ''}</small></button>`)).join('')}</div>`).join('');
   return `<input type="search" autocomplete="off" class="tag-add-input" id="kindle-have-search" placeholder="Filter by title, author or folder" value="${escapeHtml(ui.haveQuery)}">
 ${body || `<div class="empty">${onK.length ? 'Nothing matches.' : 'Nothing recorded yet.'}</div>`}`;
 }
@@ -289,7 +292,7 @@ async function recordBatch() {
     }
     if (!coverId) noCover += 1;
     books().push(blankKindleBook({
-      title: x.title, author: x.author || '', forId, source: 'preload', status: 'on-kindle', nasPath: x.path,
+      title: x.title, author: x.author || '', series: x.series || '', seriesOrder: x.series_order || '', forId, source: 'preload', status: 'on-kindle', nasPath: x.path,
       otherPaths: dupes.filter(([, d]) => d.same_as === x.path).map(([p]) => p),
       prepared: { fileId: '', fileName: String(x.out || '').split('/').pop(), size: x.size || 0, coverId, check: {}, sample: '', title: x.title, author: x.author || '', converted: true, preparedAt: new Date().toISOString() },
       deliveries: [{ at: todayStr(), via: 'web', format: 'EPUB' }],
@@ -405,14 +408,15 @@ ${setupHtml()}`;
 }
 
 // A cover is fetched when it scrolls into view: a full Kindle is a couple of hundred of them.
-let coverWatch = null;
+const coverWatches = new WeakMap();
 function paintCovers(host) {
-  if (coverWatch) coverWatch.disconnect();
-  coverWatch = new IntersectionObserver((entries) => entries.forEach((en) => {
+  coverWatches.get(host)?.disconnect();
+  const coverWatch = new IntersectionObserver((entries) => entries.forEach((en) => {
     if (!en.isIntersecting) return;
     coverWatch.unobserve(en.target);
     paintCover(en.target);
   }), { rootMargin: '200px' });
+  coverWatches.set(host, coverWatch);
   host.querySelectorAll('[data-kindle-cover]').forEach((el) => {
     const id = el.dataset.kindleCover;
     if (!id) return;
@@ -538,6 +542,7 @@ function bindKindle() {
   host.dataset.bound = '1';
   bindConnPickers();
   bindConnectionChips();
+  bindBookChips();
   host.addEventListener('change', (e) => {
     const t = e.target;
     if (t.id === 'kindle-for') { data.prefs.kindleForId = t.value; queueSave(); renderKindle(); return; }
@@ -639,6 +644,17 @@ function bindKindle() {
   });
 }
 
+function revealKindleBook(id) {
+  const b = byId(id);
+  if (!b) return;
+  if (b.forId && b.forId !== reader()?.id) { data.prefs.kindleForId = b.forId; queueSave(); }
+  ui.haveOpen = true;
+  ui.haveQuery = '';
+  ui.open.add(id);
+  renderKindle();
+  setTimeout(() => scrollAndFlash(`[data-kindle-row="${id}"]`), 60);
+}
+
 function initKindle() {
   if (!Array.isArray(data.kindleBooks)) data.kindleBooks = [];
   bindKindle();
@@ -646,4 +662,4 @@ function initKindle() {
   renderKindle();
 }
 
-export { initKindle, renderKindle };
+export { initKindle, renderKindle, revealKindleBook, paintCovers };

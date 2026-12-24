@@ -3968,6 +3968,7 @@ padding:24px;
 /* Image/placeholder sized identically so a book with no cover doesn't
    shift its title left of a book that has one -- confirmed live as a
    real alignment bug of its own, separate from the stacking one below. */
+.book-kindle-art{display:inline-block;background-size:cover;background-position:center;overflow:hidden;font-size:9px;}
 .media-art-placeholder{width:44px;flex:0 0 auto;}
 /* The stacked variant (a series' representative row): image stays
    top-aligned, and the title + "#N in X series" line sit in a column
