@@ -183,7 +183,7 @@ timeMin: new Date().toISOString(),
 singleEvents: 'true',
 orderBy: 'startTime',
 maxResults: String(Math.max(1, count)),
-fields: 'items(summary,start)',
+fields: 'items(id,summary,start,created,updated,creator(self))',
 });
 // Asking the API for the window is cheaper than fetching everything and
 // discarding it here, and keeps maxResults meaningful within that window.
@@ -196,6 +196,8 @@ const res = await googleFetch(`${EVENTS_API}/${encodeURIComponent(calendarId)}/e
 if (!res.ok) throw new Error(`Calendar events failed: ${res.status}`);
 const json = await res.json();
 return (json.items || []).map((event) => ({
+// id, created, updated and mine (you added it yourself): what the Today page needs to tell a new or moved event.
+id: event.id, created: event.created || '', updated: event.updated || '', mine: !!(event.creator && event.creator.self),
 title: event.summary || '(untitled event)',
 // dateTime for timed events, date for all-day ones.
 date: event.start?.dateTime || event.start?.date,

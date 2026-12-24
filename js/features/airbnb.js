@@ -1094,7 +1094,7 @@ return;
 // A finished long let has no reservationId on its payments (they don't point back), so it opens its first one.
 const entry = (data.lettingLedger || []).find((e) => e.reservationId === id)
 || (r.letType === 'long' && (r.paymentIds || []).length ? (data.lettingLedger || []).find((e) => e.id === r.paymentIds[0]) : null);
-if (!entry) return;
+if (!entry) { switchTab('property'); requestAnimationFrame(() => scrollAndFlash('#airbnb-panel')); return; } // cancelled and unpaid: no row of its own
 switchTab('property');
 requestAnimationFrame(() => scrollAndFlash(`[data-letting-date="${CSS.escape(entry.id)}"]`));
 });
@@ -3062,4 +3062,4 @@ queueSave();
 // stores, and each was wrong in a way that stayed invisible until a
 // round-trip through Google -- an end date a day out, a name silently
 // dropped, a title separator nobody types. Nothing else imports them.
-export { guestCountFrom, backfillGuestCounts, backfillEarningGuests, backfillBookingDates, stayChipHtml, bindStayChips, isLiveStay, notCancelled, renderAirbnb, renderAirbnbListings, initAirbnbListingsForm, initAirbnbSync, airbnbSegmentsForDay, renderAirbnbKeys, initAirbnbKeys, initKeysSettingsForm, initAirbnbAddBooking, eventDayRange, externalNameFromSummary, parseCleanerEventName, findCleanerMatch };
+export { openStay, guestCountFrom, backfillGuestCounts, backfillEarningGuests, backfillBookingDates, stayChipHtml, bindStayChips, isLiveStay, notCancelled, renderAirbnb, renderAirbnbListings, initAirbnbListingsForm, initAirbnbSync, airbnbSegmentsForDay, renderAirbnbKeys, initAirbnbKeys, initKeysSettingsForm, initAirbnbAddBooking, eventDayRange, externalNameFromSummary, parseCleanerEventName, findCleanerMatch };

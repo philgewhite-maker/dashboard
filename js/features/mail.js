@@ -621,6 +621,21 @@ if (drafted) parts.push(`${drafted} queued for review`);
 return parts.join(', ');
 }
 
+// The Today page lists the last day and a half of mail. The searches' results live only in memory and are fetched about
+// every 6 hours, so a small copy of the recent ones is kept on this device for the reloads in between.
+const LS_RECENT = 'todayMail';
+function rememberRecent(sections) {
+const cutoff = Date.now() - 36 * 3600000;
+const seen = new Map();
+sections.forEach((s) => s.messages.forEach((m) => { if (new Date(m.date).getTime() > cutoff) seen.set(m.id, { id: m.id, link: m.link, subject: m.subject, date: m.date, sender: displayName(m.from) }); }));
+try { localStorage.setItem(LS_RECENT, JSON.stringify([...seen.values()].slice(0, 60))); } catch (e) { /* the page just starts without mail */ }
+}
+function recentMail() {
+let list = [];
+try { list = JSON.parse(localStorage.getItem(LS_RECENT) || '[]'); } catch (e) { /* unreadable: none */ }
+return list.filter((m) => !Number.isNaN(new Date(m.date).getTime()) && messageStatus(m) === 'open');
+}
+
 function renderMail(sections) {
 const list = document.getElementById('mail-list');
 
@@ -1373,10 +1388,12 @@ btn.disabled = true;
 status.textContent = 'Loading…';
 try {
 lastSections = await fetchMailSearches(data.mailSearches, data.prefs.mailResultCount);
+rememberRecent(lastSections);
 const markerNote = await processMailMarkers(lastSections);
 const ruleNote = await processMailRules(lastSections, messageStatus);
 renderMail(lastSections);
 renderMarkerHint();
+document.dispatchEvent(new Event('mailloaded'));
 const note = [markerNote, ruleNote].filter(Boolean).join(', ');
 status.textContent = `Updated ${new Date().toLocaleTimeString()}.${note ? ` (${note})` : ''}`;
 } catch (err) {
@@ -1388,4 +1405,4 @@ btn.disabled = false;
 });
 }
 
-export { initMail, rerenderMail, extractDateEventFromIcs, icsDateEventIsGoodEnough, grabEmailAttachments };
+export { recentMail, initMail, rerenderMail, extractDateEventFromIcs, icsDateEventIsGoodEnough, grabEmailAttachments };

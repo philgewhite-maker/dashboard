@@ -46,6 +46,7 @@ import { renderChildArrangements } from './features/childarrangements.js';
 import { renderOrderDocs } from './features/orderdocs.js';
 import { renderMarriottPoints } from './features/marriottpoints.js';
 import { renderTaskBatches } from './features/taskbatches.js';
+import { renderToday } from './features/today.js';
 import { renderTicker } from './features/ticker.js';
 import { renderWifiPresence } from './features/wifipresence.js';
 import { renderLeave } from './features/leave.js';
@@ -59,6 +60,7 @@ import { renderDayQueue } from './features/dayqueue.js';
 // Connections). tab null = lives outside every tab (the ticker strip), so it is
 // always drawn. Verified against index.html: each panel's closest [data-tab].
 const RENDERERS = [
+  [renderToday, 'overview'],
   [renderHabits, 'overview'],
   [renderGoals, 'overview'],
   [renderJobs, 'jobhunt'],
@@ -106,6 +108,7 @@ const RENDERERS = [
   [renderOrderDocs, 'finances'],
   [renderMarriottPoints, 'travel'],
   [renderTaskBatches, 'overview'],
+  [renderTaskBatches, 'tasks'],
   [renderTicker, null],
   [renderLeave, 'travel'],
   [renderBooks, 'media'],

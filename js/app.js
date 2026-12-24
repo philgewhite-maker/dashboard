@@ -93,6 +93,7 @@ import { initLoans } from './features/loans.js';
 import { initMoneyPlan } from './features/moneyplan.js';
 import { initChildArrangements } from './features/childarrangements.js';
 import { initMarriottPoints } from './features/marriottpoints.js';
+import { initToday } from './features/today.js';
 import { initTaskBatches } from './features/taskbatches.js';
 import { initTaskPlan } from './features/taskplan.js';
 import { initSettings } from './features/settings.js';
@@ -415,6 +416,7 @@ initApOrders();
 initPlanner();
 initTelegramFamily();
 initGoogleTasksFeed();
+initToday();
 initQuestions();
 initPhotoAlbums();
 initOnFirstShow('dating', async () => {

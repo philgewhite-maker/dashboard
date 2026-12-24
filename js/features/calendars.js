@@ -201,6 +201,7 @@ t.note(`Reading ${data.calendars.length} calendar${data.calendars.length === 1 ?
 const results = await syncCalendars(data.calendars, data.prefs.calendarEventCount);
 data.calendarStatus = { ...data.calendarStatus, ...results };
 renderCalendars();
+import('./today.js').then((m) => m.renderToday());
 queueSave();
 // "Synced" used to cover a calendar Google couldn't find and one that errored.
 const names = Object.keys(results);

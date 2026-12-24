@@ -62,6 +62,7 @@ import { renderConnections } from './features/connections.js';
 import { renderOverview } from './features/overview.js';
 import { renderFamily } from './features/family.js';
 import { renderCalendars } from './features/calendars.js';
+import { renderToday } from './features/today.js';
 import { renderTicker } from './features/ticker.js';
 import { renderWifiPresence } from './features/wifipresence.js';
 
@@ -70,6 +71,7 @@ import { renderWifiPresence } from './features/wifipresence.js';
 // is opened / debounce. onTabShow: never redraw proactively, only when its
 // tab is shown.
 const RULES = [
+{ id: 'today', keys: ['tasks', 'plannerEntries', 'plannerActivities', 'trips', 'habits', 'calendars', 'airbnbReservations', 'airbnbListings', 'bookingRequests', 'airbnbRateProposals', 'kindleBooks', 'mediaItems', 'telegramThreads', 'telegramUnclaimed', 'schoolCalendarUpdates', 'vouchers', 'loyaltyBalances', 'apOrders', 'agentInbox', 'claudeAnswers', 'mailDismissed', 'captureDrafts', 'prefs'], panels: ['#today-body'], render: renderToday, heavy: true, debounce: 400 },
 { id: 'vouchers', keys: ['vouchers', 'loyaltyBalances', 'loyaltyPrograms', 'loyaltyLabelKinds'], panels: ['#vouchers-panel'], render: renderVouchers },
 { id: 'loyalty', keys: ['vouchers', 'loyaltyBalances', 'loyaltyPrograms', 'loyaltyLabelKinds'], panels: ['#loyalty-balances-panel'], render: renderLoyaltyBalances },
 { id: 'tasks', keys: ['tasks', 'taskContexts', 'trips'], panels: ['#tasks-panel'], render: renderTasks },

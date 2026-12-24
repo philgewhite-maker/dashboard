@@ -7,7 +7,7 @@ import { gapsFor } from './travel.js';
 import { accountLabel } from './financeaccounts.js';
 import { reviewDueMonth } from './bookingprojection.js';
 
-const TARGET_TABS = { connection: 'dating', search: 'dating', habit: 'overview', goal: 'overview', job: 'jobhunt', voucher: 'finances', financeAccount: 'finances', switchOffers: 'finances', calendar: 'overview', business: 'business', task: 'tasks', want: 'shopping', health: 'health', trip: 'travel', 'trip-suggestion': 'travel', airbnb: 'overview', media: 'media', modelReview: 'finances', bookingRequest: 'overview', agentInbox: 'tasks', childArrangement: 'family', marriott: 'travel' };
+const TARGET_TABS = { connection: 'dating', search: 'dating', habit: 'overview', goal: 'overview', job: 'jobhunt', voucher: 'finances', financeAccount: 'finances', switchOffers: 'finances', calendar: 'overview', business: 'business', task: 'tasks', want: 'shopping', health: 'health', trip: 'travel', 'trip-suggestion': 'travel', airbnb: 'property', media: 'media', modelReview: 'finances', bookingRequest: 'property', agentInbox: 'tasks', childArrangement: 'family', marriott: 'travel' };
 // Child-arrangement reminders (notice deadlines, upcoming visits) come from
 // childarrangements.js, loaded once on first use so the pool stays synchronous.
 let childArrMod = null;
@@ -882,6 +882,9 @@ return picked.slice(0, TOP_N);
 }
 
 async function renderNudges() {
+// Folded away on the Today page: drawn when the fold opens, so a ranking nobody sees is never paid for.
+const fold = document.getElementById('today-more');
+if (fold && !fold.open) return;
 currentPool = buildNudgePool();
 const myGen = ++renderGen;
 const status = document.getElementById('nudges-ai-status');
@@ -936,6 +939,8 @@ await renderNudges();
 }
 
 function initNudges() {
+const fold = document.getElementById('today-more');
+if (fold) fold.addEventListener('toggle', () => { if (fold.open) renderNudges(); });
 document.getElementById('shuffle-nudge-btn').addEventListener('click', shuffleNudges);
 const toggle = document.getElementById('smart-nudges-toggle');
 if (toggle) {

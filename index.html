@@ -19,7 +19,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1105</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1106</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -36,7 +36,7 @@
 <div id="ticker" class="ticker"></div>
 
 <div class="tab-bar" id="tab-bar">
-<button class="tab-btn active" type="button" data-tab-btn="overview">Overview</button>
+<button class="tab-btn active" type="button" data-tab-btn="overview">Today</button>
 <button class="tab-btn" type="button" data-tab-btn="tasks">Tasks</button>
 <button class="tab-btn" type="button" data-tab-btn="finances">Finances</button>
 <button class="tab-btn" type="button" data-tab-btn="property">Property</button>
@@ -55,6 +55,25 @@
 </div>
 
 <div class="board">
+<section class="panel wide" id="trip-now-panel" data-tab="overview" hidden>
+<div class="panel-head">
+<h2><span class="dot amber"></span><span id="trip-now-title">With them now</span></h2>
+</div>
+<div class="settings-note" style="margin:0 0 8px;">Food requests, activities and anything else noted for this visit. Add more on the trip card in Travel.</div>
+<div id="trip-now-body"></div>
+</section>
+
+<section class="panel wide" id="today-panel" data-tab="overview">
+<div class="panel-head">
+<h2><span class="dot sage"></span>Today</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-overview" title="Guide: how this page works">&#128214;</span>
+</div>
+<div id="today-body"></div>
+</section>
+
+<details class="wide" id="today-more" data-tab="overview">
+<summary>Full lists: questions, mail, calendars, habits, goals and nudges</summary>
+<div class="board">
 <section class="panel wide" id="questions-panel" data-tab="overview" data-empty>
 <div class="panel-head">
 <h2><span class="dot amber"></span>Questions from Claude</h2>
@@ -70,56 +89,6 @@
 </div>
 <textarea id="answers-fallback" rows="6" style="display:none;width:100%;font-family:'IBM Plex Mono',monospace;font-size:11px;margin-bottom:10px;" readonly></textarea>
 <div id="questions-list"></div>
-</section>
-
-<section class="panel wide" id="trip-now-panel" data-tab="overview" hidden>
-<div class="panel-head">
-<h2><span class="dot amber"></span><span id="trip-now-title">With them now</span></h2>
-</div>
-<div class="settings-note" style="margin:0 0 8px;">Food requests, activities and anything else noted for this visit. Add more on the trip card in Travel.</div>
-<div id="trip-now-body"></div>
-</section>
-
-<section class="panel wide" id="task-now-panel" data-tab="overview">
-<div class="panel-head">
-<h2><span class="dot sage"></span>What to do now</h2>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="tasks" data-goto-target="#tasks-panel" title="All tasks">&#9776;</span>
-<span class="count-badge" id="task-now-count"></span>
-</div>
-<div id="task-now-body"></div>
-</section>
-
-<section class="panel wide" id="task-next-panel" data-tab="overview">
-<div class="panel-head">
-<h2><span class="dot blue"></span>When I get there</h2>
-<span class="count-badge" id="task-next-count"></span>
-</div>
-<div id="task-next-body"></div>
-</section>
-
-<section class="panel wide" id="nudges-panel" data-tab="overview">
-<div class="panel-head">
-<h2><span class="dot rose"></span>Nudges</h2>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-overview-nudges" title="Guide: how to use this panel">&#128214;</span>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#smart-nudges-settings" title="Smart nudges setting">&#9881;</span>
-<button class="log-btn" id="shuffle-nudge-btn" type="button">Shuffle</button>
-</div>
-<span class="sync-status" id="nudges-ai-status"></span>
-<div id="nudges-list"></div>
-</section>
-
-<section class="panel wide" id="calendars-panel" data-tab="overview">
-<div class="panel-head">
-<h2><span class="dot teal"></span>Next Up</h2>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-overview-calendar" title="Guide: how to use this panel">&#128214;</span>
-<span class="count-badge" id="calendars-count"></span>
-<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#calendar-form" title="Calendar settings">&#9881;</span>
-</div>
-<div class="sync-row">
-<button class="sync-btn" id="sync-cal-btn" type="button">Sync calendars</button>
-<span class="sync-status" id="cal-sync-status"></span>
-</div>
-<div id="calendars-list"></div>
 </section>
 
 <section class="panel wide" id="mail-panel" data-tab="overview">
@@ -138,6 +107,20 @@
 <div class="settings-note" id="mail-marker-hint" style="margin:6px 0 0;" hidden></div>
 <div id="mail-list"></div>
 <details class="settings-subgroup panel-about"><summary>About this</summary><div class="settings-note" style="margin:8px 0 0;">Shows emails found by your Mail searches. Tap one to read it, &times; to hide it, or use its buttons to turn it into a task, trip leg or date idea. Refresh runs on its own about every 6 hours. <span class="inline-goto-link" data-goto-tab="guide" data-goto-target="#guide-mail">Guide</span></div></details>
+</section>
+
+<section class="panel wide" id="calendars-panel" data-tab="overview">
+<div class="panel-head">
+<h2><span class="dot teal"></span>Next Up</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-overview-calendar" title="Guide: how to use this panel">&#128214;</span>
+<span class="count-badge" id="calendars-count"></span>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#calendar-form" title="Calendar settings">&#9881;</span>
+</div>
+<div class="sync-row">
+<button class="sync-btn" id="sync-cal-btn" type="button">Sync calendars</button>
+<span class="sync-status" id="cal-sync-status"></span>
+</div>
+<div id="calendars-list"></div>
 </section>
 
 <section class="panel" id="habits-panel" data-tab="overview">
@@ -165,6 +148,19 @@
 <button class="add-btn" type="button">Add</button>
 </div>
 </section>
+
+<section class="panel wide" id="nudges-panel" data-tab="overview">
+<div class="panel-head">
+<h2><span class="dot rose"></span>Nudges</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-overview-nudges" title="Guide: how to use this panel">&#128214;</span>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="settings" data-goto-target="#smart-nudges-settings" title="Smart nudges setting">&#9881;</span>
+<button class="log-btn" id="shuffle-nudge-btn" type="button">Shuffle</button>
+</div>
+<span class="sync-status" id="nudges-ai-status"></span>
+<div id="nudges-list"></div>
+</section>
+</div>
+</details>
 
 <section class="panel wide" id="capture-panel" data-tab="tasks">
 <div class="panel-head">
@@ -398,6 +394,23 @@
 <span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-tasks-inbox" title="Guide — capture, filing, contexts, buckets">&#128214;</span>
 </div>
 <div id="task-inbox"></div>
+</section>
+
+<section class="panel wide" id="task-now-panel" data-tab="tasks">
+<div class="panel-head">
+<h2><span class="dot sage"></span>What to do now</h2>
+<span class="inline-goto-link panel-settings-link" data-goto-tab="tasks" data-goto-target="#tasks-panel" title="All tasks">&#9776;</span>
+<span class="count-badge" id="task-now-count"></span>
+</div>
+<div id="task-now-body"></div>
+</section>
+
+<section class="panel wide" id="task-next-panel" data-tab="tasks">
+<div class="panel-head">
+<h2><span class="dot blue"></span>When I get there</h2>
+<span class="count-badge" id="task-next-count"></span>
+</div>
+<div id="task-next-body"></div>
 </section>
 
 <section class="panel wide" id="tasks-panel" data-tab="tasks">
@@ -3661,9 +3674,9 @@ Photos added before task attachments existed live only on the device that added 
 <summary>Display</summary>
 
 <details class="settings-item">
-<summary><h3>Overview ticker</h3></summary>
+<summary><h3>Ticker</h3></summary>
 <div class="settings-block">
-<div class="settings-note" style="margin:0 0 10px;">The strip across the top of Overview. It rotates on its own when it doesn&rsquo;t fit, and stops while you hover or tap it. Weather and currencies need nothing; share prices and the swap rate go through <code>recipe-fetch.php</code>.</div>
+<div class="settings-note" style="margin:0 0 10px;">The strip across the top of the Today tab. It rotates on its own when it doesn&rsquo;t fit, and stops while you hover or tap it. Weather and currencies need nothing; share prices and the swap rate go through <code>recipe-fetch.php</code>.</div>
 <div id="ticker-items"></div>
 <div class="sync-row" style="margin-top:10px;">
 <select id="ticker-add-kind" class="mini">
@@ -3810,7 +3823,7 @@ Same idea as Connections' ratings, a separate list (Taste/Health/Prep by default
 </select>
 <button class="add-btn" type="button">Track</button>
 </div>
-<div class="settings-note">Then use "Sync calendars" on the Overview tab to pull in each one's next upcoming event.</div>
+<div class="settings-note">Then use "Sync calendars" on the Today tab to pull in each one's next upcoming event.</div>
 </div>
 </details>
 </details>
@@ -4193,7 +4206,7 @@ Finds connections whose cover photo is missing or is really just the small place
 
 <div class="settings-pill-row">
 <span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-tasks">Tasks</span>
-<span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-overview">Overview</span>
+<span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-overview">Today</span>
 <span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-planner">Planner</span>
 <span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-finances">Finances</span>
 <span class="pick-chip" data-goto-tab="guide" data-goto-target="#guide-property">Property</span>
@@ -4521,7 +4534,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I bring tasks in from Google Tasks (for example ones added by voice or from work)?</div>
 <ol class="guide-steps">
-<li>Make sure you are signed in to Google (top of the Overview tab), then in <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#gtasks-panel">Pull from Google Tasks</span> press <strong>Load</strong>.</li>
+<li>Make sure you are signed in to Google (top of the Today tab), then in <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#gtasks-panel">Pull from Google Tasks</span> press <strong>Load</strong>.</li>
 <li>Only Google lists whose name is exactly the name of one of your <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#task-contexts-panel">Contexts</span> are listed (a list called "Home" matches the context Home). Anything in a list with another name is not shown.</li>
 <li>Press <strong>+ task</strong> on a row, or <strong>Capture all shown</strong> to take every row that isn't already here. Each becomes an Inbox task tagged with its list's context, keeping its due date and notes, and a row you've already captured shows <strong>&#10003; task</strong>, which takes you to it.</li>
 </ol>
@@ -4534,10 +4547,10 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I find a batch of things I can do right now?</div>
 <ol class="guide-steps">
-<li>On Overview, open <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#task-now-panel">What to do now</span> and pick where you are: Out, on my phone; Commuting; At home, quiet; At home, guests in; At my desk; or At the office.</li>
+<li>On the Tasks tab, open <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#task-now-panel">What to do now</span> and pick where you are: Out, on my phone; Commuting; At home, quiet; At home, guests in; At my desk; or At the office.</li>
 <li>The panel lists only tasks that suit that place, grouped into batches: Quick ones (5 minutes or less), Deploy steps, Build (with Claude), Research, Calls and messages, Errands, then the rest. Each batch shows 6; press <strong>Show all</strong> for the others.</li>
 <li>Tick a task to mark it done on the spot. A task with no time or kind yet has a one-tap picker beside it.</li>
-<li><span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#task-next-panel">When I get there</span> does the same for where you are going next, such as arriving home, so you can see what is waiting.</li>
+<li><span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#task-next-panel">When I get there</span> does the same for where you are going next, such as arriving home, so you can see what is waiting.</li>
 </ol>
 <div class="guide-tip">Each task's details have <strong>Takes</strong>, <strong>Kind</strong> and <strong>Noise</strong> drop-downs. "Guests in" leaves out tasks that need quiet or make noise. <strong>Suggest with AI</strong> fills those three for untagged tasks in one go and never overwrites what you set. <strong>What each place allows</strong> lets you change which contexts and kinds each place shows. Deploy steps list any earlier step they wait on first.</div>
 </div>
@@ -4546,7 +4559,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <ol class="guide-steps">
 <li>Email yourself with <strong>zxc B</strong> in the subject and one item per line in the body. Indent a line to make it a step of the line above.</li>
 <li>Each line becomes a task in the Dashboard project's Build group, with kind Build and the With Claude context. A line matching a task already there is skipped.</li>
-<li>To paste a list instead (for example notes typed up from a notebook), use <strong>Paste a list of things to build</strong> in <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#task-now-panel">What to do now</span>.</li>
+<li>To paste a list instead (for example notes typed up from a notebook), use <strong>Paste a list of things to build</strong> in <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#task-now-panel">What to do now</span>.</li>
 </ol>
 </div>
 <div class="guide-task">
@@ -4561,8 +4574,8 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-q">How do I keep the things to do before and during a visit?</div>
 <ol class="guide-steps">
 <li>On a trip's card, add a task with a category chip: Food request, Present, Activity, Packing or Admin. Each is marked <strong>before</strong> the trip or <strong>during</strong> it.</li>
-<li>Before tasks appear as their own batch at the top of <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#task-now-panel">What to do now</span> in the 4 weeks before the trip.</li>
-<li>During tasks appear in a panel on Overview while the trip is on (<span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#trip-now-panel">With them now</span>), and under "On the next visit" in <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#task-next-panel">When I get there</span>.</li>
+<li>Before tasks appear as their own batch at the top of <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#task-now-panel">What to do now</span> in the 4 weeks before the trip.</li>
+<li>During tasks appear in a panel on Today while the trip is on (<span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#trip-now-panel">With them now</span>), and under "On the next visit" in <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#task-next-panel">When I get there</span>.</li>
 </ol>
 <div class="guide-tip">An idea for any visit with the same person (not one trip) is kept against that person and shows on every trip they are on.</div>
 </div>
@@ -4595,9 +4608,17 @@ Finds connections whose cover photo is missing or is really just the small place
 </details>
 
 <details class="settings-item" id="guide-overview">
-<summary><h3>Overview</h3></summary>
+<summary><h3>Today</h3></summary>
 <div class="settings-block">
-<p class="settings-note" style="margin:0 0 10px;">The Overview tab is your morning view: the <strong>ticker</strong> strip above the tabs, then <strong>Nudges</strong>, <strong>Next Up</strong> (your calendars), <strong>Mail</strong>, <strong>Habits</strong> and <strong>Goals</strong>. A <strong>Questions from Claude</strong> panel appears at the top while Claude has questions on file for you. Mail has its own section: <span class="inline-goto-link" data-goto-tab="guide" data-goto-target="#guide-mail">Guide &rarr; Mail</span>.</p>
+<p class="settings-note" style="margin:0 0 10px;">The Today tab shows, in order: anything that <strong>needs you</strong>, what is on <strong>today and tomorrow</strong>, one line a day for the rest of the week, then <strong>Also new</strong>: what arrived or changed in the last 36 hours. A visit in progress sits above it all.</p>
+<ul class="guide-steps">
+<li><strong>Got it</strong> clears a line on all your devices. Opening one under Also new clears it too. To bring one back, press <strong>Show cleared</strong> at the bottom, then <strong>Put back</strong>.</li>
+<li>Things you add yourself are not listed as new.</li>
+<li>Emails go under "needs you" when the subject asks for something, such as a reply or a payment. It goes by the wording, so it can miss one: the rest are under Also new.</li>
+<li>Moved and cancelled calendar events are noticed when a sync differs from the last one on this device.</li>
+<li>Up to three tasks a day show here. <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#task-now-panel">What to do now</span> and <span class="inline-goto-link" data-goto-tab="tasks" data-goto-target="#task-next-panel">When I get there</span> are on the Tasks tab.</li>
+<li>Questions, mail, calendars, habits, goals and nudges are in full under <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#today-more">Full lists</span>.</li>
+</ul>
 <p class="settings-note" style="margin:0 0 10px;">You rarely need to press the Sync buttons. When you open the app it runs the Airbnb, Calendars and Mail syncs for you if they haven't run in the last 6 hours (the Calendars and Mail syncs also need you signed in to Google). Change how often, switch a sync off, or press <strong>Run due tasks now</strong> under <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#scheduled-tasks">Settings &rarr; Scheduled syncs</span>.</p>
 
 <details class="settings-subgroup" id="guide-overview-ticker">
@@ -4606,7 +4627,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I choose what the ticker shows?</div>
 <ol class="guide-steps">
-<li>Go to <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#ticker-items">Settings &rarr; Overview ticker</span>.</li>
+<li>Go to <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#ticker-items">Settings &rarr; Ticker</span>.</li>
 <li>Under the list, pick <strong>Weather for a city</strong>, <strong>Currency pair</strong> or <strong>Share or commodity</strong>, type the value and press <strong>Add</strong>.</li>
 <li>Weather takes a city name (<code>Lisbon</code>). A currency is a three-letter code against pounds (<code>USD</code>). A share is a Yahoo Finance symbol (<code>AAPL</code>, <code>DBK.DE</code>, <code>GC=F</code> for gold, <code>BTC-GBP</code> for bitcoin).</li>
 <li>Use the up and down arrows to reorder the strip, and &times; to remove an item.</li>
@@ -4669,7 +4690,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <ol class="guide-steps">
 <li>Sign in to Google (button at the top of the page).</li>
 <li>Go to <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#load-cal-list-btn">Settings &rarr; Track a new calendar</span>, press <strong>Load my calendars</strong>, choose one and press <strong>Track</strong>. Repeat for each calendar.</li>
-<li>On Overview press <strong>Sync calendars</strong>. Each calendar shows its upcoming events with a Today, Tomorrow or "in N days" badge, and the calendars with the soonest event come first.</li>
+<li>On Today, open <strong>Full lists</strong> and press <strong>Sync calendars</strong>. Each calendar shows its upcoming events with a Today, Tomorrow or "in N days" badge, and the calendars with the soonest event come first.</li>
 </ol>
 <div class="guide-tip">It also syncs by itself when you open the app (if you're signed in). A timed event shows its start time after the date.</div>
 </div>
@@ -4774,7 +4795,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I answer questions Claude has left for me?</div>
 <ol class="guide-steps">
-<li>When Claude has questions, a <strong>Questions from Claude</strong> panel appears at the top of Overview with a count of how many are waiting. With none, the panel is hidden.</li>
+<li>When Claude has questions, Today says so under "needs you". Press <strong>Answer</strong>.</li>
 <li>For each question, tap one of its answer buttons, or type your own answer in the notes box (it saves as you type), or both.</li>
 <li>Press <strong>Copy answers</strong>, then paste into your Claude chat. If the clipboard is blocked, a text box appears for you to copy from.</li>
 </ol>
@@ -5056,7 +5077,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I push my firm plans to Google Calendar?</div>
 <ol class="guide-steps">
-<li>Sign in to Google in the bar at the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#google-bar">top of Overview</span>.</li>
+<li>Sign in to Google in the bar at the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#google-bar">top of Today</span>.</li>
 <li>Once, tick "Allow creating events in Google Calendar" in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#calendar-write-toggle">Settings</span>, then sign out and back in.</li>
 <li>On the Planner, mark the plans you want as firm (click each card's dot).</li>
 <li>Press <strong>Push firm plans to Google Calendar</strong>, pick the calendar, tick the plans, and press <strong>Push selected</strong>.</li>
@@ -5150,7 +5171,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <ol class="guide-steps">
 <li>Open the account that earned the bonus. In the <strong>Switch bonus</strong> box type what it is (for example "£200 on switching"), its <strong>Amount</strong> (a number, 200), and pick <strong>Working on</strong>, <strong>Met</strong> or <strong>Paid</strong>. Press <strong>Add</strong>.</li>
 <li>A bonus paid in pieces (£X on switching, then £Y a month) is one entry per piece.</li>
-<li>Each entry shows as a chip with its status. A bonus marked <strong>Working on</strong> puts a CASS tile in the ticker at the top of Overview; the tile disappears when you stop having any.</li>
+<li>Each entry shows as a chip with its status. A bonus marked <strong>Working on</strong> puts a CASS tile in the ticker at the top of Today; the tile disappears when you stop having any.</li>
 </ol>
 <div class="guide-tip">Click an entry's status badge to move it on to the next status (Working on, Met, Paid); the &times; removes the entry. A bank with a bonus marked <strong>Paid</strong> is treated as already claimed when Switch opportunities checks your eligibility. The panel heading of Switch opportunities totals your bonuses by the year each account was opened (accounts with no Opened date are left out).</div>
 </div>
@@ -5803,8 +5824,8 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I add a booking from a confirmation email?</div>
 <ol class="guide-steps">
-<li>Sign in to Google (the bar at the top of the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#google-bar">Overview</span>) and add your Anthropic key in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#anthropic-key-input">Settings</span>. Reading an email uses AI, so both are needed.</li>
-<li>On the Overview, press <strong>Refresh mail</strong> in the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#mail-panel">Mail</span> panel, find the confirmation, and open its <strong>&#8943; Other actions</strong> menu. Choose <strong>+ trip leg</strong> (it sits directly on the row if your mail topic prefers it).</li>
+<li>Sign in to Google (the bar at the top of the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#google-bar">Today</span>) and add your Anthropic key in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#anthropic-key-input">Settings</span>. Reading an email uses AI, so both are needed.</li>
+<li>On Today, press <strong>Refresh mail</strong> in the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#mail-panel">Mail</span> panel, find the confirmation, and open its <strong>&#8943; Other actions</strong> menu. Choose <strong>+ trip leg</strong> (it sits directly on the row if your mail topic prefers it).</li>
 <li>Choose <strong>Existing trip</strong> (or <strong>New trip</strong> and type a name), and a starting type.</li>
 <li>Press <strong>&#10024; Read email &amp; add</strong>. A new leg is created and the message tells you how many details were added and whether anything required is still missing. The trip name in that message is a link back to the card.</li>
 </ol>
@@ -6101,7 +6122,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-q">How do I keep my points balances in view while planning?</div>
 <ol class="guide-steps">
 <li>Open <span class="inline-goto-link" data-goto-tab="finances" data-goto-target="#loyalty-balances-panel">Finances &rarr; Loyalty balances</span>, open a programme's <strong>Settings</strong>, and tick <strong>Show on Travel tab</strong>.</li>
-<li>Its latest balances appear as chips under the Travel heading, and the same programmes rotate through the ticker on the Overview.</li>
+<li>Its latest balances appear as chips under the Travel heading, and the same programmes rotate through the ticker on Today.</li>
 </ol>
 </div>
 </details>
@@ -6227,7 +6248,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-q">How do I get told when something comes into stock?</div>
 <ol class="guide-steps">
 <li>Leave the want <strong>Active</strong> and make sure it has at least one product page.</li>
-<li>When the check finds a piece in their size, a line appears among your <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#nudges-panel">Nudges</span> on Overview, saying what is in stock, the size and the price. It says "down to its last one" when only one is left.</li>
+<li>When the check finds a piece in their size, a line appears among your <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#nudges-panel">Nudges</span> on Today, saying what is in stock, the size and the price. It says "down to its last one" when only one is left.</li>
 <li>Nothing is sent to your phone. You see it when you open the dashboard.</li>
 </ol>
 </div>
@@ -6483,7 +6504,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I get reminded to follow up?</div>
 <ol class="guide-steps">
-<li>Move the job to <strong>Applied</strong> or <strong>Interview</strong>. A week later it becomes eligible for a "Follow up on your applied application to &hellip;" reminder in <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#nudges-panel">Nudges</span> on the Overview tab.</li>
+<li>Move the job to <strong>Applied</strong> or <strong>Interview</strong>. A week later it becomes eligible for a "Follow up on your applied application to &hellip;" reminder in <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#nudges-panel">Nudges</span> on the Today tab.</li>
 <li>Click the reminder to jump to the job's card, highlighted.</li>
 </ol>
 <div class="guide-tip">The week is counted from the day you moved the job into Applied or Interview, and moving it again restarts the count. See <span class="inline-goto-link" data-goto-tab="guide" data-goto-target="#guide-overview-nudges">how Nudges are chosen</span>. To stop being reminded, move the job to Offer or Closed, or delete it.</div>
@@ -7246,7 +7267,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-q">How do I mark how far along an idea is?</div>
 <ol class="guide-steps">
 <li>On the idea's row, open the drop-down at the bottom and choose <strong>Idea</strong>, <strong>Exploring</strong>, <strong>Building</strong>, <strong>Done</strong> or <strong>Shelved</strong>. It saves as soon as you choose and the idea moves to its place in the list.</li>
-<li>Choose <strong>Done</strong> for one you carried through, or <strong>Shelved</strong> for one you have decided to leave alone. Neither appears in your Overview reminders (see <em>Reminders about ideas</em> below).</li>
+<li>Choose <strong>Done</strong> for one you carried through, or <strong>Shelved</strong> for one you have decided to leave alone. Neither appears in your reminders on Today (see <em>Reminders about ideas</em> below).</li>
 </ol>
 </div>
 
@@ -7293,9 +7314,9 @@ Finds connections whose cover photo is missing or is really just the small place
 <details class="settings-subgroup" id="guide-business-reminders">
 <summary>Reminders about ideas</summary>
 <div class="guide-task">
-<div class="guide-q">Why does the Overview ask "Still thinking about&hellip;?"</div>
+<div class="guide-q">Why does Today ask "Still thinking about&hellip;?"</div>
 <ol class="guide-steps">
-<li>An idea that has been sitting for a week or more can come up in <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#nudges-panel">Nudges</span> on the Overview tab as "Still thinking about &lsquo;&hellip;&rsquo;? Logged N days ago." Ideas that are <strong>Shelved</strong> or <strong>Done</strong>, or already turned into a Project or task, never come up.</li>
+<li>An idea that has been sitting for a week or more can come up in <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#nudges-panel">Nudges</span> on the Today tab as "Still thinking about &lsquo;&hellip;&rsquo;? Logged N days ago." Ideas that are <strong>Shelved</strong> or <strong>Done</strong>, or already turned into a Project or task, never come up.</li>
 <li>Click the reminder to land on the idea's row in the Business tab.</li>
 <li>To stop being asked about one, set its status to <strong>Shelved</strong> or <strong>Done</strong>, turn it into a task, or delete it.</li>
 </ol>
@@ -7401,7 +7422,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">When does the dashboard comment on my health numbers?</div>
 <ol class="guide-steps">
-<li>Once the Daily activity table has data, the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#nudges-panel">Nudges</span> panel on Overview can mention three things: an average of under six hours' sleep across your last logged nights, a weight change of a kilogram or more since your previous weigh-in (at least three days apart, from the phone or the scale), and no exercise logged for a whole week.</li>
+<li>Once the Daily activity table has data, the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#nudges-panel">Nudges</span> panel on Today can mention three things: an average of under six hours' sleep across your last logged nights, a weight change of a kilogram or more since your previous weigh-in (at least three days apart, from the phone or the scale), and no exercise logged for a whole week.</li>
 <li>A nudge is only a prompt. Press it to come to the Health tab and look at the figures behind it.</li>
 </ol>
 <div class="guide-tip">Heart rate and oxygen are left out of nudges on purpose, and the sleep one uses the Daily activity table only. The weight one also counts Renpho scale weigh-ins (the scale wins when both recorded the same day). See <span class="inline-goto-link" data-goto-tab="guide" data-goto-target="#guide-overview-nudges">Nudges</span> in this guide for how nudges work in general.</div>
@@ -7460,7 +7481,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I get the term dates into Google Calendar?</div>
 <ol class="guide-steps">
-<li>Sign in to Google in the bar at the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#google-bar">top of Overview</span>.</li>
+<li>Sign in to Google in the bar at the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#google-bar">top of Today</span>.</li>
 <li>Once, tick <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#calendar-write-toggle">Allow creating events in Google Calendar</span> in Settings, then sign out and back in.</li>
 <li>In the <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-picker">Push to&hellip;</span> box on <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#school-calendar-panel">School &amp; uni calendars</span>, choose the calendar the dates should go on.</li>
 <li>When a school's dates have been found, each period of days off is listed with its start and end. Press <strong>Push</strong> on a period. It becomes <strong>Pushed &#10003;</strong> and appears in that calendar as an all-day event titled with the school's short name and the period, such as "School: Easter break".</li>
@@ -7489,7 +7510,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <details class="settings-item" id="guide-mail">
 <summary><h3>Mail</h3></summary>
 <div class="settings-block">
-<p class="settings-note" style="margin:0 0 10px;">The <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#mail-panel">Mail panel</span> on the Overview tab shows the emails you care about, found by searches you set up, and lets you turn any of them into a task, a trip leg or a date idea with one tap. It only <em>reads</em> your Gmail: it never sends, deletes or moves anything. You need to be signed in to Google (the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#google-bar">bar at the top of Overview</span>) for it to load.</p>
+<p class="settings-note" style="margin:0 0 10px;">The <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#mail-panel">Mail panel</span> on the Today tab shows the emails you care about, found by searches you set up, and lets you turn any of them into a task, a trip leg or a date idea with one tap. It only <em>reads</em> your Gmail: it never sends, deletes or moves anything. You need to be signed in to Google (the <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#google-bar">bar at the top of Today</span>) for it to load.</p>
 
 <details class="settings-subgroup" id="guide-mail-setup">
 <summary>Choosing which emails show up</summary>
@@ -7542,7 +7563,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <li>Press <span class="inline-goto-link" data-goto-tab="overview" data-goto-target="#sync-mail-btn">Refresh mail</span> any time to look again now. The line beside it says when it last updated and how many emails were handled automatically.</li>
 <li>To change the interval or switch it off, use <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#scheduled-tasks">Settings &rarr; Scheduled syncs</span>.</li>
 </ol>
-<div class="guide-tip">If it says to sign in to Google, press the <strong>top of Overview</strong> link in the message to go to the sign-in bar, sign in, and press Refresh mail again.</div>
+<div class="guide-tip">If it says to sign in to Google, press the <strong>top of Today</strong> link in the message to go to the sign-in bar, sign in, and press Refresh mail again.</div>
 </div>
 </details>
 

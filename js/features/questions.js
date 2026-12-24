@@ -31,7 +31,11 @@ console.warn('Could not load questions.json:', err);
 questions = [];
 }
 renderQuestions();
+document.dispatchEvent(new Event('questionsloaded'));
 }
+
+// For the Today page.
+function unansweredQuestions() { return questions.filter((q) => !answerFor(q.id)); }
 
 function answerFor(id) { return (data.claudeAnswers || {})[id]; }
 
@@ -144,4 +148,4 @@ renderQuestions();
 loadQuestions();
 }
 
-export { initQuestions, renderQuestions, answersAsText };
+export { unansweredQuestions, initQuestions, renderQuestions, answersAsText };
