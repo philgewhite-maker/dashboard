@@ -1,5 +1,6 @@
-import { kvGet, kvSet, kvSetMany, photoDelete } from './db.js';
+import { kvGet, kvSet, kvSaveDocument, photoDelete } from './db.js';
 import { mergeDocuments } from './sync/merge.js';
+import { SAVED_KEY, keepUnsaved, heldNotes, dropNotes, restoreUnsaved } from './unsaved.js';
 import { takeCopy, hasDailyCopy } from './localcopies.js';
 import { hashValue, cleanIds } from './sync/collections.js';
 import { uid, todayStr, daysAgoStr, last7Dates, daysSince, daysUntil } from './utils.js';
@@ -2984,8 +2985,10 @@ data = stored || sampleData();
 // Before migrate(), which can drop records it thinks are orphans or duplicates.
 if (stored && !(await hasDailyCopy())) await takeCopy('Daily copy, as the app opened', stored, { daily: true });
 try { persistedSigs = stored ? docSignatures(stored) : null; } catch (e) { persistedSigs = null; }
+// Edits an earlier page could not finish saving. After the line above, so they count as edits and are saved and sent.
+const putBack = stored ? restoreUnsaved(data, (await kvGet(SAVED_KEY)) || [], { onDisk: true }) : false;
 migrate();
-if (!stored) await persist();
+if (!stored || putBack) await persist();
 }
 
 // Fills in fields added after the schema grew, so older saved data doesn't
@@ -4520,8 +4523,11 @@ let savePending = false;
 // while an edit is still in flight.
 function hasPendingSave() { return savePending; }
 
+const beingWritten = new Set(); // per-key maps of saves not finished yet
+
 async function persist(opts = {}) {
 savePending = false;
+const notes = heldNotes(); // the edits in them are in `data`, so this save covers them
 // Compare-before-write: nothing changed since the last save/load, so no write, no dirty marker, no push. Not for
 // remote adopt/merge (notify:false) or the merge retry, which must always write.
 // The document is serialised ONCE per save, key by key; the same map is the "unchanged?" test, the new merge base
@@ -4529,15 +4535,28 @@ savePending = false;
 let sigs = null;
 if (opts.notify !== false && !opts.retries && persistedSigs !== null) {
 try {
-sigs = docSignatures(data);
-if (signaturesEqual(sigs, persistedSigs)) return;
+sigs = opts.sigs || docSignatures(data);
+if (signaturesEqual(sigs, persistedSigs)) { dropNotes(notes); return; }
 } catch (e) { sigs = null; /* fall through and save */ }
 }
-const revBefore = knownRev;
+// The new base must describe what is written below, so take it now, synchronously before the write: one taken
+// after the awaits below would also cover an edit made while they ran, which is then not on disk, and the save
+// that edit queued would find "nothing changed" and never write it (or mark it dirty, or push it).
+if (!sigs) { try { sigs = docSignatures(data); } catch (e) { sigs = null; } }
 try {
-const onDiskRev = (await kvGet(REV_KEY)) || 0;
-if (onDiskRev > knownRev) {
+const entries = [[DATA_KEY, data]];
+// A local edit (anything but a remote adopt/merge, which passes notify:false)
+// marks the document dirty in the SAME transaction as the data, so a reload
+// or the service worker can never see the edit without the marker.
+if (opts.notify !== false) entries.unshift([SYNC_DIRTY_KEY, `${Date.now()}.${Math.random().toString(36).slice(2, 8)}`]);
+if (notes.length) entries.push([SAVED_KEY, notes]);
+if (sigs) beingWritten.add(sigs);
+const saved = await kvSaveDocument(REV_KEY, () => knownRev, entries, (rev) => { knownRev = rev; if (sigs) persistedSigs = sigs; });
+if (saved.newer) {
+const onDiskRev = saved.newer;
 const onDiskData = await kvGet(DATA_KEY);
+// A save queued just before this one has taken that copy in meanwhile: nothing left to merge.
+if (knownRev >= onDiskRev) return persist({ ...opts, retries: opts.retries || 1 });
 // Another tab or window on this origin saved since this session last looked. Throwing this session's edit
 // away loses it silently (a projection that finished a minute ago simply vanished), so merge it three ways
 // instead: what this session last saw on disk (base), what it holds now (ours), what is on disk now (theirs).
@@ -4557,9 +4576,9 @@ migrate();
 knownRev = onDiskRev;
 if (kept) {
 // Save the merged document (the revision now matches), then redraw everything: it may include the other tab's changes.
-const saved = await persist({ ...opts, retries: (opts.retries || 0) + 1 });
+const again = await persist({ ...opts, retries: (opts.retries || 0) + 1 });
 onExternalUpdate();
-return saved;
+return again;
 }
 persistedSigs = docSignatures(data);
 onSaveStatus('conflict');
@@ -4567,28 +4586,17 @@ notifyDataChanged({ fire: false }, persistedSigs);
 onExternalUpdate();
 return false; // this tab's version was not saved
 }
-knownRev = onDiskRev + 1;
-// The new base must describe what is written below, so take it now, synchronously before the write: one taken
-// after the awaits below would also cover an edit made while they ran, which is then not on disk, and the save
-// that edit queued would find "nothing changed" and never write it (or mark it dirty, or push it).
-if (!sigs) { try { sigs = docSignatures(data); } catch (e) { sigs = null; } }
-// A local edit (anything but a remote adopt/merge, which passes notify:false)
-// marks the document dirty in the SAME transaction as the data, so a reload
-// or the service worker can never see the edit without the marker.
-if (opts.notify !== false) {
-await kvSetMany([[SYNC_DIRTY_KEY, `${Date.now()}.${Math.random().toString(36).slice(2, 8)}`], [DATA_KEY, data]]);
-} else {
-await kvSet(DATA_KEY, data);
-}
-await kvSet(REV_KEY, knownRev);
-persistedSigs = sigs || docSignatures(data);
+if (!sigs) persistedSigs = docSignatures(data);
+dropNotes(notes);
 onSaveStatus('ok');
 notifyDataChanged({ fire: !opts.silentDispatch }, persistedSigs);
 if (opts.notify !== false) fireLocalChange();
 } catch (e) {
 onSaveStatus('error');
-if (knownRev > revBefore) knownRev = revBefore; // not written, so another tab may still take that number
+noteUnsaved(); // tried again with the next edit, or at the next start
 return false; // for callers that must not go on as if it were saved
+} finally {
+beingWritten.delete(sigs);
 }
 }
 
@@ -4628,6 +4636,30 @@ saveTimer = setTimeout(persist, 250);
 function flushSave() {
 clearTimeout(saveTimer);
 return persist();
+}
+
+// The page is being hidden, closed or reloaded: the save flushSave() starts may never finish, so the edits are first
+// noted where a write is immediate (js/unsaved.js). The save clears the note when it lands.
+function noteUnsaved() {
+if (!data || !persistedSigs) return null;
+try {
+const now = docSignatures(data);
+if (!signaturesEqual(now, persistedSigs)) keepUnsaved(now, [persistedSigs, ...beingWritten], NON_RENDER_KEYS);
+return now;
+} catch (e) { return null; } // the save reports it
+}
+function saveBeforeLeaving() {
+const now = noteUnsaved();
+clearTimeout(saveTimer);
+return persist({ sigs: now });
+}
+
+// Another tab closed before its save finished and this one is still open: take its edits over now, not at the next start.
+async function takeOverUnsaved() {
+await catchUpWithDisk();
+const changed = restoreUnsaved(data, (await kvGet(SAVED_KEY)) || [], { onDisk: false });
+await persist(); // drops the note, whether or not it held anything new
+if (changed) onExternalUpdate();
 }
 
 let localSettingsCache = null;
@@ -5128,7 +5160,7 @@ await replaceData(parsed);
 }
 
 export {
-data, docSignatures, joinSignatures, sampleData, loadData, migrate, persist, queueSave, flushSave, hasPendingSave, catchUpWithDisk, setSaveStatusHandler,
+data, docSignatures, joinSignatures, sampleData, loadData, migrate, persist, queueSave, flushSave, saveBeforeLeaving, takeOverUnsaved, hasPendingSave, catchUpWithDisk, setSaveStatusHandler,
 setExternalUpdateHandler, setLocalChangeHandler, onDataChange, baselineDataSignatures, getLocalSettings, setLocalSetting, setLocalSettingHandler, computeStreak, reachOutThreshold,
 isDormantStage, currentAge, displayAge, photoCoverage, photoLinkLabels, averageRating, completeness,
 exportBackup, importBackup, replaceData, DATA_KEY, SYNC_DIRTY_KEY, TAG_FIELDS, SENSITIVE_BLOCKS, whatSheHas, unheldInventory, whoFits, inventorySets, incompleteCoreSets, whoFitsSet, interestNote, SIZE_GROUPS, sizeGroupFor, SET_CORE_GROUPS, DEFAULT_PREFS, blankInventoryItem, blankApOrder, blankLoan, blankSetCompletionFind, blankBookItem,

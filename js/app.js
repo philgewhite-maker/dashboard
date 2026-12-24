@@ -23,7 +23,8 @@ import { initAiRuns } from './airuns.js';
 import { initRenderBus } from './render-bus.js';
 import { initEmptyAdd } from './emptyadd.js';
 import { askToPersist } from './db.js';
-import { loadData, setSaveStatusHandler, setExternalUpdateHandler, flushSave } from './state.js';
+import { loadData, setSaveStatusHandler, setExternalUpdateHandler, saveBeforeLeaving, takeOverUnsaved } from './state.js';
+import { isNote } from './unsaved.js';
 import { renderAll, renderTab, prewarmStaleTabs } from './render-all.js';
 import { whenQuiet } from './drafts.js';
 import { switchTab, setTabRenderer } from './tabs.js';
@@ -286,13 +287,18 @@ setExternalUpdateHandler(() => whenQuiet('external', () => renderAll()));
 // refreshed, or backgrounded before the timer fires — the pending
 // setTimeout is simply cancelled when the page tears down. visibilitychange
 // (tab hidden, app switched, phone locked) and pagehide (navigation, tab
-// close) cover the ways that happens; flushing on both is what actually
-// closes the gap, not just a shorter debounce.
+// close) cover the ways that happens. The save itself can still be cut off
+// by the page going, so the edits are noted first (js/unsaved.js).
 function initSaveFlush() {
 document.addEventListener('visibilitychange', () => {
-if (document.visibilityState === 'hidden') flushSave();
+if (document.visibilityState === 'hidden') saveBeforeLeaving();
 });
-window.addEventListener('pagehide', () => { flushSave(); });
+window.addEventListener('pagehide', () => { saveBeforeLeaving(); });
+// Fires here when ANOTHER tab leaves a note. One still there after a few seconds is a save that never finished.
+window.addEventListener('storage', (e) => {
+if (!isNote(e.key) || !e.newValue) return;
+setTimeout(() => { if (localStorage.getItem(e.key) === e.newValue) takeOverUnsaved().catch((err) => console.error('Taking over unsaved edits failed:', err)); }, 4000);
+});
 }
 
 function registerServiceWorker() {

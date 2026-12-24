@@ -86,18 +86,29 @@ if (navigator.storage && navigator.storage.persist && !(await navigator.storage.
 } catch (err) { /* not supported: nothing changes */ }
 }
 
-// Several keys in ONE transaction: all land or none do. persist() uses it so
-// "the document on disk has an edit" and "the sync-dirty marker is set"
-// can never disagree (and it costs no extra transaction during page unload).
-async function kvSetMany(entries) {
+// Writes the entries and moves the revision on, in ONE transaction, unless the disk has passed the revision this tab knows
+// (`known()`, asked inside the transaction). Checking first and writing after let two tabs saving together both pass
+// the check, and the second wiped the first's edit. `done(rev)` runs before any later transaction can start.
+// Resolves {rev} when saved, {newer: rev} when nothing was written.
+async function kvSaveDocument(revKey, known, entries, done) {
 const db = await openDb();
 return new Promise((resolve, reject) => {
 const tx = db.transaction('kv', 'readwrite');
 const store = tx.objectStore('kv');
+let out = null;
+const req = store.get(revKey);
+req.onsuccess = () => {
+const rev = req.result || 0;
+if (rev > known()) { out = { newer: rev }; return; }
+out = { rev: rev + 1 };
+try {
 entries.forEach(([key, value]) => store.put(value, key));
-tx.oncomplete = () => resolve();
+store.put(rev + 1, revKey);
+} catch (e) { out = { error: e }; tx.abort(); } // a value that can't be stored
+};
+tx.oncomplete = () => { if (out.rev) done(out.rev); resolve(out); };
 tx.onerror = () => reject(tx.error);
-tx.onabort = () => reject(tx.error || new Error('The browser gave up on saving (storage may be full).'));
+tx.onabort = () => reject((out && out.error) || tx.error || new Error('The browser gave up on saving (storage may be full).'));
 });
 }
 
@@ -212,6 +223,6 @@ req.onerror = () => reject(req.error);
 }
 
 export {
-openDb, kvGet, kvSet, kvSetMany, kvDelete, kvDeleteIf, askToPersist, photoPut, photoGet, photoDelete, photoUrl,
+openDb, kvGet, kvSet, kvSaveDocument, kvDelete, kvDeleteIf, askToPersist, photoPut, photoGet, photoDelete, photoUrl,
 parseCacheGet, parseCachePut, parseCacheClear, parseCacheCount,
 };
