@@ -10,7 +10,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends calibre python3 ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-COPY ebooksvc.py /app/ebooksvc.py
+COPY ebooksvc.py batch.py /app/
 
 ENV PYTHONUNBUFFERED=1 QT_QPA_PLATFORM=offscreen HOME=/tmp
 USER 65534:65534
