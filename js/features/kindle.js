@@ -51,7 +51,7 @@ function certainNasMatch(req) {
   const idx = nasIndex();
   if (!idx || !titleKey(req.title)) return null;
   if (ui.tidiedFor !== idx) {
-    const tidy = tidyBooks(idx.items.map((it) => ({ id: it.path, title: it.title || it.name, author: it.author || '', series: '', seriesOrder: '', path: it.path })));
+    const tidy = tidyBooks(idx.items.map((it) => ({ id: it.path, title: it.title || it.name, author: it.author || '', series: '', seriesOrder: '', path: it.path })), [], (data.books || []).map((b) => b.author).filter(Boolean));
     ui.tidyIndex = idx.items.map((it) => { const t = tidy.get(it.path); return { it, title: t?.title || it.title || it.name, author: t?.author ?? it.author ?? '', series: t?.series || '' }; });
     ui.tidiedFor = idx;
   }
@@ -124,9 +124,12 @@ function deliveryLine(d) {
   return `${escapeHtml(VIA_LABELS[d.via] || d.via)} ${escapeHtml(d.at || '')}${d.format ? ` as ${escapeHtml(d.format)}` : ''}${d.to ? ` to ${escapeHtml(d.to)}` : ''}`;
 }
 
+// Few characters is no fault in a poem, a short piece or a book of pictures, so that alone is a question.
+const onlyShort = (c) => !c?.ok && (c?.problems || []).length === 1 && /^Almost no text/.test(c.problems[0]);
 function checkHtml(p) {
   const c = p.check || {};
   if (c.ok === undefined) return `<span class="settings-note" style="margin:0;">${escapeHtml(formatBytes(p.size || 0))}</span>`;
+  if (onlyShort(c)) return `<b>Very short</b> <span class="settings-note" style="margin:0;">${(c.chars || 0).toLocaleString('en-GB')} characters &middot; ${escapeHtml(formatBytes(p.size || 0))}. Fine for a poem or a picture book; otherwise look at the file first.</span>${(c.warnings || []).length ? `<ul class="kindle-check-list">${c.warnings.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>` : ''}`;
   const head = c.ok
     ? `<span class="kindle-ok">&#10003; Well-formed</span>`
     : `<span class="kindle-bad">&#9888; Problems found</span>`;
@@ -558,7 +561,7 @@ function openSendBox(b) {
 <div><b>To:</b> ${to ? escapeHtml(to) : '<span class="kindle-bad">no Send-to-Kindle address</span>'} ${r ? connectionChipHtml(r).replace('data-open-connection=', 'data-open-edit data-open-connection=') : ''}</div>
 <div><b>Subject:</b> ${escapeHtml(subject)}</div>
 <div><b>Attachment:</b> ${escapeHtml(b.prepared.fileName)} (${escapeHtml(formatBytes(b.prepared.size || 0))})</div>
-${b.prepared.check && !b.prepared.check.ok ? '<div class="kindle-bad">The check found problems: it may not open on the Kindle.</div>' : ''}
+${b.prepared.check && !b.prepared.check.ok && !onlyShort(b.prepared.check) ? '<div class="kindle-bad">The check found problems: it may not open on the Kindle.</div>' : ''}
 ${dupes.length ? `<label class="kindle-bad"><input type="checkbox" data-kindle-resend-ok> It's already on the Kindle; send it again anyway</label>` : ''}
 <div class="sync-row" style="align-items:flex-start;gap:6px;margin-top:6px;"><button class="sync-btn sm inline" type="button" data-kindle-send-go="${b.id}">Send</button><button class="sync-btn sm inline" type="button" data-kindle-send-cancel="${b.id}">Cancel</button><span class="sync-status" data-kindle-send-status></span></div></div>`;
 }

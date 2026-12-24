@@ -9,7 +9,7 @@ function authorWorks(author) {
   const key = authorKey(author);
   if (!key) return Promise.resolve([]);
   if (!works.has(key)) {
-    const q = `author:"${String(author).split(',')[0].replace(/["\\]/g, ' ').trim()}"`;
+    const q = `author:"${String(author).split(/,|&/)[0].replace(/["\\]/g, ' ').trim()}"`;
     const got = fetch(`https://openlibrary.org/search.json?limit=300&sort=editions&fields=${FIELDS}&q=${encodeURIComponent(q)}`).then(async (res) => {
       if (!res.ok) throw new Error(`Open Library: HTTP ${res.status}`);
       return ((await res.json()).docs || []).filter((d) => (d.author_name || []).some((a) => authorKey(a) === key)).map((d) => ({

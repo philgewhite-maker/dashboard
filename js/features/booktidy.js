@@ -37,7 +37,7 @@ function change(r, patch) {
 // ---- titles and authors, by rule ----
 
 const proposals = () => tidyBooks(kindle().filter((k) => fromFile(k) && !settled(k) && !('title' in (k.tidied?.was || {})))
-  .map((k) => ({ id: k.id, title: k.title, author: k.author, series: k.series || '', seriesOrder: k.seriesOrder || '', path: k.nasPath })), knownSeries());
+  .map((k) => ({ id: k.id, title: k.title, author: k.author, series: k.series || '', seriesOrder: k.seriesOrder || '', path: k.nasPath })), knownSeries(), (data.books || []).map((b) => b.author).filter(Boolean));
 
 const patchOf = (p, fields = FIELDS) => Object.fromEntries(p.changed.filter((f) => fields.includes(f)).map((f) => [f, p[f]]));
 
@@ -45,7 +45,7 @@ const patchOf = (p, fields = FIELDS) => Object.fromEntries(p.changed.filter((f) 
 function tidyTitles() {
   let n = 0;
   proposals().forEach((p, id) => {
-    const patch = patchOf(p, p.sure ? FIELDS : ['author']);
+    const patch = patchOf(p, p.sure ? FIELDS : p.swapped ? [] : ['author']);
     if (Object.keys(patch).length) { change(byId(id), patch); n += 1; }
   });
   if (n) queueSave();
@@ -126,7 +126,7 @@ function tidySoon(rerender, again = false) {
 
 function toCheck() {
   const out = [];
-  proposals().forEach((p, id) => { if (!p.sure && p.changed.some((f) => f !== 'author')) out.push({ kind: 'title', r: byId(id), p }); });
+  proposals().forEach((p, id) => { if (!p.sure && p.changed.some((f) => p.swapped || f !== 'author')) out.push({ kind: 'title', r: byId(id), p }); });
   const mine = onAKindle();
   mine.forEach((k, i) => {
     if (k.tidied?.by !== 'you' && fromFile(k)) {

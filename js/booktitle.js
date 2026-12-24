@@ -26,11 +26,11 @@ function flipOne(s) {
 function tidyAuthor(raw) {
   let s = String(raw || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   if (s.length > 3 && /[A-Z]/.test(s) && s === s.toUpperCase() && /\s/.test(s)) s = titleCase(s);
-  return s.split(/\s*(?:;|&|\band\b)\s*/i).map(flipOne).filter(Boolean).join(', ');
+  return s.split(/\s*(?:;|&|\band\b)\s*/i).map(flipOne).filter(Boolean).join(' & ');
 }
 // One key per person: "J.K. Rowling", "J. K. Rowling" and "Rowling, J K" are the same; so are accents and case.
 function authorKey(raw) {
-  const first = tidyAuthor(raw).split(',')[0];
+  const first = tidyAuthor(raw).split(/,|&/)[0];
   return titleKey(first).replace(/\b(\w) (?=\w\b)/g, '$1');
 }
 
@@ -48,10 +48,25 @@ const BOOK_OF = new RegExp(`^(.+?)\\s*[([]\\s*(?:#|book|vol(?:ume)?\\.?|part)\\s
 const PREFIX = new RegExp(`^(.*?[a-z].*?)[\\s,]+(?:-\\s+)?${MARK}\\s*${NUM}\\s*(?:\\s[-\\u2013]\\s|[-\\u2013:,.]\\s)\\s*(.+)$`, 'i');
 const JUNK = /\s*[([](?:v?\d+(?:\.\d+)+|retail|epub|mobi|azw3?|kindle|ebook|illustrated|uk|us|unabridged|scan|ocr)[)\]]/gi;
 
+const COUNT = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const EDITION = /\s*[([][^()[\]]*\b(?:classics|edition|golden books?|reissue|relaunch)\b[^()[\]]*[)\]]/gi;
+// "Hunger: A Gone Novel" is in the Gone series; "Dune: A Graphic Novel" is in none.
+const A_NOVEL = /^(.+?):\s+an?\s+(.+?)\s+(?:novel|adventure|mystery)$/i;
+const KIND_OF_NOVEL = /\b(graphic|historical|short|debut|first|new|crime|love|fantasy|romance|mystery|thriller|christmas|murder|horror|young|adult)\b/i;
+
 // {title, series, order, how}: `how` says where the series came from, '' when nothing was found.
 function splitTitle(raw) {
-  let title = String(raw || '').replace(/\.(mobi|azw3?|epub)$/i, '').replace(/_ /g, ': ').replace(/_/g, ' ').replace(JUNK, '').replace(/\s+/g, ' ').trim();
-  let m = title.match(BOOK_OF);
+  let title = String(raw || '').replace(/\.(mobi|azw3?|epub)$/i, '').replace(/_ /g, ': ').replace(/_/g, ' ').replace(JUNK, '').replace(EDITION, '')
+    .replace(/(?<=\S)\s*\(\d{1,4}\)$/, '').replace(/,\s*the\s*,/gi, ',').replace(/\bbook (\w+)(?=\s*[:,)])/gi, (all, w) => (COUNT.indexOf(w.toLowerCase()) > 0 ? `Book ${COUNT.indexOf(w.toLowerCase())}` : all)).replace(/\s+/g, ' ').trim();
+  // "7. Wimpy Kid - The Third Wheel, Book 7": the number is there twice, so what is before the dash is the series.
+  let m = title.match(/^(\d{1,3})\.\s+(.+?),\s*book\s+(\d{1,3})$/i);
+  if (m && m[1] === m[3]) {
+    const two = m[2].match(/^(.+?)\s+[-\u2013]\s+(.+)$/);
+    return { title: two ? two[2] : m[2], series: two ? cleanSeries(two[1]) : '', order: m[1], how: two ? 'marked' : 'number' };
+  }
+  m = title.match(A_NOVEL);
+  if (m && !KIND_OF_NOVEL.test(m[2])) return { title: m[1], series: cleanSeries(m[2]), order: '', how: 'novel', whole: title };
+  m = title.match(BOOK_OF);
   if (m) return { title: m[1], series: cleanSeries(m[3]), order: cleanOrder(m[2]), how: 'bracket' };
   m = title.match(IN_BRACKET);
   if (m) return { title: m[1], series: cleanSeries(m[2]), order: cleanOrder(m[3]), how: 'bracket' };
@@ -82,11 +97,35 @@ function dropAuthor(text, author) {
 
 const endsSame = (a, b) => { const x = titleKey(a), y = titleKey(b); return !!x && !!y && (x === y || x.endsWith(` ${y}`) || y.endsWith(` ${x}`)); };
 
+// Some files have the two the wrong way round: title "Terry Pratchett - [Discworld 04]", author "Mort".
+// Only when that person is the author of another book and the "author" isn't already in use.
+// One file on its own could be a book about that person, so it is only offered; two or more are believed.
+function unswap(list, authors) {
+  const known = new Set(authors.map(authorKey));
+  const people = new Set([...known, ...list.map((b) => authorKey(b.author))]);
+  const plan = list.map((b) => {
+    const [who, ...rest] = String(b.title || '').split(/\s+-\s+/);
+    const key = authorKey(who), inside = rest.join(' - ').replace(/^\[|\]$/g, '');
+    const person = key.includes(' ') && people.has(key);
+    return b.author && person && key !== authorKey(b.author) && !known.has(authorKey(b.author)) && (!inside || /\d$/.test(inside)) ? { key, who, inside } : null;
+  });
+  const count = new Map();
+  plan.forEach((s) => s && count.set(s.key, (count.get(s.key) || 0) + 1));
+  return list.map((b, i) => {
+    const s = plan[i];
+    return s ? { ...b, title: `${s.inside ? `${s.inside} - ` : ''}${b.author.replace(/\s*;\s*/g, ' and ')}`, author: s.who.trim(), swapped: !!s.inside || count.get(s.key) > 1 ? 'sure' : 'maybe' } : b;
+  });
+}
+
 // The books are looked at together: a series is believed when it is already known, or more than one file has it.
 //   list:  [{id, title, author, series, seriesOrder, path}]
 //   known: series names already in use, spelled the way they should stay
 // Returns Map id -> {title, author, series, seriesOrder, sure, why}; books with nothing to change are left out.
-function tidyBooks(list, known = []) {
+//   authors: names already in use, to spot a title and author the wrong way round
+function tidyBooks(files, known = [], authors = []) {
+  const was = new Map(files.map((b) => [b.id, b]));
+  const list = unswap(files, authors);
+  const titles = new Set(list.map((b) => titleKey(b.title)));
   const names = new Map(known.filter(Boolean).map((s) => [seriesKey(s), s]));
   const numbered = new Map();
   list.forEach((b) => { const f = foldersOf(b.path).join('/'); if (/^\d{1,3}\s+\D/.test(stemOf(b.path))) numbered.set(f, (numbered.get(f) || 0) + 1); });
@@ -104,23 +143,33 @@ function tidyBooks(list, known = []) {
   const seen = new Map();
   rows.forEach(({ p }) => { if (p.series) { const k = seriesKey(p.series); if (!seen.has(k)) seen.set(k, new Set()); seen.get(k).add(p.order); } });
 
+  const novels = new Map();
+  rows.forEach(({ p }) => { if (p.how === 'novel') novels.set(seriesKey(p.series), (novels.get(seriesKey(p.series)) || 0) + 1); });
+
   const out = new Map();
   rows.forEach(({ b, author, p }) => {
     let { title } = p;
     const key = seriesKey(p.series);
     let sure = true;
     if (p.how === 'prefix') sure = names.has(key) || seen.get(key).size > 1 || titleKey(title).startsWith(key);
+    if (p.how === 'novel' && !names.has(key) && seen.get(key).size < 2 && (novels.get(key) || 0) < 2) { title = p.whole; p.series = ''; }
     if (p.how === 'number') sure = !!b.path;
     if (p.how === 'bare') { title = p.bare; sure = (numbered.get(foldersOf(b.path).join('/')) || 0) >= 3; }
     if (title.length > 4 && title === title.toUpperCase() && /\s/.test(title)) title = titleCase(title);
     // "Alex Rider: Stormbreaker" once Alex Rider is a known series.
     const lead = title.match(/^(.+?)(?:\s[-\u2013]\s|:\s)(.+)$/);
-    if (lead && !p.series && names.has(seriesKey(lead[1]))) { title = lead[2]; p.series = lead[1]; }
+    // Not when a book has the series' own name: "The Hitchhiker's Guide to the Galaxy: The Lost Chapters" is a whole title.
+    if (lead && !p.series && names.has(seriesKey(lead[1])) && !titles.has(titleKey(lead[1]))) { title = lead[2]; p.series = lead[1]; }
+    // "Night Watch Discworld 29" once Discworld is.
+    const tail = !p.series && title.match(/^([^()]+?)\s+(\d{1,3})$/);
+    const ends = tail && [...names.values()].find((n) => tail[1].toLowerCase().endsWith(` ${n.toLowerCase()}`));
+    if (ends && !/\b(of|in|the|to)$/i.test(tail[1].slice(0, -ends.length - 1))) { title = tail[1].slice(0, -ends.length - 1).replace(/[\s,:-]+$/, ''); p.series = ends; p.order = cleanOrder(tail[2]); }
+    if (b.swapped === 'maybe') sure = false;
     const series = b.series || (p.series ? names.get(seriesKey(p.series)) || p.series : '');
     const next = { title: title.trim() || b.title, author, series: names.get(seriesKey(series)) || series, seriesOrder: b.seriesOrder || (series ? p.order : '') };
     if (series && !names.has(seriesKey(series)) && sure) names.set(seriesKey(series), series);
-    const changed = ['title', 'author', 'series', 'seriesOrder'].filter((f) => (next[f] || '') !== (b[f] || ''));
-    if (changed.length) out.set(b.id, { ...next, sure, changed });
+    const changed = ['title', 'author', 'series', 'seriesOrder'].filter((f) => (next[f] || '') !== (was.get(b.id)[f] || ''));
+    if (changed.length) out.set(b.id, { ...next, sure, changed, swapped: !!b.swapped });
   });
   return out;
 }
