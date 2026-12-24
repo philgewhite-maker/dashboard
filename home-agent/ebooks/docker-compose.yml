@@ -15,9 +15,10 @@ services:
     ports:
       - "127.0.0.1:8771:8771"
     volumes:
-      # The ebook share, READ-ONLY: nothing here can change or delete a book. Change the left side if your
+      # The books meant for the Kindle, READ-ONLY: nothing here can change or delete a book. The same folder batch.py
+      # reads, so the dashboard can match the two. Change the left side if your
       # share lives elsewhere (File Station shows the path; it is often /share/Media or /share/CACHEDEV1_DATA/Media).
-      - /share/Media/eBooks:/books:ro
+      - /share/Media/eBooks/home-library/originals:/books:ro
       # Converted EPUBs and Project Gutenberg downloads.
       - ./cache:/cache
     logging:
