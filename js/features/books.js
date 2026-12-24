@@ -94,6 +94,33 @@ if (!row) return [];
 return [...(row.kindleOnly ? [] : [data.books.find((b) => b.id === id)]), ...row.kindle].filter(Boolean);
 }
 
+// The shelf row for a title someone mentioned, or null. An author narrows it; without one it must fit a single row.
+function findOnShelf({ title, author }) {
+shelfNow = null;
+const hits = title ? matcher(shelf())({ title, author: author || '' }) : [];
+return hits.length === 1 ? hits[0] : null;
+}
+function markShelfRead(id, when, score) {
+shelfRecords(id).forEach((r) => { r.read = true; r.readAt = when || todayStr(); if (score) r.score = score; });
+queueSave();
+renderBooks();
+}
+
+// The next book of a series somebody named: the next unread one already here ({held: true}), else the next to get.
+async function nextInSeries(name) {
+shelfNow = null;
+const want = seriesKey(name);
+const g = bookGroups().find((x) => x.series && seriesKey(x.series) === want);
+if (!g) return null;
+const author = g.items[0].author;
+if (g.next && g.next.kindle.length) return { title: g.next.title, author, held: true };
+if (g.next) return { title: g.next.title, author, series: g.series, seriesOrder: g.next.seriesOrder };
+const held = matcher(g.items);
+const last = Math.max(0, ...g.items.map(orderNum).filter(Number.isFinite));
+const next = (await seriesList(g.series, author)).find((x) => Number(x.seriesOrder) > last && !held({ title: x.title, author }).length);
+return next ? { title: next.title, author, series: g.series, seriesOrder: next.seriesOrder } : null;
+}
+
 // One entry per distinct `series` value; a blank series is its own
 // group of one, same as a standalone book really is one. Sorted by the
 // NEXT unread book's own age/author when sorting by those -- same
@@ -764,12 +791,8 @@ const done = bookGroups().filter((g) => g.series && g.allRead).map((g) => ({ g, 
 const asked = matcher((data.kindleBooks || []).filter((k) => k.status !== 'dropped'));
 const found = [];
 for (const { g } of done) {
-const author = g.items[0].author;
-const list = await seriesList(g.series, author).catch(() => []);
-const held = matcher(g.items);
-const last = Math.max(0, ...g.items.map(orderNum).filter(Number.isFinite));
-const next = list.find((x) => Number(x.seriesOrder) > last && !held({ title: x.title, author }).length);
-if (next && !asked({ title: next.title, author }).length) found.push({ ...next, author, series: g.series });
+const next = await nextInSeries(g.series).catch(() => null);
+if (next && !next.held && !asked(next).length) found.push(next);
 }
 if (mine !== nextWanted) return; // redrawn meanwhile
 el.innerHTML = found.map((x, i) => `<div class="mail-row"><span>Finished <strong>${escapeHtml(x.series)}</strong>. Next: ${escapeHtml(x.title)} (#${escapeHtml(x.seriesOrder)})</span><button type="button" class="sync-btn sm inline" data-book-get-next="${i}">Request it</button></div>`).join('');
@@ -990,4 +1013,4 @@ e.target.value = '';
 renderBooks();
 }
 
-export { initBooks, renderBooks, bookChipHtml, bindBookChips, revealBookItem, addBookFromMediaItem };
+export { initBooks, renderBooks, bookChipHtml, bindBookChips, revealBookItem, addBookFromMediaItem, findOnShelf, markShelfRead, nextInSeries };

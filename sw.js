@@ -2,7 +2,7 @@
 // deletes every cache that isn't the current name, so raising the version is
 // what actually evicts a stale copy from a device that has been running the
 // app for a while.
-const CACHE_NAME = 'dashboard-v1100';
+const CACHE_NAME = 'dashboard-v1101';
 const CORE_ASSETS = [
 './',
 './index.html',
@@ -166,6 +166,7 @@ const CORE_ASSETS = [
 './js/features/kindle.js',
 './js/kindlematch.js',
 './js/booktitle.js',
+'./js/bookask.js',
 './js/booklookup.js',
 './js/features/booktidy.js',
 './js/features/mediarecs.js',

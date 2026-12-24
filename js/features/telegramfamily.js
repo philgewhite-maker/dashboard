@@ -20,6 +20,8 @@
 import { data, queueSave, blankConnection, blankTelegramThread, getLocalSettings, setLocalSetting } from '../state.js';
 import { escapeHtml, scrollAndFlash, TELEGRAM_BOT_LINK_HTML } from '../utils.js';
 import { connectionPickerHtml, connectionPickerNewRowHtml } from '../recordpicker.js';
+import { parseBookMessage } from '../bookask.js';
+import { bookChipHtml, bindBookChips, findOnShelf, markShelfRead } from './books.js';
 
 function familyConnections() {
 return data.connections.filter((c) => c.isFamily);
@@ -106,6 +108,34 @@ queueSave();
 return thread;
 }
 
+// The same id on every device, so two that file one message at the same moment end up with one record.
+const messageId = (entry) => `tg-${String(entry.chatId).slice(-5)}-${Date.parse(entry.receivedAt) || entry.receivedAt}`;
+
+// "Can I have Holes on my Kindle?" goes straight onto the Kindle requests, where it waits to be found and sent.
+// Only a plain request is taken; one already on the Kindle stays in the replies, which say so. True if logged.
+async function logBookRequest(conn, entry) {
+const ask = parseBookMessage(entry.text);
+if (!ask || ask.kind !== 'request') return false;
+const [{ addKindleRequest }, { onAKindle, sameBook }, { nextInSeries }] = await Promise.all([import('./kindle.js'), import('../kindlematch.js'), import('./books.js')]);
+let want = ask;
+if (ask.next) {
+const next = await nextInSeries(ask.next).catch(() => null);
+if (next?.held) return false;
+if (next) want = { ...ask, ...next };
+}
+if (onAKindle().some((k) => sameBook(want, k))) return false;
+if (!(data.kindleBooks || []).some((k) => k.status === 'requested' && sameBook(want, k))) {
+addKindleRequest({
+id: `kb-${messageId(entry)}`, title: want.title, author: want.author || '', series: want.series || '', seriesOrder: want.seriesOrder || '',
+...(conn.kindleEmail ? { forId: conn.id } : {}), requestedById: conn.id, requestedAt: entry.receivedAt.slice(0, 10), source: 'message', notes: entry.text,
+});
+}
+data.telegramThreads.push(blankTelegramThread({
+id: messageId(entry), connectionId: conn.id, status: 'resolved', replyText: entry.text, repliedAt: entry.receivedAt, sentAt: entry.receivedAt, resolvedAt: new Date().toISOString(),
+}));
+return true;
+}
+
 // Absorbs new entries from the bot's append-only inbox log (GET, no
 // ?action -- see telegram-bot.php). Matches each one's chatId to
 // an isFamily connection and attaches it as the reply to that person's
@@ -143,6 +173,9 @@ data.telegramUnclaimed.push({ chatId: entry.chatId, fromName: entry.fromName || 
 }
 continue;
 }
+// Every device reads the same log with its own "last seen", so another one may have filed this message already.
+if (data.telegramThreads.some((t) => t.connectionId === conn.id && t.repliedAt === entry.receivedAt)) continue;
+if (await logBookRequest(conn, entry)) continue;
 const openThread = data.telegramThreads.find((t) => t.connectionId === conn.id && t.status === 'sent');
 if (openThread) {
 openThread.replyText = entry.text || '';
@@ -150,7 +183,7 @@ openThread.repliedAt = entry.receivedAt;
 openThread.status = 'replied';
 } else {
 data.telegramThreads.push(blankTelegramThread({
-connectionId: conn.id, question: '', status: 'replied',
+id: messageId(entry), connectionId: conn.id, question: '', status: 'replied',
 replyText: entry.text || '', repliedAt: entry.receivedAt, sentAt: entry.receivedAt,
 }));
 }
@@ -270,6 +303,18 @@ return task ? task.title : 'a task (deleted)';
 return 'General';
 }
 
+// What the message means for a book on the shelf: one press records it as read, or it says the book is already there.
+function bookLineHtml(t) {
+const said = parseBookMessage(t.replyText);
+if (!said || said.next) return '';
+const hit = findOnShelf(said);
+if (!hit) return '';
+const chip = bookChipHtml(hit);
+if (said.kind === 'request') return hit.kindle.length ? `<div class="alloc-notes">Already on the Kindle: ${chip}</div>` : '';
+if (hit.read && (!said.score || hit.score === said.score)) return `<div class="alloc-notes">Already marked read: ${chip}</div>`;
+return `<div class="alloc-notes">${chip} <button class="add-btn" type="button" data-telegramfamily-read="${t.id}">Mark read${said.score ? `, ${said.score} star${said.score === 1 ? '' : 's'}` : ''}</button></div>`;
+}
+
 function threadCardHtml(t) {
 const conn = data.connections.find((c) => c.id === t.connectionId);
 const name = conn ? conn.name : '(deleted)';
@@ -277,8 +322,10 @@ return `<div class="alloc-card" data-telegramfamily-thread="${t.id}">
 <div class="alloc-title">${escapeHtml(name)} <span class="settings-note" style="margin:0;">&mdash; ${escapeHtml(threadContextLabel(t))}</span></div>
 ${t.question ? `<div class="alloc-notes">Asked: ${escapeHtml(t.question)}</div>` : '<div class="alloc-notes">(message sent out of the blue, not a reply to a question)</div>'}
 <div class="alloc-notes" style="font-weight:500;color:var(--ink);">${escapeHtml(t.replyText)}</div>
+${bookLineHtml(t)}
 <div class="alloc-controls">
 <button class="add-btn" type="button" data-telegramfamily-resolve="${t.id}">Mark resolved</button>
+<button class="add-btn" type="button" data-telegramfamily-kindle="${t.id}" title="Their message is a book they want: add it to the Kindle requests">&#128241; Kindle request</button>
 <button class="add-btn" type="button" data-telegramfamily-media="${t.id}" title="Their message is a film/series/album they want — add it to the Media tab's list, crediting them">&#127916; Watch/listen list</button>
 </div>
 </div>`;
@@ -392,6 +439,29 @@ queueSave();
 renderTelegramFamily();
 });
 });
+const settle = (t) => { t.status = 'resolved'; t.resolvedAt = new Date().toISOString(); queueSave(); renderTelegramFamily(); };
+bindBookChips();
+root.querySelectorAll('[data-telegramfamily-read]').forEach((btn) => btn.addEventListener('click', () => {
+const t = data.telegramThreads.find((x) => x.id === btn.dataset.telegramfamilyRead);
+const said = t && parseBookMessage(t.replyText);
+const hit = said && findOnShelf(said);
+if (!hit) return;
+markShelfRead(hit.id, (t.repliedAt || '').slice(0, 10), said.score);
+settle(t);
+const status = document.getElementById('telegramfamily-send-status');
+if (status) status.innerHTML = `Marked read: ${bookChipHtml(hit)}`;
+}));
+root.querySelectorAll('[data-telegramfamily-kindle]').forEach((btn) => btn.addEventListener('click', async () => {
+const t = data.telegramThreads.find((x) => x.id === btn.dataset.telegramfamilyKindle);
+const text = (t?.replyText || '').trim().split('\n')[0].slice(0, 120);
+if (!text) return;
+const said = parseBookMessage(text) || { title: text, author: '' };
+const [{ addKindleRequest, revealKindleBook }, { switchTab }] = await Promise.all([import('./kindle.js'), import('../tabs.js')]);
+const b = addKindleRequest({ id: `kb-${t.id}`, title: said.title, author: said.author, requestedById: t.connectionId, requestedAt: (t.repliedAt || '').slice(0, 10), source: 'message', notes: t.replyText });
+settle(t);
+switchTab('media');
+revealKindleBook(b.id);
+}));
 // "Watch Slow Horses" arriving from someone else is a media want with a
 // name attached. Deliberately a tap rather than automatic -- the same
 // review-before-commit rule every other inbound capture follows -- and
