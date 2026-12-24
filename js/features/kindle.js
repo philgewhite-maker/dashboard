@@ -221,7 +221,7 @@ function batchPlan() {
 }
 
 function batchHtml() {
-  const pick = `<div class="sync-row" style="align-items:flex-start;gap:6px;flex-wrap:wrap;"><label class="sync-btn sm inline">Choose the eBooks-Kindle folder&hellip;<input type="file" id="kindle-batch-folder" webkitdirectory style="display:none;"></label><span class="sync-status" id="kindle-batch-status">${escapeHtml(ui.batchMsg || '')}</span></div>
+  const pick = `<div class="sync-row" style="align-items:flex-start;gap:6px;flex-wrap:wrap;"><label class="sync-btn sm inline">Choose the converted folder&hellip;<input type="file" id="kindle-batch-folder" webkitdirectory style="display:none;"></label><span class="sync-status" id="kindle-batch-status">${escapeHtml(ui.batchMsg || '')}</span></div>
 <div class="settings-note">After uploading a batch to <a href="https://www.amazon.co.uk/sendtokindle" target="_blank" rel="noopener">Send to Kindle</a>, choose its folder here. Only the list and covers are read, not the books.</div>`;
   if (!ui.batch) return pick;
   const { fresh, known, problems } = batchPlan();

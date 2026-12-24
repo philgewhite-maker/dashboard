@@ -76,6 +76,9 @@ def guess_title_author(name, folder):
 def build_index():
     items = []
     for dirpath, dirnames, filenames in os.walk(ROOT):
+        if "state.json" in filenames and "ready" in dirnames:
+            dirnames[:] = []  # batch.py's own output kept inside the library: copies, not more books
+            continue
         dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
         for fn in sorted(filenames):
             stem, ext = os.path.splitext(fn)
