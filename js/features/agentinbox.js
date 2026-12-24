@@ -103,7 +103,8 @@ const byTemp = new Map(order.map(({ node }) => [node.tempId, node]));
 const info = new Map();
 order.forEach(({ node }) => {
 let g = node; let groupKey = '';
-while (g && !groupKey) { groupKey = cleanKey(g.groupKey); g = byTemp.get(g.parentTempId); }
+const seen = new Set(); // a malformed entry (no tempId, or a loop) must not hang the app at start-up
+while (g && !groupKey && !seen.has(g)) { seen.add(g); groupKey = cleanKey(g.groupKey); g = byTemp.get(g.parentTempId); }
 const isStep = !cleanKey(node.groupKey) && !kids.has(node.tempId) && !(hasProject && !node.parentTempId);
 const brief = briefFor(node, { groupKey, isStep });
 const like = isStep && !map.get(node.tempId) ? findLike(node.title, brief.key, data.tasks) : null;

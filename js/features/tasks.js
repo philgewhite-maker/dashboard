@@ -232,10 +232,17 @@ const available = data.taskContexts.filter((c) => !(t.contexts || []).includes(c
 const adder = available.length
 ? `<select class="task-ctx-add" data-ctx-add="${t.id}">
 <option value="">+ context</option>
-${available.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
 </select>`
 : '';
 return `<span class="task-contexts">${chips}${adder}</span>`;
+}
+
+// The choices are put in when the box is first touched: written into every row they were most of the panel's elements.
+function fillContextChoices(e) {
+const sel = e.target instanceof Element ? e.target.closest('[data-ctx-add]') : null;
+if (!sel || sel.options.length > 1) return;
+const t = taskById(sel.dataset.ctxAdd);
+if (t) data.taskContexts.filter((c) => !(t.contexts || []).includes(c)).forEach((c) => sel.add(new Option(c, c)));
 }
 
 // n/m completion count for a task's direct+indirect children -- factored
@@ -1116,6 +1123,7 @@ return task;
 }
 
 function initTasks() {
+['pointerdown', 'focusin'].forEach((type) => document.addEventListener(type, fillContextChoices, true));
 Promise.all([import('./travel.js'), import('./aporders.js')]).then(([tr, ap]) => {
 originChips.tripChipHtml = tr.tripChipHtml;
 originChips.apOrderChipHtml = ap.apOrderChipHtml;

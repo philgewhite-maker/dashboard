@@ -542,6 +542,8 @@ function calculate(el, force = false) {
   setTimeout(() => {
     try {
       if (need) { ui.ctx = buildContext(); ui.params = calibrate(ui.ctx); ui.calcs = {}; }
+      if (!ui.ctx.rooms.length) { el.innerHTML = '<div class="settings-note" style="margin:0;">No rooms yet. Add one in <span class="inline-goto-link" data-goto-tab="settings" data-goto-target="#airbnb-listings">Settings</span>.</div>'; return; }
+      if (!ui.ctx.rooms[ui.room]) ui.room = 0; // a room removed since it was picked
       if (!ui.calcs[ui.room]) ui.calcs[ui.room] = computeRoom(ui.ctx, ui.params, ui.room);
       renderBody(el);
     } catch (err) {

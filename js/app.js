@@ -21,6 +21,7 @@ import { initAutoLink } from './features/autolink.js';
 import { initDayQueue } from './features/dayqueue.js';
 import { initAiRuns } from './airuns.js';
 import { initRenderBus } from './render-bus.js';
+import { initEmptyAdd } from './emptyadd.js';
 import { askToPersist } from './db.js';
 import { loadData, setSaveStatusHandler, setExternalUpdateHandler, flushSave } from './state.js';
 import { renderAll, renderTab, prewarmStaleTabs } from './render-all.js';
@@ -491,6 +492,7 @@ initAutoLink();
 initAiRuns();
 initDayQueue();
 initRenderBus();
+initEmptyAdd();
 }
 
 main();

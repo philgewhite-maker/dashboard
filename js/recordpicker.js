@@ -53,7 +53,7 @@ function hydrateTriggersSoon() {
 
 // `inputAttrs` is raw attribute text for the hidden input itself, for a caller whose existing change handler
 // is bound by attribute to the field (`[data-x-field]`) and reads input.value.
-function recordPickerHtml(id, placeholder, rowsHtml, { value = '', valueLabelHtml = '', attrs = '', inputAttrs = '', className = '' } = {}) {
+function recordPickerHtml(id, placeholder, rowsHtml, { value = '', valueLabelHtml = '', attrs = '', inputAttrs = '', className = '', pending = false } = {}) {
   let label = placeholder;
   if (value) {
     if (valueLabelHtml) label = valueLabelHtml;
@@ -69,7 +69,7 @@ function recordPickerHtml(id, placeholder, rowsHtml, { value = '', valueLabelHtm
 <button type="button" class="conn-picker-trigger" data-conn-picker-trigger>${label}</button>
 <div class="conn-picker-panel" hidden>
 <input type="text" class="conn-picker-search" placeholder="Search&hellip;" autocomplete="off">
-<div class="conn-picker-list" data-conn-picker-list>${rowsHtml}</div>
+<div class="conn-picker-list" data-conn-picker-list${pending ? ' data-conn-picker-pending' : ''}>${pending ? '' : rowsHtml}</div>
 </div>
 </div>`;
 }
@@ -111,9 +111,22 @@ function connectionPickerListHtml(extraRowsHtml, opts = {}) {
     + rest.map(row).join('');
 }
 
+// A list of everyone is five elements a person, and Travel alone draws one picker per trip, so the rows are only
+// built when a picker is first opened (or asked for a row that isn't a connection). {picker id: how to build them}
+const pendingRows = new Map();
+function fillRows(wrap) {
+  const list = wrap.querySelector('[data-conn-picker-pending]');
+  const build = list && pendingRows.get(wrap.dataset.connPickerId);
+  if (!build) return;
+  list.removeAttribute('data-conn-picker-pending');
+  list.innerHTML = build();
+}
+
 function connectionPickerHtml(id, placeholder, extraRowsHtml, opts = {}) {
+  pendingRows.set(id, () => connectionPickerListHtml(extraRowsHtml, opts));
   const c = opts.value ? (data.connections || []).find((x) => x.id === opts.value) : null;
-  return recordPickerHtml(id, placeholder, connectionPickerListHtml(extraRowsHtml, opts), {
+  return recordPickerHtml(id, placeholder, extraRowsHtml || '', {
+    pending: true,
     value: opts.value || '', valueLabelHtml: c ? connectionTriggerHtml(c) : '', attrs: opts.attrs, inputAttrs: opts.inputAttrs, className: opts.className,
   });
 }
@@ -146,6 +159,7 @@ function setConnPickerValue(id, value, { silent, label } = {}) {
     trigger.innerHTML = label;
   } else {
     const c = (data.connections || []).find((x) => x.id === value);
+    if (!c) fillRows(wrap);
     const row = [...wrap.querySelectorAll('.conn-picker-row')].find((r) => r.dataset.connPickerValue === value);
     if (c) trigger.innerHTML = connectionTriggerHtml(c);
     else if (row) trigger.innerHTML = row.innerHTML;
@@ -223,6 +237,7 @@ function bindConnPickers() {
       document.querySelectorAll('.conn-picker-panel').forEach((p) => { p.hidden = true; });
       panel.hidden = wasOpen;
       if (!panel.hidden) {
+        fillRows(wrap);
         const search = panel.querySelector('.conn-picker-search');
         search.value = '';
         panel.querySelectorAll('.conn-picker-row, .conn-picker-group').forEach((r) => { r.hidden = false; });

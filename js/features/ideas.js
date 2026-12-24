@@ -73,7 +73,7 @@ list.innerHTML = '<div class="empty">No ideas logged yet. Add one above.</div>';
 return;
 }
 syncIdeasFromTasks();
-const sorted = [...data.businessIdeas].sort((a, b) => ((STATUS_RANK[a.status] ?? 0) - (STATUS_RANK[b.status] ?? 0)) || b.date.localeCompare(a.date));
+const sorted = [...data.businessIdeas].sort((a, b) => ((STATUS_RANK[a.status] ?? 0) - (STATUS_RANK[b.status] ?? 0)) || String(b.date || '').localeCompare(String(a.date || '')));
 list.innerHTML = sorted.map((idea) => `
 <div class="idea-row${idea.status === 'Shelved' || idea.status === 'Done' ? ' idea-closed' : ''}" data-idea-row="${idea.id}">
 <div class="idea-top">

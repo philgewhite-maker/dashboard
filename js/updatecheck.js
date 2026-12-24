@@ -41,6 +41,7 @@ if (reg) {
 const changed = new Promise((resolve) => { sw.addEventListener('controllerchange', resolve, { once: true }); setTimeout(resolve, 20000); });
 await reg.update().catch(() => {});
 if (reg.installing || reg.waiting) await changed;
+try { await flushSave(); } catch (e) { /* as above */ } // anything edited while waiting
 }
 location.reload();
 }

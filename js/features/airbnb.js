@@ -484,7 +484,10 @@ x.addEventListener('click', () => {
 const id = x.dataset.delAirbnbListing;
 const delL = data.airbnbListings.find((l) => l.id === id);
 const delN = data.airbnbReservations.filter((r) => r.listingId === id).length;
-if (!confirm(`Delete listing "${(delL && delL.label) || "Untitled"}"? Its ${delN} reservation${delN === 1 ? "" : "s"} and sync status are removed with it. This can't be undone.`)) return;
+// Income and requests are kept as history, but no longer know which listing they were for.
+const orphans = [['income row', data.lettingLedger], ['earnings row', data.airbnbEarnings], ['booking request', data.bookingRequests]]
+.map(([name, rows]) => [name, (rows || []).filter((r) => r.listingId === id).length]).filter(([, n]) => n).map(([name, n]) => `${n} ${name}${n === 1 ? '' : 's'}`);
+if (!confirm(`Delete listing "${(delL && delL.label) || "Untitled"}"? Its ${delN} reservation${delN === 1 ? "" : "s"} and sync status are removed with it.${orphans.length ? ` These stay, but lose their listing: ${orphans.join(', ')}.` : ''} This can't be undone.`)) return;
 data.airbnbListings = data.airbnbListings.filter((l) => l.id !== id);
 data.airbnbReservations = data.airbnbReservations.filter((r) => r.listingId !== id);
 delete data.airbnbSyncStatus[id];

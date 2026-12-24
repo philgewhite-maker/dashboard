@@ -2848,6 +2848,7 @@ border-radius:8px;padding:2px 8px;
 font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;
 }
 .task-chip:hover{background:var(--teal);color:#fff;}
+@media (max-width:700px){.task-chip{white-space:normal;max-width:100%;}}
 .planner-chip{
 display:inline-flex;align-items:center;gap:4px;
 background:var(--blue-bg);color:var(--blue);
@@ -2946,8 +2947,12 @@ font-family:'Inter',sans-serif;font-size:13px;border:1px solid var(--line);borde
    Tasks tab's own rows already style, reused verbatim here rather than
    re-derived, so a Planner task card reads identically to its Tasks-tab
    row. Only the card's own two-row layout is new. */
-.planner-task-card{flex-direction:column;align-items:stretch;cursor:default;}
+.planner-task-card{flex-direction:column;flex-wrap:nowrap;align-items:stretch;cursor:default;} /* a wrapping column takes its widest line, so a long title ran past the card */
 .planner-task-top{display:flex;align-items:center;gap:6px;}
+.planner-task-top .planner-entry-label{min-width:0;}
+@media (max-width:700px){.match-actions{flex-wrap:wrap;}}
+label:has(> #school-fees-schedule){min-width:0;max-width:100%;}
+#school-fees-schedule{max-width:100%;}
 .planner-task-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;}
 .planner-task-flag{font-size:12px;flex-shrink:0;}
 .planner-task-card.done .planner-entry-label{text-decoration:line-through;color:var(--muted);}
@@ -3083,6 +3088,7 @@ border-radius:20px;
 padding:2px 8px;
 }
 .task-ctx-add{
+width:9.5em; /* its choices are filled in on first touch (tasks.js), so it must not resize then */
 font-family:'Inter',sans-serif;
 font-size:11px;
 border:1px solid var(--line);

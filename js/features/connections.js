@@ -1141,7 +1141,8 @@ const flagDotHtml = flags.worst ? `<span class="dot ${flags.worst}" title="${esc
 // Notes happens to be non-empty. Uses the pre-built matcher (see
 // renderConnections' own comment) rather than calling highlightFlagValues()
 // itself, which would rebuild it from scratch for every card's Notes.
-const notesHighlighted = c.notes ? applyFlagMatcher(c.notes, matcher) : '';
+const isExpanded = expandedConnections.has(c.id);
+const notesHighlighted = isExpanded && c.notes ? applyFlagMatcher(c.notes, matcher) : '';
 const notesHasHits = notesHighlighted && notesHighlighted !== escapeHtml(c.notes);
 // The preview and the raw textarea used to both render at once — the
 // same text twice in a row, once plain and once highlighted, read as
@@ -1178,18 +1179,16 @@ const chatSources = allIdentities.filter((r) => String(r.chatLog || '').trim());
 // conversation (a genuinely active WhatsApp thread can run thousands of
 // lines) -- and this whole field sits inside the collapsible Details
 // section below, invisible while collapsed regardless. Skipped entirely
-// for a card that isn't expanded, confirmed live as the remaining cost
+// for a card that isn't expanded (as is the whole form: ~300 elements a card,
+// Dec 2026), confirmed live as the remaining cost
 // behind "search still feels slow with 300+ matches" even after the
 // per-line highlight-matcher fix, since every match's full chat was still
 // being built into HTML on every render whether or not anyone could see
 // it. The toggle handler in bindConnectionEvents re-renders just this one
 // card the moment it's actually opened, so nothing stays permanently
 // hidden -- it's deferred until looked at, not skipped.
-const isExpanded = expandedConnections.has(c.id);
-let chatFieldHtml;
-if (chatSources.length && !isExpanded) {
-chatFieldHtml = `<div class="field-block full"><span class="field-label">Chat history</span><span class="settings-note">Expand Details to view.</span></div>`;
-} else {
+let chatFieldHtml = '';
+if (isExpanded) {
 const mergedLines = mergedChatLines(c);
 // Per-line source icons only kick in once there's genuinely more than
 // one thread to tell apart -- a single-source chat doesn't need
@@ -1253,9 +1252,9 @@ ${reversePlansHtml(c)}
 ${flags.hits.length ? `<div class="flag-breakdown">${flags.hits.map((h) => `<span class="dot ${h.color}"></span>${escapeHtml(h.label)}`).join(' &nbsp; ')}</div>` : ''}
 ${questions.length ? `<ul class="suggested-questions" title="Deterministic prompts, recomputed fresh each time">${questions.map((q) => `<li>${escapeHtml(q)}</li>`).join('')}</ul>` : ''}
 ${contactPickerHtml(c.id)}
-<details class="match-details" data-conn-details="${c.id}" ${expandedConnections.has(c.id) ? 'open' : ''}>
+<details class="match-details" data-conn-details="${c.id}" ${isExpanded ? 'open' : ''}>
 <summary>Details</summary>
-<div class="details-grid">
+${isExpanded ? `<div class="details-grid">
 ${c.photoId ? `<div class="full conn-hero-photo" data-view-photo="${escapeHtml(c.photoId)}" title="Open the photo">${avatarHtml(c.photoId, c.name, 'hero')}</div>` : ''}
 <label>Name<input type="text" autocomplete="off" data-field="name" data-conn-detail="${c.id}" value="${escapeHtml(c.name)}"></label>
 <label class="full">Platform identities<span class="settings-note">What each app called them, and its own match key where there is one</span>${identityListHtml(c)}</label>
@@ -1318,7 +1317,7 @@ ${c.tinderPhotoRetryNeeded ? `<div class="settings-note" style="color:var(--ambe
 <label class="full">Google Photos albums${albumListHtml(c)}</label>
 <label class="full">Drive/OneDrive link (optional, for full-res photos filed elsewhere)<input type="text" autocomplete="off" placeholder="Paste a share link" data-field="driveLink" data-conn-detail="${c.id}" value="${escapeHtml(c.driveLink || '')}"></label>
 ${c.driveLink ? `<div class="full"><a href="${escapeHtml(safeHref(c.driveLink))}" target="_blank" rel="noopener" style="font-size:12px;color:var(--rose);">Open full-res photos &#8599;</a></div>` : ''}
-</div>
+</div>` : ''}
 </details>
 </div>`;
 }
@@ -1853,8 +1852,8 @@ const wasOpen = expandedConnections.has(id);
 if (el.open) expandedConnections.add(id);
 else expandedConnections.delete(id);
 // Opening (not closing) needs a targeted re-render: connectionCardHtml
-// skips the chat history entirely while collapsed (see its own comment),
-// so the lightweight placeholder needs swapping for the real transcript
+// leaves the whole form out while collapsed (see its own comment), so it
+// needs building
 // now that it's actually visible. Closing doesn't need this -- the
 // content already there just becomes hidden again by the browser: no
 // need to tear it down and rebuild the (cheap) placeholder in its place.

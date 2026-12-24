@@ -155,10 +155,11 @@ export function assessOwner(stays, settings, today, proj = null) {
 // One projection of every room from today to the last assessment shown, run in slices so the page stays responsive and
 // cached for half an hour (invalidated when the projection is re-run). It needs no saved projection: the Letting
 // occupancy projection only looks three months ahead and an assessment looks up to fourteen.
-const projState = { cache: null, inflight: null };
+const projState = { cache: null, inflight: null, later: null, listening: false };
 const yieldToPage = () => (typeof document !== 'undefined' && document.hidden ? Promise.resolve() : new Promise((r) => setTimeout(r, 0)));
 
 async function computeProjection(ownerKeyFor) {
+  await new Promise((r) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(r, { timeout: 1500 }) : setTimeout(r, 0))); // let the tab draw first
   const today = todayStr();
   const to = assessmentDates(today)[QUARTERS_AHEAD - 1];
   const model = await import('./bookingmodel.js');
@@ -184,6 +185,16 @@ export function ensureSuperhostProjection(ownerKeyFor, rerender) {
   const c = projState.cache;
   if (c && c.today === todayStr() && Date.now() - c.at < 30 * 60000) return;
   if (projState.inflight) return;
+  // Seconds of work for a panel on Property, so not until that tab is open: drawing the hidden panel at start-up used
+  // to run it on every tab, every time the app opened.
+  if (typeof document !== 'undefined' && document.querySelector('[data-tab-btn].active')?.dataset.tabBtn !== 'property') {
+    projState.later = () => ensureSuperhostProjection(ownerKeyFor, rerender);
+    if (!projState.listening) {
+      projState.listening = true;
+      document.addEventListener('tabshown', (e) => { if (e.detail && e.detail.tab === 'property' && projState.later) { const go = projState.later; projState.later = null; go(); } });
+    }
+    return;
+  }
   projState.inflight = computeProjection(ownerKeyFor)
     .catch((err) => ({ today: todayStr(), at: Date.now(), error: String((err && err.message) || err), owners: {} }))
     .then((r) => { projState.cache = r; })
