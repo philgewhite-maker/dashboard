@@ -14,7 +14,10 @@ import { data, queueSave, blankBookItem, currentAge } from '../state.js';
 import { escapeHtml, affiliateLink, scrollAndFlash, hydratePhotoBackgrounds, splitCsvLine, todayStr, MISSING_KEY_LINK_HTML, bindBackdropClose } from '../utils.js';
 import { connectionChipHtml, bindConnectionChips, connectionPickerHtml, bindConnPickers, setConnPickerValue } from './connections.js';
 import { searchTitle } from '../catalogue.js';
-import { onAKindle, sameBook, kindleChipHtml, bindKindleChips } from '../kindlematch.js';
+import { onAKindle, matcher, titleKey, kindleChipHtml, bindKindleChips } from '../kindlematch.js';
+import { authorKey, seriesKey, tidyAuthor } from '../booktitle.js';
+import { seriesList } from '../booklookup.js';
+import { tidySoon, renderTidy, bindTidy, openKindleEdit, bookListsHtml, mineNow } from './booktidy.js';
 import { MissingKeyError, resolveBookDetails, resolveSeriesBooks } from '../ai.js';
 
 let nextForChild = ''; // connection id chosen in the "Next 3 to read" picker, '' = none picked yet
@@ -42,9 +45,12 @@ return Number.isFinite(n) ? n : Infinity; // no order -> sorts last within its s
 // to read' below has its own separate, unrelated ranking and doesn't
 // read any of this.
 let sortMode = 'series'; // 'series' | 'age' | 'author'
-let readFilter = 'all'; // 'all' | 'unread' | 'read'
+let showFilter = 'all'; // 'all' | 'unread' | 'read' | 'started' (series with some, but not all, entries read)
 let formatFilter = 'all'; // 'all' | 'paper' | 'kindle' | 'both'
-let inFlightOnly = false; // series with some, but not all, entries read
+let query = '';
+const PAGE = 40; // groups drawn at a time: several hundred rows make every tick slow
+let limit = PAGE;
+const openAuthors = new Set(); // author headings opened in the by-author view
 // Which series (by name) currently show their "rest of series" list --
 // a plain Set rather than native <details>/<summary>, since the toggle
 // control needed to sit INSIDE the same flex column as the title (so it
@@ -56,21 +62,33 @@ let expandedSeries = new Set();
 
 // The shelf as shown: every physical book, with any Kindle copies it has (`kindle`), plus the books that are only on
 // a Kindle (`kindleOnly`). These are views, never saved: read and score are written back by shelfRecords().
+let shelfNow = null; // kept for one redraw only: the saved records can be replaced by a sync at any time
 function shelf() {
-const left = new Set(onAKindle());
-const paper = data.books.map((b) => {
-const copies = [...left].filter((k) => sameBook(b, k));
-return { b, copies };
+if (shelfNow) return shelfNow;
+const onK = onAKindle();
+const left = new Set(onK);
+const find = matcher(onK);
+const rows = data.books.map((b) => {
+const copies = find(b).filter((k) => left.has(k));
+copies.forEach((k) => left.delete(k));
+const from = copies.find((k) => k.series);
+return { ...b, ...(!b.series && from ? { series: from.series, seriesOrder: from.seriesOrder || '' } : {}), kindle: copies, read: b.read || copies.some((k) => k.read), score: b.score || copies.map((k) => k.score).find(Boolean) || null };
 });
-paper.forEach(({ copies }) => copies.forEach((k) => left.delete(k)));
-return [
-...paper.map(({ b, copies }) => ({ ...b, kindle: copies, read: b.read || copies.some((k) => k.read), score: b.score || copies.map((k) => k.score).find(Boolean) || null })),
-...[...left].map((k) => ({ ...blankBookItem({ id: k.id, title: k.title, author: k.author || '', series: k.series || '', seriesOrder: k.seriesOrder || '', read: !!k.read, score: k.score || null }), kindle: [k], kindleOnly: true })),
-];
+const findLeft = matcher([...left]);
+[...left].forEach((k) => {
+if (!left.has(k)) return; // the same book sent twice is one row
+const copies = findLeft(k).filter((x) => left.has(x));
+copies.forEach((x) => left.delete(x));
+const from = copies.find((x) => x.series) || k;
+rows.push({ ...blankBookItem({ id: k.id, title: k.title, author: k.author || '', series: from.series || '', seriesOrder: from.seriesOrder || '', imageUrl: k.imageUrl || '', read: copies.some((x) => x.read), score: copies.map((x) => x.score).find(Boolean) || null }), kindle: copies, kindleOnly: true });
+});
+shelfNow = rows;
+return rows;
 }
 
 // The saved records behind one row: the physical book and its Kindle copies share one read and score.
 function shelfRecords(id) {
+shelfNow = null;
 const row = shelf().find((b) => b.id === id);
 if (!row) return [];
 return [...(row.kindleOnly ? [] : [data.books.find((b) => b.id === id)]), ...row.kindle].filter(Boolean);
@@ -85,16 +103,16 @@ return [...(row.kindleOnly ? [] : [data.books.find((b) => b.id === id)]), ...row
 function bookGroups() {
 const groups = new Map();
 shelf().forEach((b) => {
-const key = b.series.trim() || `__standalone__${b.id}`;
+const key = seriesKey(b.series) || `__standalone__${b.id}`;
 if (!groups.has(key)) groups.set(key, { series: b.series.trim(), items: [] });
 groups.get(key).items.push(b);
 });
 const built = [...groups.values()].map((g) => {
-const items = [...g.items].sort((a, b) => orderNum(a) - orderNum(b) || a.title.localeCompare(b.title));
+const items = [...g.items].sort((a, b) => (orderNum(a) - orderNum(b)) || a.title.localeCompare(b.title, 'en', { numeric: true }));
 const next = items.find((b) => !b.read);
 return { ...g, items, next, allRead: !next };
 });
-const byName = (a, b) => (a.series || a.items[0].title).localeCompare(b.series || b.items[0].title);
+const byName = (a, b) => (a.series || a.items[0].title).localeCompare(b.series || b.items[0].title, 'en', { numeric: true });
 if (sortMode === 'age') {
 const ageVal = (g) => { const b = g.allRead ? g.items[0] : g.next; const v = b.minAge !== '' ? Number(b.minAge) : NaN; return Number.isFinite(v) ? v : Infinity; };
 return built.sort((a, b) => ageVal(a) - ageVal(b) || byName(a, b));
@@ -106,27 +124,18 @@ return built.sort((a, b) => authorVal(a).localeCompare(authorVal(b)) || byName(a
 return built.sort(byName);
 }
 
-// Filtered/sorted view actually shown in the table -- kept separate
-// from bookGroups() itself so "held"/"next" always reflect the real,
-// unfiltered shelf (see groupHtml's own reasoning) while readFilter only
-// changes which detail ROWS are visible inside a kept group, and
-// inFlightOnly drops whole groups. Both read off the true, unfiltered
-// grouping first -- "in-flight" inherently needs to see both read and
-// unread entries in the same group to tell a started series from a
-// finished or untouched one, which filtering rows first would hide.
+// Filtered/sorted view actually shown. "Next" comes off the true,
+// unfiltered grouping (bookGroups), then the filters drop rows and any
+// group left empty. `rep` is the row a series is shown by: its next
+// unread book while that is still in view, else the first that is.
 function visibleGroups() {
 let groups = bookGroups();
-if (inFlightOnly) groups = groups.filter((g) => g.series && !g.allRead && g.items.some((b) => b.read));
-if (readFilter !== 'all') {
-groups = groups
-.map((g) => ({ ...g, items: g.items.filter((b) => (readFilter === 'read' ? b.read : !b.read)) }))
-.filter((g) => g.items.length);
-}
-if (formatFilter !== 'all') {
-const fits = (b) => (formatFilter === 'paper' ? !b.kindleOnly : formatFilter === 'kindle' ? b.kindle.length : !b.kindleOnly && b.kindle.length);
-groups = groups.map((g) => ({ ...g, items: g.items.filter(fits) })).filter((g) => g.items.length);
-}
-return groups;
+if (showFilter === 'started') groups = groups.filter((g) => g.series && !g.allRead && g.items.some((b) => b.read));
+const words = titleKey(query).split(' ').filter(Boolean);
+const fits = (b) => (showFilter === 'read' ? b.read : showFilter === 'unread' ? !b.read : true)
+&& (formatFilter === 'paper' ? !b.kindleOnly : formatFilter === 'kindle' ? b.kindle.length : formatFilter === 'both' ? !b.kindleOnly && b.kindle.length : true)
+&& (!words.length || (() => { const hay = ` ${titleKey(`${b.title} ${b.author} ${b.series} ${b.kindle.map((k) => k.title).join(' ')}`)}`; return words.every((w) => hay.includes(` ${w}`) || (w.length > 3 && hay.includes(w))); })());
+return groups.map((g) => { const items = g.items.filter(fits); return { ...g, items, rep: items.includes(g.next) ? g.next : items[0] }; }).filter((g) => g.items.length);
 }
 
 // ---- "Next 3 to read" -------------------------------------------------
@@ -152,10 +161,12 @@ const candidates = [];
 bookGroups().forEach((g) => {
 if (!g.next) return; // nothing unread left in this group
 const started = g.series && g.items.some((b) => b.read);
-if (!ageFits(g.next, age)) return;
-// A Kindle book carries no reading age, so on its own it would "fit" every child: only a started series offers one.
-if (g.next.kindleOnly && !started) return;
-candidates.push({ book: g.next, started: !!started, standalone: !g.series });
+// A Kindle book carries no reading age of its own: it takes the series' one, and without either it would "fit" every
+// child, so then only a started series offers one.
+const aged = g.next.minAge || g.next.maxAge ? g.next : g.items.find((b) => b.minAge || b.maxAge);
+if (!ageFits(aged || g.next, age)) return;
+if (g.next.kindleOnly && !aged && !started) return;
+candidates.push({ book: { ...g.next, minAge: aged?.minAge || '', maxAge: aged?.maxAge || '' }, started: !!started, standalone: !g.series });
 });
 candidates.sort((a, b) => {
 if (a.started !== b.started) return a.started ? -1 : 1;
@@ -186,14 +197,21 @@ revealBookItem(chip.dataset.openBook);
 }
 
 function revealBookItem(id) {
-const book = shelf().find((b) => b.id === id);
+shelfNow = null;
+const book = shelf().find((b) => b.id === id || b.kindle.some((k) => k.id === id));
 if (!book) return;
 // Only the group's own representative book renders unconditionally --
 // anything else in its series only exists in the DOM once that
-// series' "rest of series" list is expanded (expandedSeries below).
-if (book.series) expandedSeries.add(book.series.trim());
+// series' "rest of series" list is expanded (expandedSeries below), and
+// a filter, a closed author or the page length could each hide it.
+if (book.series) expandedSeries.add(seriesKey(book.series));
+showFilter = 'all'; formatFilter = 'all'; query = '';
+const search = document.getElementById('books-search');
+if (search) search.value = '';
+openAuthors.add(authorKey(book.author));
+limit = Math.max(limit, visibleGroups().findIndex((g) => g.items.some((b) => b.id === book.id)) + 1);
 renderBooks();
-setTimeout(() => scrollAndFlash(`[data-book-row="${id}"]`), 60);
+setTimeout(() => scrollAndFlash(`[data-book-row="${book.id}"]`), 60);
 }
 
 // ---- CSV import ---------------------------------------------------------
@@ -395,9 +413,9 @@ ${existingBook ? '' : `<div class="capture-row" style="margin-bottom:8px;">
 </div>
 <div data-book-candidates></div>`}
 <label style="font-size:12px;display:block;margin-bottom:6px;">Title<input type="text" autocomplete="off" class="tag-add-input" data-book-new="title" value="${escapeHtml(b.title || '')}" style="width:100%;display:block;"></label>
-<label style="font-size:12px;display:block;margin-bottom:6px;">Author<input type="text" autocomplete="off" class="tag-add-input" data-book-new="author" value="${escapeHtml(b.author || '')}" style="width:100%;display:block;"></label>
+<label style="font-size:12px;display:block;margin-bottom:6px;">Author<input type="text" autocomplete="off" class="tag-add-input" data-book-new="author" list="book-authors" value="${escapeHtml(b.author || '')}" style="width:100%;display:block;"></label>
 <div class="account-field-row">
-<label>Series<input type="text" autocomplete="off" class="tag-add-input" data-book-new="series" value="${escapeHtml(b.series || '')}"></label>
+<label>Series<input type="text" autocomplete="off" class="tag-add-input" data-book-new="series" list="book-series" value="${escapeHtml(b.series || '')}"></label>
 <label>Order<input type="text" autocomplete="off" class="tag-add-input" data-book-new="seriesOrder" value="${escapeHtml(b.seriesOrder || '')}" style="width:60px;"></label>
 </div>
 <div class="account-field-row">
@@ -418,7 +436,7 @@ ${existingBook ? '' : `<div class="capture-row" style="margin-bottom:8px;">
 <button class="sync-btn sm" type="button" data-book-new-cancel>Cancel</button>
 <button class="add-btn" type="button" data-book-new-save>${existingBook ? 'Save' : 'Add'}</button>
 </div>
-</div>`;
+${bookListsHtml()}</div>`;
 document.body.appendChild(dialog);
 bindConnPickers();
 if (b.holderId) setConnPickerValue('book-new-holder', b.holderId);
@@ -502,6 +520,8 @@ holderId: dialog.querySelector('#book-new-holder')?.value || '',
 imageUrl: picked.imageUrl, externalIds: picked.externalIds, link: picked.link,
 };
 if (existingBook) {
+// Corrected by hand: the automatic tidy-up leaves it alone from now on.
+if (['title', 'author', 'series', 'seriesOrder'].some((f) => fields[f] !== (existingBook[f] || ''))) fields.tidied = mineNow();
 Object.assign(existingBook, fields);
 queueSave();
 renderBooks();
@@ -532,7 +552,8 @@ if (book.series) findRestOfSeries(book.series, book.author);
 // book series, so ai.js's resolveSeriesBooks asks instead. Age range is
 // copied from the book that triggered this rather than looked up again
 // per title -- a series is almost always one age band, and that keeps
-// this to one API call instead of one per book found.
+// this to one API call instead of one per book found. Open Library's own
+// series list is asked first: free, and complete for well-known series.
 let seriesFindRows = []; // {title, seriesOrder, dup}
 let seriesFindFor = null; // {series, author, minAge, maxAge}
 
@@ -573,13 +594,14 @@ document.getElementById('books-series-cancel').addEventListener('click', () => {
 async function findRestOfSeries(series, author) {
 const el = document.getElementById('books-series-find');
 if (el) el.innerHTML = `<div class="settings-note">Looking up the rest of "${escapeHtml(series)}"…</div>`;
-const have = data.books.filter((b) => b.series.trim().toLowerCase() === series.trim().toLowerCase());
+const have = data.books.filter((b) => seriesKey(b.series) === seriesKey(series));
 const seed = have[0] || {};
 try {
-const found = await resolveSeriesBooks(series, author);
-const haveTitles = new Set(have.map((b) => b.title.trim().toLowerCase()));
+const free = await seriesList(series, author).catch(() => []);
+const found = free.length >= 3 && free.length >= have.length ? free : await resolveSeriesBooks(series, author);
+const held = matcher(have);
 seriesFindFor = { series, author, minAge: seed.minAge || '', maxAge: seed.maxAge || '' };
-seriesFindRows = found.map((f) => ({ ...f, dup: haveTitles.has(f.title.trim().toLowerCase()) }));
+seriesFindRows = found.map((f) => ({ ...f, dup: held({ title: f.title, author }).length > 0 }));
 if (!seriesFindRows.length && el) { el.innerHTML = `<div class="settings-note">Couldn't find a reliable list for "${escapeHtml(series)}".</div>`; return; }
 renderSeriesFind();
 } catch (err) {
@@ -628,18 +650,17 @@ const art = book.imageUrl
 ? `<img class="media-art" src="${escapeHtml(book.imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
 : '<span class="media-art-placeholder" aria-hidden="true"></span>';
 const holder = book.holderId ? data.connections.find((c) => c.id === book.holderId) : null;
-const kindleChips = (book.kindle || []).map(kindleChipHtml).join('');
+const kindleChips = (book.kindle || []).map((k) => kindleChipHtml(k, book.kindleOnly)).join('');
 if (book.kindleOnly) {
 const cover = book.kindle[0].prepared?.coverId;
 const kindleLine = `<span class="mail-subject">${escapeHtml(book.title)}</span>
 ${book.author ? `<span class="settings-note" style="margin:0;">${escapeHtml(book.author)}</span>` : ''}
 <label style="display:flex;align-items:center;gap:4px;font-size:12px;"><input type="checkbox" data-book-read="${book.id}" ${book.read ? 'checked' : ''}> Read</label>
 <span class="book-stars">${starsHtml(book)}</span>
-${kindleChips}<span class="settings-note" style="margin:0;">no hard copy</span>`;
-const kindleArt = cover ? `<span class="media-art book-kindle-art" data-kindle-cover="${escapeHtml(cover)}"></span>` : '<span class="media-art-placeholder" aria-hidden="true"></span>';
-return subRowHtml
-? `<div class="mail-row book-row-stacked" data-book-row="${book.id}">${kindleArt}<div class="book-row-stack"><div class="book-row-line">${kindleLine}</div>${subRowHtml}</div></div>`
-: `<div class="mail-row" data-book-row="${book.id}">${kindleArt}${kindleLine}</div>`;
+${kindleChips}
+<button type="button" class="sync-btn sm book-inline-btn" data-kindle-edit="${book.id}">Edit</button>`;
+const kindleArt = cover ? `<span class="media-art book-kindle-art" data-kindle-cover="${escapeHtml(cover)}"></span>` : art;
+return `<div class="mail-row book-row-stacked" data-book-row="${book.id}">${kindleArt}<div class="book-row-stack"><div class="book-row-line">${kindleLine}</div>${subRowHtml}</div></div>`;
 }
 const byline = [book.author, book.format].filter(Boolean).join(' · ');
 const mainLine = `
@@ -655,7 +676,6 @@ ${kindleChips}
 <button type="button" class="sync-btn sm book-inline-btn" data-book-edit="${book.id}">Edit</button>
 ${book.fromMediaId ? `<span class="settings-note book-from-media" data-book-from-media="${escapeHtml(book.fromMediaId)}" style="margin:0;cursor:pointer;">from Media</span>` : ''}
 <span class="del-x" data-book-remove="${book.id}" title="Delete this book">&times;</span>`;
-if (!subRowHtml) return `<div class="mail-row" data-book-row="${book.id}">${art}${mainLine}</div>`;
 return `<div class="mail-row book-row-stacked" data-book-row="${book.id}">
 ${art}
 <div class="book-row-stack">
@@ -689,9 +709,9 @@ if (!g.series) return bookRowHtml(g.items[0]);
 // book shown, not the series as a label, since those can shift across a
 // long run (a co-writer joins,
 // the target age climbs).
-const rep = g.allRead ? g.items[0] : g.next;
+const { rep } = g;
 const rest = g.items.filter((b) => b.id !== rep.id);
-const open = expandedSeries.has(g.series);
+const open = expandedSeries.has(seriesKey(g.series)) || (!!query && rest.length <= 12); // a search shows what it found
 // A real order ("1", "2"...) reads as "#1 in X series"; a CSV import
 // that used a literal "N/A" for an unordered entry (Oxford Reading
 // Tree's own levels, say) is exactly as uninformative as having none at
@@ -700,7 +720,7 @@ const open = expandedSeries.has(g.series);
 const hasOrder = rep.seriesOrder && !/^n\/?a$/i.test(rep.seriesOrder.trim());
 const seriesLabel = `${hasOrder ? `#${escapeHtml(rep.seriesOrder)} in` : 'In'} <strong>${escapeHtml(g.series)}</strong> series`;
 const toggle = rest.length
-? `<button type="button" class="book-group-toggle${open ? ' open' : ''}" data-book-group-toggle="${escapeHtml(g.series)}">
+? `<button type="button" class="book-group-toggle${open ? ' open' : ''}" data-book-group-toggle="${escapeHtml(seriesKey(g.series))}">
 <span class="book-group-chevron" aria-hidden="true">&#9656;</span>
 <span class="settings-note book-group-label" style="margin:0;">${seriesLabel}</span>
 <span class="task-context">${g.items.length} held</span>
@@ -717,6 +737,52 @@ const itemsHtml = (rest.length && open) ? `<div class="book-group-items">${rest.
 return `<div class="book-group">${bookRowHtml(rep, subRowHtml)}${itemsHtml}</div>`;
 }
 
+// By author: one heading each, opened on a click (or by a search), so an author with seventy books is one line.
+function authorSectionsHtml(groups) {
+const authors = new Map();
+groups.forEach((g) => {
+const key = authorKey(g.rep.author) || '';
+if (!authors.has(key)) authors.set(key, { name: tidyAuthor(g.rep.author) || 'No author', groups: [] });
+authors.get(key).groups.push(g);
+});
+const surname = (n) => titleKey(n.split(',')[0]).split(' ').pop();
+return [...authors.entries()].sort(([a, x], [b, y]) => !a - !b || surname(x.name).localeCompare(surname(y.name)) || a.localeCompare(b)).map(([key, a]) => {
+const books = a.groups.flatMap((g) => g.items);
+const open = !!query || openAuthors.has(key);
+return `<details class="book-author" data-book-author="${escapeHtml(key)}"${open ? ' open' : ''}><summary><strong>${escapeHtml(a.name)}</strong> <span class="settings-note" style="margin:0;">${books.length} book${books.length === 1 ? '' : 's'}, ${books.filter((b) => b.read).length} read</span></summary>${open ? a.groups.map(groupHtml).join('') : ''}</details>`;
+}).join('');
+}
+
+// A series whose every book here has been read: what comes next in it, from Open Library's list. Newest-read first.
+let nextWanted = 0;
+async function renderNextToGet() {
+const el = document.getElementById('books-next-get');
+if (!el) return;
+const mine = ++nextWanted;
+if (!el.offsetParent) return;
+const done = bookGroups().filter((g) => g.series && g.allRead).map((g) => ({ g, at: g.items.map((b) => b.readAt || '').sort().pop() || '' })).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 3);
+const asked = matcher((data.kindleBooks || []).filter((k) => k.status !== 'dropped'));
+const found = [];
+for (const { g } of done) {
+const author = g.items[0].author;
+const list = await seriesList(g.series, author).catch(() => []);
+const held = matcher(g.items);
+const last = Math.max(0, ...g.items.map(orderNum).filter(Number.isFinite));
+const next = list.find((x) => Number(x.seriesOrder) > last && !held({ title: x.title, author }).length);
+if (next && !asked({ title: next.title, author }).length) found.push({ ...next, author, series: g.series });
+}
+if (mine !== nextWanted) return; // redrawn meanwhile
+el.innerHTML = found.map((x, i) => `<div class="mail-row"><span>Finished <strong>${escapeHtml(x.series)}</strong>. Next: ${escapeHtml(x.title)} (#${escapeHtml(x.seriesOrder)})</span><button type="button" class="sync-btn sm inline" data-book-get-next="${i}">Request it</button></div>`).join('');
+el.querySelectorAll('[data-book-get-next]').forEach((btn) => btn.addEventListener('click', async () => {
+const x = found[Number(btn.dataset.bookGetNext)];
+const { addKindleRequest, revealKindleBook } = await import('./kindle.js');
+const b = addKindleRequest({ title: x.title, author: x.author, series: x.series, seriesOrder: x.seriesOrder, source: 'in person' });
+const { switchTab } = await import('../tabs.js');
+switchTab('media');
+revealKindleBook(b.id);
+}));
+}
+
 async function renderNextToRead() {
 const kids = familyKids();
 const pickerEl = document.getElementById('books-next-picker');
@@ -724,6 +790,7 @@ const nextEl = document.getElementById('books-next-list');
 if (!kids.length) {
 if (pickerEl) pickerEl.innerHTML = '';
 if (nextEl) nextEl.innerHTML = '';
+renderNextToGet();
 return;
 }
 if (!nextForChild) nextForChild = kids[0].id;
@@ -738,47 +805,58 @@ const conn = kids.find((c) => c.id === nextForChild);
 const age = conn ? currentAge(conn)?.value ?? null : null;
 const picks = nextToRead(age);
 nextEl.innerHTML = picks.length
-? picks.map((b) => `<div class="mail-row">${bookChipHtml(b)}${(b.minAge || b.maxAge) ? `<span class="settings-note" style="margin:0;">${escapeHtml(ageRangeText(b))}</span>` : ''}</div>`).join('')
+? picks.map((b) => `<div class="mail-row">${bookChipHtml(b)}${(b.minAge || b.maxAge) ? `<span class="settings-note" style="margin:0;">${escapeHtml(ageRangeText(b))}</span>` : ''}${b.kindle.length ? '<span class="settings-note" style="margin:0;">on the Kindle</span>' : ''}</div>`).join('')
 : '<div class="settings-note">Nothing unread fits that age range right now.</div>';
 bindBookChips();
 }
+renderNextToGet();
 }
 
 function booksControlsHtml() {
 if (!data.books.length && !onAKindle().length) return '';
-const formatChip = (v, label) => `<button type="button" class="overview-chip${formatFilter === v ? ' active' : ''}" data-books-format="${v}">${label}</button>`;
-const sortChip = (v, label) => `<button type="button" class="overview-chip${sortMode === v ? ' active' : ''}" data-books-sort="${v}">${label}</button>`;
-const readChip = (v, label) => `<button type="button" class="overview-chip${readFilter === v ? ' active' : ''}" data-books-read-filter="${v}">${label}</button>`;
-return `<div class="overview-chips" style="margin-bottom:8px;">
-<span class="settings-note" style="margin:0;">Sort:</span>
-${sortChip('series', 'Series')}${sortChip('age', 'Min age')}${sortChip('author', 'Author')}
-<span class="settings-note" style="margin:0 0 0 8px;">Show:</span>
-${readChip('all', 'All')}${readChip('unread', 'Unread')}${readChip('read', 'Read')}
-<span class="settings-note" style="margin:0 0 0 8px;">Copy:</span>
-${formatChip('all', 'Any')}${formatChip('paper', 'Hard copy')}${formatChip('kindle', 'Kindle')}${formatChip('both', 'Both')}
-<button type="button" class="overview-chip${inFlightOnly ? ' active' : ''}" data-books-in-flight="1">In-flight series only</button>
-</div>`;
+const pick = (name, now, options) => `<select class="mini" data-books-pick="${name}" aria-label="${name}">${options.map(([v, l]) => `<option value="${v}"${v === now ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+return `${pick('sort', sortMode, [['series', 'A to Z'], ['author', 'By author'], ['age', 'By age']])}
+${pick('show', showFilter, [['all', 'Read or not'], ['unread', 'Unread'], ['read', 'Read'], ['started', 'Started series']])}
+${pick('copy', formatFilter, [['all', 'Any copy'], ['paper', 'Hard copy'], ['kindle', 'Kindle'], ['both', 'Both']])}`;
 }
 
 function renderBooks() {
 const el = document.getElementById('books-list');
 if (!el) return;
+shelfNow = null;
 renderNextToRead();
+bindTidy(() => { renderBooks(); import('./kindle.js').then((m) => m.renderKindle()); });
+renderTidy();
+tidySoon(() => { renderBooks(); import('./kindle.js').then((m) => m.renderKindle()); });
 
 const controls = document.getElementById('books-controls');
 if (controls) {
 controls.innerHTML = booksControlsHtml();
-controls.querySelectorAll('[data-books-sort]').forEach((b) => b.addEventListener('click', () => { sortMode = b.dataset.booksSort; renderBooks(); }));
-controls.querySelectorAll('[data-books-read-filter]').forEach((b) => b.addEventListener('click', () => { readFilter = b.dataset.booksReadFilter; renderBooks(); }));
-controls.querySelectorAll('[data-books-format]').forEach((b) => b.addEventListener('click', () => { formatFilter = b.dataset.booksFormat; renderBooks(); }));
-const inFlightBtn = controls.querySelector('[data-books-in-flight]');
-if (inFlightBtn) inFlightBtn.addEventListener('click', () => { inFlightOnly = !inFlightOnly; renderBooks(); });
+controls.querySelectorAll('[data-books-pick]').forEach((sel) => sel.addEventListener('change', () => {
+if (sel.dataset.booksPick === 'sort') sortMode = sel.value;
+if (sel.dataset.booksPick === 'show') showFilter = sel.value;
+if (sel.dataset.booksPick === 'copy') formatFilter = sel.value;
+limit = PAGE;
+renderBooks();
+}));
 }
 
 const groups = visibleGroups();
+const count = document.getElementById('books-count');
+const shown = groups.reduce((n, g) => n + g.items.length, 0);
+if (count) count.textContent = !shelf().length ? '' : shown === shelf().length ? String(shown) : `${shown} of ${shelf().length}`;
+const byAuthor = sortMode === 'author';
 el.innerHTML = groups.length
-? groups.map(groupHtml).join('')
-: `<div class="empty">${data.books.length || onAKindle().length ? 'Nothing matches that filter.' : 'Nothing on the shelf yet — upload a CSV or add one by hand above.'}</div>`;
+? (byAuthor ? authorSectionsHtml(groups) : groups.slice(0, limit).map(groupHtml).join('') + (groups.length > limit ? `<button type="button" class="sync-btn" data-books-more>Show more (${groups.length - limit} left)</button>` : ''))
+: `<div class="empty">${data.books.length || onAKindle().length ? 'Nothing matches.' : 'Nothing on the shelf yet — add a book above.'}</div>`;
+el.querySelector('[data-books-more]')?.addEventListener('click', () => { limit += PAGE; renderBooks(); });
+el.querySelectorAll('details.book-author').forEach((d) => d.addEventListener('toggle', () => {
+const key = d.dataset.bookAuthor;
+if (query || d.open === openAuthors.has(key)) return;
+if (d.open) openAuthors.add(key); else openAuthors.delete(key);
+renderBooks();
+}));
+el.querySelectorAll('[data-kindle-edit]').forEach((b) => b.addEventListener('click', () => openKindleEdit((data.kindleBooks || []).find((k) => k.id === b.dataset.kindleEdit), renderBooks)));
 hydratePhotoBackgrounds(el);
 bindConnectionChips(el);
 bindKindleChips();
@@ -883,6 +961,10 @@ close();
 
 function initBooks() {
 bindBookChips();
+const search = document.getElementById('books-search');
+let typing = null;
+document.addEventListener('tabshown', (e) => { if (e.detail.tab === 'family') { renderNextToGet(); tidySoon(renderBooks); } });
+if (search) search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { query = search.value.trim(); limit = PAGE; renderBooks(); }, 150); });
 const addBtn = document.getElementById('books-add-btn');
 if (addBtn) addBtn.addEventListener('click', () => openBookDialog());
 // A one-time catch-up for books already on the shelf before covers were

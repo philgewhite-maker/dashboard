@@ -2378,6 +2378,7 @@ holderId: '',
 imageUrl: '', externalIds: {}, link: '', // same shape as blankMediaItem, so catalogue.js's lookups (linkMetadata/searchTitle) work unchanged
 notes: '',
 fromMediaId: '', // set when this flowed in from a Media want of kind 'book'
+// `tidied` {at, by, was} appears only on a book the automatic tidy-up or an edit has touched (features/booktidy.js).
 addedAt: new Date().toISOString(),
 ...fields,
 };

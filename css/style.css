@@ -3979,8 +3979,8 @@ padding:24px;
    two short lines are shorter than 64px on their own, so the row's
    overall height still ends up set by the (taller) image, same effect
    without pinning a number that would drift the moment type size does. */
-.book-row-stacked{align-items:flex-start;}
-.book-row-stack{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0;}
+.book-row-stacked{align-items:flex-start;flex-wrap:nowrap;}
+.book-row-stack{display:flex;flex-direction:column;gap:4px;flex:1 1 0;min-width:0;}
 .book-row-line{display:flex;align-items:center;flex-wrap:wrap;gap:10px;}
 .book-group-subrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .book-group-toggle{
@@ -4002,6 +4002,16 @@ color:inherit;
 .book-group-items .mail-row{border-top:1px solid var(--line);}
 .book-group-items .mail-row:first-of-type{border-top:none;}
 .book-stars{display:flex;gap:2px;}
+.book-find{display:flex;gap:8px;align-items:center;margin-bottom:8px;}
+.book-find .tag-add-input{flex:1 1 auto;min-width:0;font-size:16px;}
+.book-find .sync-btn{flex:0 0 auto;width:auto;margin:0;}
+.book-controls{display:flex;gap:6px;margin-bottom:8px;}
+.book-controls select{flex:1 1 0;min-width:0;max-width:180px;}
+.book-author{border-top:1px solid var(--line);}
+.book-author > summary{cursor:pointer;padding:8px 0;}
+.book-tidy-row{font-size:13px;align-items:flex-start;flex-wrap:wrap;gap:6px;}
+.book-tidy-row > span:first-child{flex:1 1 200px;min-width:0;overflow-wrap:anywhere;}
+.book-tidy-acts{display:flex;gap:6px;flex:0 0 auto;}
 /* Same specificity fight as shopping's own inline row buttons (see that
    file's comment on .sync-btn.sm{width:100%}) -- these sit inline in a
    flex row and were stretching to fill it instead. */
@@ -5467,6 +5477,7 @@ input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],[ty
 .kindle-tile .kindle-cover{flex:none;width:100%;height:auto;aspect-ratio:2/3;}
 .kindle-tile small{color:var(--muted);}
 .kindle-grid-open{grid-column:1/-1;}
+.kindle-shelf > summary{cursor:pointer;padding:6px 0;font-size:13px;}
 .kindle-lib{max-height:420px;overflow:auto;margin-top:6px;}
 .kindle-folder summary{cursor:pointer;font-size:13px;padding:2px 0;}
 .kindle-lib-row{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:12px;padding:1px 0 1px 22px;}

@@ -19,7 +19,7 @@
 <body>
 <div class="wrap">
 <header class="top">
-<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1099</span>
+<h1 class="sr-only">Dashboard</h1><span class="build-stamp" id="build-stamp" title="Bumped with every deploy — if this doesn't match what was just pushed, the page is serving a stale cached copy">v1100</span>
 <div class="google-bar" id="google-bar">
 <span id="google-signed-out">
 <button class="google-bar-btn" id="sync-signin-btn" type="button">Sign in to Google</button>
@@ -356,10 +356,25 @@
 <section class="panel wide" id="books-panel" data-tab="family">
 <div class="panel-head">
 <h2><span class="dot amber"></span>Books</h2>
+<span class="count-badge" id="books-count"></span>
 <span class="inline-goto-link panel-settings-link" data-goto-tab="guide" data-goto-target="#guide-family-books-add" title="Guide: how to use this panel">&#128214;</span>
 </div>
-<div class="sync-row" style="margin-bottom:8px;flex-wrap:wrap;">
-<button class="sync-btn" id="books-add-btn" type="button">+ Add a book</button>
+<div class="book-find">
+<input type="search" autocomplete="off" class="tag-add-input" id="books-search" placeholder="Find a book: title, author or series">
+<button class="sync-btn" id="books-add-btn" type="button">+ Add</button>
+</div>
+<div id="books-tidy"></div>
+<div id="books-series-find"></div>
+<div class="panel-subhead" style="margin-top:4px;">
+<h3 style="margin:0;font-size:13px;">Next to read</h3>
+</div>
+<div class="overview-chips" id="books-next-picker" style="margin-bottom:6px;"></div>
+<div id="books-next-list"></div>
+<div id="books-next-get" style="margin-bottom:14px;"></div>
+<div id="books-controls" class="book-controls"></div>
+<div id="books-list"></div>
+<details class="settings-subgroup" id="books-many" style="margin-top:12px;"><summary>Add many, or find covers</summary>
+<div class="sync-row" style="margin:8px 0;flex-wrap:wrap;">
 <label class="file-btn" for="books-csv-input">Upload a CSV</label>
 <input type="file" id="books-csv-input" accept=".csv,text/csv" style="display:none;">
 <button class="sync-btn" id="books-find-covers-btn" type="button" title="Look up a cover image and a working link for every book that's missing one">Find missing covers &amp; links</button>
@@ -367,14 +382,7 @@
 </div>
 <div class="settings-note" style="margin:0 0 10px;">CSV header row: Title, Author, Series, Series Order, Min Reading Age, Max Reading Age.</div>
 <div id="books-csv-review"></div>
-<div id="books-series-find"></div>
-<div class="panel-subhead" style="margin-top:4px;">
-<h3 style="margin:0;font-size:13px;">Next to read</h3>
-</div>
-<div class="overview-chips" id="books-next-picker" style="margin-bottom:6px;"></div>
-<div id="books-next-list" style="margin-bottom:14px;"></div>
-<div id="books-controls"></div>
-<div id="books-list"></div>
+</details>
 </section>
 
 <section class="panel wide" id="inbox-panel" data-tab="tasks">
@@ -7432,7 +7440,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I add a book?</div>
 <ol class="guide-steps">
-<li>Press <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#books-add-btn">+ Add a book</span>.</li>
+<li>Press <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#books-add-btn">+ Add</span>.</li>
 <li>Type the title in the search box and press <strong>Look up</strong> (or Enter). Click the right match. Its title, author, cover and link are filled in.</li>
 <li>The series and the reading ages are then looked up for you. When it says <strong>Filled in &mdash; check before saving</strong>, look them over and correct anything wrong. <strong>Look up series &amp; age</strong> tries again.</li>
 <li>Optionally add genres, the format (for example Paperback), who has it, and notes, then press <strong>Add</strong>.</li>
@@ -7443,7 +7451,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-q">How do I add a lot of books at once?</div>
 <ol class="guide-steps">
 <li>Make a CSV file with this header row: <code>Title, Author, Series, Series Order, Min Reading Age, Max Reading Age</code>. Only Title is required on each row.</li>
-<li>Press <strong>Upload a CSV</strong> and choose the file.</li>
+<li>Open <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#books-many">Add many, or find covers</span>, press <strong>Upload a CSV</strong> and choose the file.</li>
 <li>Tick the rows to add. A row with the same title and author as a book already on the shelf is unticked and tagged <strong>already on the shelf</strong>.</li>
 <li>Press <strong>Add ticked rows</strong>. The books appear, then series, ages, covers and links are looked up for anything the file left blank. The line beside the buttons shows progress.</li>
 </ol>
@@ -7464,6 +7472,14 @@ Finds connections whose cover photo is missing or is really just the small place
 </ol>
 </div>
 <div class="guide-task">
+<div class="guide-q">What is tidied for me?</div>
+<ol class="guide-steps">
+<li>Titles that came from file names are cleaned ("Discworld 09 - Eric" becomes Eric, Discworld #9), and missing series, numbers and covers are filled in from Open Library, a free catalogue. It is sent author names.</li>
+<li>The <strong>to check &middot; tidied</strong> line above the list shows what was unclear and what was changed, each with <strong>Undo</strong>.</li>
+</ol>
+<div class="guide-tip">Anything you typed is never changed; only its blanks are filled. A book you edit or undo is left alone from then on.</div>
+</div>
+<div class="guide-task">
 <div class="guide-q">How do I fill in missing covers and links?</div>
 <ol class="guide-steps">
 <li>Press <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#books-find-covers-btn">Find missing covers &amp; links</span>. Every book missing either is searched for.</li>
@@ -7480,6 +7496,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <ol class="guide-steps">
 <li>In <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#books-next-picker">Next to read</span>, click the child's name.</li>
 <li>Up to three unread books are listed, with their age range. Click one to jump to its row.</li>
+<li>When a whole series has been read, the next book in it is named. Press <strong>Request it</strong> to add it to the Kindle requests.</li>
 </ol>
 <div class="guide-tip">Only books whose age range includes the child's current age are offered. In a series only the lowest unread book is offered, and a series you have already started comes before a new one. With no date of birth on the child, every unread book counts. <em>Nothing unread fits that age range right now</em> means every unread book is outside their ages.</div>
 </div>
@@ -7494,10 +7511,10 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I see which books are also on a Kindle?</div>
 <ol class="guide-steps">
-<li>A <strong>Kindle</strong> chip on a book means there is a Kindle copy. Click it to see it in <span class="inline-goto-link" data-goto-tab="media" data-goto-target="#kindle-have">Kindle books</span>. Books with only a Kindle copy say <strong>no hard copy</strong>.</li>
-<li>Use <strong>Copy</strong> above the list to show hard copies, Kindle books, or those you have both ways.</li>
+<li>A <strong>Kindle</strong> chip on a book means there is a Kindle copy. Click it to see it in <span class="inline-goto-link" data-goto-tab="media" data-goto-target="#kindle-have">Kindle books</span>. Books with only a Kindle copy say <strong>Kindle only</strong>.</li>
+<li>Use the third box above the list (<strong>Any copy</strong>) to show hard copies, Kindle books, or those you have both ways.</li>
 </ol>
-<div class="guide-tip">Copies are matched by title and author. If a pair shows as two rows, correct the hard copy's title or author with Edit.</div>
+<div class="guide-tip">Copies are matched by title and author. If a pair shows as two rows, correct either one's title or author with Edit.</div>
 </div>
 
 <div class="guide-task">
@@ -7511,8 +7528,8 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I find a particular book, or see a series?</div>
 <ol class="guide-steps">
-<li>Use the <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#books-controls">Sort and Show chips</span> above the list: sort by Series, Min age or Author, and show All, Unread or Read.</li>
-<li>Press <strong>In-flight series only</strong> to show only series you have started but not finished.</li>
+<li>Type part of a title, author or series in the <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#books-search">search box</span>.</li>
+<li>Or use the <span class="inline-goto-link" data-goto-tab="family" data-goto-target="#books-controls">boxes above the list</span>: A to Z, by author or by age; read, unread or <strong>Started series</strong>; which copy. By author gives one line per author; click it to open.</li>
 <li>A series shows as one row, for the next unread book (or the first, once all are read). Press the <strong>&#9656; N held</strong> button under it to open every book in that series.</li>
 </ol>
 </div>
@@ -7982,7 +7999,7 @@ Finds connections whose cover photo is missing or is really just the small place
 <div class="guide-task">
 <div class="guide-q">How do I see what is already on the Kindle?</div>
 <ol class="guide-steps">
-<li>Open <span class="inline-goto-link" data-goto-tab="media" data-goto-target="#kindle-have">On the Kindle</span>: covers by folder, with a filter. Click a cover for its details.</li>
+<li>Open <span class="inline-goto-link" data-goto-tab="media" data-goto-target="#kindle-have">On the Kindle</span>: covers by series and author, with a search. Click a cover for its details.</li>
 <li>For what is missing, open <span class="inline-goto-link" data-goto-tab="media" data-goto-target="#kindle-nas-library">Your ebook library on the NAS</span> and tick <strong>Only what isn't on the Kindle</strong>.</li>
 <li>After uploading a converted batch to Send to Kindle, add it with <span class="inline-goto-link" data-goto-tab="media" data-goto-target="#kindle-batch">Record a converted batch</span>.</li>
 </ol>
