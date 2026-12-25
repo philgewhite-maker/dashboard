@@ -327,7 +327,10 @@ return false;
 }
 const ours = rowsOf(entry, data[ch.coll]).get(ch.id);
 const dirty = ours === undefined ? !!(known && !known[2]) : (!known || known[1] !== hashValue(ours));
-const base = state.base[key];
+// The very revision this device last sent or read, coming round again (a pull hears this device's own writes too): not
+// another device's edit. Whatever has changed here since is newer, so it is measured against that copy and kept.
+const seen = known && known[0] === ch.rev && !!known[2] === !!ch.deleted && (ch.deleted || (known[1] !== null && known[1] === hashOf(theirs)));
+const base = seen ? theirs : state.base[key];
 let result;
 if (!dirty) result = theirs;
 else if (ours === undefined) result = (base !== undefined && theirs !== undefined && hashOf(theirs) === hashOf(base)) ? undefined : theirs;
@@ -528,7 +531,8 @@ const writes = [];
 for (const [key, row] of local) {
 const known = state.rows[key];
 if (known && !known[2] && known[1] === row.hash) continue;
-writes.push({ key, hash: row.hash, w: { coll: row.entry.key, id: row.id, rev: known ? known[0] : 0, data: await sealRow(row.value) } });
+const value = JSON.parse(JSON.stringify(row.value)); // as it is now: the live one can be edited while this is on its way
+writes.push({ key, hash: row.hash, value, w: { coll: row.entry.key, id: row.id, rev: known ? known[0] : 0, data: await sealRow(value) } });
 }
 const trackedKeys = tracked();
 const deletes = [];
@@ -569,7 +573,12 @@ const chunk = writes.slice(i, i + BATCH);
 const res = await request('POST', '', { writes: chunk.map((x) => x.w) });
 for (let j = 0; j < res.results.length; j++) {
 const r = res.results[j], x = chunk[j];
-if (r.ok) { state.rows[x.key] = [r.rev, x.hash, !!x.w.deleted]; sent++; }
+if (r.ok) {
+  state.rows[x.key] = [r.rev, x.hash, !!x.w.deleted];
+  // What was sent is now what both sides share: the next merge starts from it, or a later edit here loses to its own echo.
+  if (x.w.deleted) delete state.base[x.key]; else if (flipped.has(x.w.coll)) state.base[x.key] = x.value;
+  sent++;
+}
 else if (r.refused) {
 // The server (records.php v2) refused a bulk delete: same as holding it
 // back here -- say so and fetch the rows back.
