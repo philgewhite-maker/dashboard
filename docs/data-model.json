@@ -11,7 +11,7 @@
     "media-home": ["heatingReading","climateReading","climateSensorZones","climateNotes","showerResults","sensorSetup","blindLastSent","mediaItems","mediaRecSources","mediaRecCandidates","books","kindleBooks","recipes","recipeRatingCategories","ingredientReference","ingredientAliases"],
     "health": ["healthDaily","renphoDaily","wellnessDaily"],
     "mail": ["mailSearches","mailTopics","mailRules","mailDismissed","mailLedger"],
-    "system": ["settingsVault","schemaVersion","prefs","scheduledRuns","siteHealth","claudeAnswers","claudeApiSpend","claudeSubscriptionUsage","modelCheck"]
+    "system": ["settingsVault","schemaVersion","prefs","scheduledRuns","siteHealth","claudeAnswers","claudeApiSpend","claudeSubscriptionUsage","securityReport","modelCheck"]
   },
   "fks": [
     ["tasks","parentId","tasks"],["tasks","blockedBy","tasks"],["tasks","forConnectionId","connections"],

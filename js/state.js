@@ -86,6 +86,9 @@ annualPerks: [],
 // own comment), never computable in-browser. null until that task's
 // first run.
 claudeSubscriptionUsage: null,
+// Latest weekly security check: {at, summary, items:[{id, area, name, installed, latest, status, why, fix, url, since}]}.
+// Written by a scheduled Claude task, collected by js/sync/agentstaging.js. See js/features/securityupdates.js.
+securityReport: null,
 vouchers: [],
 businessIdeas: [],
 subscriptions: [],
@@ -3516,6 +3519,7 @@ if (!Array.isArray(data.modelCheck.dismissed)) data.modelCheck.dismissed = [];
 } else data.modelCheck = null;
 if (!Array.isArray(data.annualPerks)) data.annualPerks = [];
 data.claudeSubscriptionUsage = { ...blankClaudeSubscriptionUsage(), ...(data.claudeSubscriptionUsage || {}) };
+if (!data.securityReport || !Array.isArray(data.securityReport.items)) data.securityReport = null;
 // Packing module library: array guard, then a ONE-TIME seed -- same
 // shape as data.ticker.tickerLettingSeeded. A deliberate deletion of a
 // built-in module must stick, not get silently restored on reload.

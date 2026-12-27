@@ -12,6 +12,7 @@
 // so it never interferes with the main sync's own busy/isConfigured()
 // state.
 import { data, queueSave, getLocalSettings } from '../state.js';
+import { isSecurityEntry, takeSecurityEntries } from '../securityreport.js';
 
 async function getConfig() {
 const settings = await getLocalSettings();
@@ -45,7 +46,15 @@ data.claudeSubscriptionUsage = claudeSubscriptionUsage;
 changed = true;
 window.dispatchEvent(new CustomEvent('claude-usage-updated'));
 }
-const newEntries = (Array.isArray(agentInbox) ? agentInbox : []).filter((e) => !data.agentInbox.some((x) => x.id === e.id));
+// The weekly security check arrives through the same mailbox but is a report, not proposed tasks. One that a
+// device on an older build already filed in the inbox is picked out of there too.
+const box = Array.isArray(agentInbox) ? agentInbox : [];
+const reports = box.filter(isSecurityEntry);
+if (takeSecurityEntries(data, reports)) {
+changed = true;
+window.dispatchEvent(new CustomEvent('security-report-updated'));
+}
+const newEntries = box.filter((e) => !isSecurityEntry(e) && !data.agentInbox.some((x) => x.id === e.id));
 if (newEntries.length) {
 data.agentInbox.push(...newEntries);
 changed = true;
@@ -55,8 +64,9 @@ if (changed) queueSave();
 // Consume by id, never a blanket clear -- avoids dropping something
 // the external script appends in the gap between the GET above and
 // the consume/replace calls below.
-if (newEntries.length) {
-await postConsume(url, secret, rev, newEntries.map((e) => e.id)).catch(() => {});
+const taken = [...newEntries, ...reports].map((e) => e.id);
+if (taken.length) {
+await postConsume(url, secret, rev, taken).catch(() => {});
 }
 if (claudeSubscriptionUsage) {
 // A flat value is always safely superseded by the next write -- no

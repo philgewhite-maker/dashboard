@@ -451,6 +451,7 @@ initAirbnbRateReview();
 initAirbnbAddBooking();
 initScheduled();
 import('./features/sitehealth.js').then(({ renderSiteHealth }) => renderSiteHealth());
+import('./features/securityupdates.js').then(({ renderSecurityUpdates }) => renderSecurityUpdates());
 initLocationFillIns();
 initPhotoQuality();
 initNudges();

@@ -117,6 +117,15 @@ const h = hoursSince(sub.asOf);
 if (h > 48) out.push({ id: 'claude-usage', level: 'warn', title: 'No Claude usage reading', why: `The last reading is ${ago(h)}. Either the hourly Claude Code task has stopped, or no device is collecting the agent-write mailbox.`, target: '#agent-write-settings', path: PATH.agent });
 }
 
+// The weekly security check: something urgent, or the check itself has stopped.
+const sec = data.securityReport;
+if (sec) {
+const urgent = sec.items.filter((i) => i.status === 'urgent');
+const at = { target: '#security-updates', path: 'Settings → Monitoring → Security updates' };
+if (urgent.length) out.push({ id: 'security-urgent', level: 'bad', title: `${urgent.length} urgent security update${urgent.length === 1 ? '' : 's'}`, why: `${urgent.slice(0, 3).map((i) => i.name).join(', ')}${urgent.length > 3 ? '…' : ''}.`, ...at });
+if (hoursSince(sec.at) > 9 * 24) out.push({ id: 'security-stale', level: 'warn', title: 'Weekly security check not run', why: `The last one was ${ago(hoursSince(sec.at))}. It runs when the PC is on and the Claude app is open.`, ...at });
+}
+
 // Record store sync and deletions.
 try {
 const rs = await import('../sync/recordsync.js');
@@ -218,6 +227,7 @@ setInterval(() => { if (document.visibilityState === 'visible') refreshHealthAle
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshHealthAlerts(); });
 window.addEventListener('health-alerts-refresh', () => refreshHealthAlerts());
 window.addEventListener('claude-usage-updated', () => refreshHealthAlerts());
+window.addEventListener('security-report-updated', () => refreshHealthAlerts());
 const WATCHED = new Set(['sync-url-input', 'sync-secret-input', 'agent-write-url-input', 'agent-secret-input', 'anthropic-key-input', 'encrypt-key-input']);
 document.addEventListener('change', (e) => { if (e.target && WATCHED.has(e.target.id)) setTimeout(refreshHealthAlerts, 800); });
 document.addEventListener('click', async (e) => {

@@ -150,6 +150,7 @@ const WHOLE_DOC = {
 schemaVersion: 'document format version',
 agentInbox: 'written into the document by server/agent-write.php',
 claudeSubscriptionUsage: 'written into the document by server/agent-write.php',
+securityReport: 'latest weekly security check, replaced whole',
 settingsVault: 'encrypted secrets, kept as one sealed blob',
 siteHealth: 'scrape status', scheduledRuns: 'scheduler status', importStatus: 'import status', calendarStatus: 'calendar sync status',
 airbnbSyncStatus: 'sync status', airbnbCleanerSyncStatus: 'sync status', wifiPulledAt: 'sync timestamp', apOrdersLastCheckedAt: 'check timestamp',

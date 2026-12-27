@@ -121,6 +121,8 @@ $ALLOWED_ORIGINS = [
 $FIELD_PERMISSIONS = [
     'claudeSubscriptionUsage' => ['read' => true, 'replace' => true,  'append' => false, 'consume' => false],
     'agentInbox'              => ['read' => true, 'replace' => false, 'append' => true,  'consume' => true],
+    // Not stored: worked out on the spot for the weekly security check. Sent only when asked for by name.
+    'serverVersions'          => ['read' => true, 'replace' => false, 'append' => false, 'consume' => false],
 ];
 
 // ---- End of configuration --------------------------------------------
@@ -349,6 +351,17 @@ function missing_details(array $nodes, bool $hasProject): array {
     return $out;
 }
 
+// Version numbers only: no paths, settings or host name.
+function server_versions(): array {
+    $curl = function_exists('curl_version') ? curl_version() : [];
+    return [
+        'php' => PHP_VERSION,
+        'sqlite' => class_exists('SQLite3') ? (string) (SQLite3::version()['versionString'] ?? '') : '',
+        'openssl' => defined('OPENSSL_VERSION_TEXT') ? OPENSSL_VERSION_TEXT : '',
+        'curl' => is_array($curl) ? (string) ($curl['version'] ?? '') : '',
+    ];
+}
+
 // ---- Request handling ----------------------------------------------------
 
 $rawBody = file_get_contents('php://input') ?: '';
@@ -365,6 +378,10 @@ if ($method === 'GET') {
     $out = ['rev' => $store['rev'], 'updatedAt' => $store['updatedAt']];
     foreach ($requested as $f) {
         if (!isset($FIELD_PERMISSIONS[$f]) || !$FIELD_PERMISSIONS[$f]['read']) continue; // unlisted/unreadable fields are silently omitted, never a 400
+        if ($f === 'serverVersions') {
+            if (isset($_GET['fields'])) $out[$f] = server_versions();
+            continue;
+        }
         $out[$f] = $store[$f] ?? null;
     }
     audit_log($LOG_FILE, 'read', implode(',', $requested), true, $store['rev'], 'read ' . implode(',', array_keys($out)));
