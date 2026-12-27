@@ -345,7 +345,7 @@ function missing_details(array $nodes, bool $hasProject): array {
         if (!in_array($have['priority'] ?? '', ['urgent', 'high', 'normal', 'low'], true)) $gaps[] = 'Priority';
         if (($have['done when'] ?? '') === '') $gaps[] = 'Done when';
         if (($have['why'] ?? '') === '') $gaps[] = 'Why';
-        if (count(array_filter($n['contexts'], fn($c) => trim($c) !== '')) === 0) $gaps[] = 'a context';
+        if (count(X) === 0) $gaps[] = 'a context';
         if ($gaps) $out[] = '"' . mb_substr($n['title'], 0, 80) . '": no ' . implode(', no ', $gaps);
     }
     return $out;
