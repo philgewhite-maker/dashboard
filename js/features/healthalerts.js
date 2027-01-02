@@ -157,6 +157,11 @@ const h = hoursSince(beat.seenAt);
 if (beat.seenAt && h > 2) out.push({ id: 'home-agent', level: 'warn', title: 'Home agent not seen', why: `The NAS agent last checked in ${ago(h)}: page fetches, climate readings and SONIA through it are stopped.`, target: '#site-health-table', path: 'Settings → Monitoring → Site health' });
 }
 
+// Battery backup on the NAS: mains off, low or ageing battery (js/features/ups.js).
+if (syncOn) {
+try { const u = await import('./ups.js'); out.push(...u.upsAlerts(await u.readUps())); } catch { /* not set up, or offline */ }
+}
+
 // Dead voids: short unsellable gaps between stays, over the target rate.
 try {
 const dv = await import('./deadvoids.js');

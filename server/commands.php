@@ -155,11 +155,12 @@ if ($action === 'heartbeat') {
 // Snapshots: data the agent pushes on its own schedule so the dashboard can read it at once,
 // without queueing a command and waiting for the agent's next poll. Today: the climate history
 // for each chart range (climate-2d, climate-7d, climate-30d, climate-90d), every 10 minutes.
+// Also ha-devices: the UPS and robot vacuum readings from Home Assistant (home-agent/hadevices/).
 //   POST ?action=snapshot&name=<name>  {data}   (agent)  -> {ok:true}
 //   GET  ?action=snapshot&name=<name>           -> {at, data} or {at:null}
 if ($action === 'snapshot') {
     $name = (string) ($_GET['name'] ?? '');
-    if (!preg_match('/^climate-(2d|7d|30d|90d)$/', $name)) fail(400, 'Unknown snapshot');
+    if (!preg_match('/^(climate-(2d|7d|30d|90d)|ha-devices)$/', $name)) fail(400, 'Unknown snapshot');
     $file = $STATE_DIR . '/snap-' . $name . '.json';
     if ($method === 'POST') {
         $raw = file_get_contents('php://input');

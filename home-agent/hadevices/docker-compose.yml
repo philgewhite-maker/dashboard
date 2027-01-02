@@ -1,0 +1,21 @@
+# UPS and robot vacuum readings, from Home Assistant to the dashboard. Reads only; takes no commands and opens no port.
+# Lives in dashboard-agent/hadevices/ on the NAS and uses the agent's own .env one folder up.
+# First time:  mkdir -p data && chown 65534 data     then:  docker compose up -d
+services:
+  ha-devices:
+    image: python:3-slim
+    container_name: dashboard-hadevices
+    command: ["python", "-u", "/app/hadevices.py"]
+    env_file: ../.env
+    network_mode: host
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    volumes:
+      - ./hadevices.py:/app/hadevices.py:ro
+      - ./data:/data
+    logging:
+      driver: json-file
+      options: {max-size: "1m", max-file: "2"}
