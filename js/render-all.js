@@ -54,6 +54,10 @@ import { renderBooks } from './features/books.js';
 import { renderSchoolCalendar } from './features/schoolcalendar.js';
 import { refreshShopping } from './features/shopping.js';
 import { renderDayQueue } from './features/dayqueue.js';
+import { renderQuestions } from './features/questions.js';
+import { renderClimateReport } from './features/climatereport.js';
+import { renderSecurityUpdates } from './features/securityupdates.js';
+import { renderMailHistory } from './features/mailledger.js';
 
 // Every renderer with the tab (data-tab) its panel lives on, in the original
 // renderAll() order (some read what an earlier one drew, e.g. Overview after
@@ -114,6 +118,11 @@ const RENDERERS = [
   [renderBooks, 'media'],
   [renderSchoolCalendar, 'family'],
   [refreshShopping, 'shopping'],
+  // Were only in js/render-bus.js, so a report that arrived by sync from another device never showed.
+  [renderQuestions, 'overview'],
+  [renderClimateReport, 'property'],
+  [renderSecurityUpdates, 'settings'],
+  [renderMailHistory, 'settings'],
 ];
 
 // Tabs whose renderers have not run since the data last changed. A tab leaves
