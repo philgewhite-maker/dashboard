@@ -39,21 +39,24 @@ ls -l /dev/net/tun
 Expected: a line starting `crw`. If it says "No such file", run
 `modprobe tun` and check again; gluetun can't start without it.
 
+Use the full `/share/CACHEDEV1_DATA/...` path. Plain `/share/Container` can be a small folder in memory rather than
+the shared folder: it fills up, and a restart wipes it. `df -h /share/Container` must not say `tmpfs`.
+
 ```sh
 mkdir -p /share/Media/downloads/complete /share/Media/downloads/incomplete
-mkdir -p /share/Container/arr
+mkdir -p /share/CACHEDEV1_DATA/Container/arr
 ```
 
 ## 3. Copy the files and fill in .env
 
 On your PC: copy `C:\Users\philg\OneDrive\Claude\dashboard\nas-stack\docker-compose.yml`
-and `.env.example` to `/share/Container/arr-stack/` on the NAS (File Station or the
+and `.env.example` to `/share/CACHEDEV1_DATA/Container/arr-stack/` on the NAS (File Station or the
 Container share).
 
 On the NAS, over SSH:
 
 ```sh
-cd /share/Container/arr-stack
+cd /share/CACHEDEV1_DATA/Container/arr-stack
 cp .env.example .env
 vi .env
 ```
