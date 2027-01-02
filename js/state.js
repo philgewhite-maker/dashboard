@@ -89,6 +89,9 @@ claudeSubscriptionUsage: null,
 // Latest weekly security check: {at, summary, items:[{id, area, name, installed, latest, status, why, fix, url, since}]}.
 // Written by a scheduled Claude task, collected by js/sync/agentstaging.js. See js/features/securityupdates.js.
 securityReport: null,
+// Latest weekly climate check: {at, from, to, summary, findings:[{id, title, verdict, moved, text, next}], questions:[{id, topic, asked, question, why, options}]}.
+// Same route; answers go in claudeAnswers. See js/climatereport.js.
+climateReport: null,
 vouchers: [],
 businessIdeas: [],
 subscriptions: [],
@@ -3520,6 +3523,7 @@ if (!Array.isArray(data.modelCheck.dismissed)) data.modelCheck.dismissed = [];
 if (!Array.isArray(data.annualPerks)) data.annualPerks = [];
 data.claudeSubscriptionUsage = { ...blankClaudeSubscriptionUsage(), ...(data.claudeSubscriptionUsage || {}) };
 if (!data.securityReport || !Array.isArray(data.securityReport.items)) data.securityReport = null;
+if (!data.climateReport || !Array.isArray(data.climateReport.findings) || !Array.isArray(data.climateReport.questions)) data.climateReport = null;
 // Packing module library: array guard, then a ONE-TIME seed -- same
 // shape as data.ticker.tickerLettingSeeded. A deliberate deletion of a
 // built-in module must stick, not get silently restored on reload.

@@ -11,12 +11,18 @@ const AREAS = ['web', 'nas', 'pc'];
 const isSecurityEntry = (e) => !!e && e.projectKey === PROJECT_KEY;
 const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 
-function parseSecurityEntry(entry) {
+// The JSON after the marker line in an entry's notes, or null. Also used by js/climatereport.js.
+function reportJson(entry) {
   try {
     const notes = String(entry.nodes[0].notes || '');
     const cut = notes.indexOf(`\n${MARKER}\n`);
-    if (cut < 0) return null;
-    const raw = JSON.parse(notes.slice(cut + MARKER.length + 2));
+    return cut < 0 ? null : JSON.parse(notes.slice(cut + MARKER.length + 2));
+  } catch { return null; }
+}
+
+function parseSecurityEntry(entry) {
+  try {
+    const raw = reportJson(entry);
     if (!raw || !Array.isArray(raw.items) || Number.isNaN(Date.parse(raw.at))) return null;
     const items = raw.items.filter((i) => i && i.id && i.name && STATUSES.includes(i.status) && AREAS.includes(i.area)).map((i) => ({
       id: text(i.id, 80), area: i.area, name: text(i.name, 90), installed: text(i.installed, 90), latest: text(i.latest, 90), status: i.status,
@@ -43,4 +49,4 @@ function takeSecurityEntries(data, entries) {
   return changed;
 }
 
-export { isSecurityEntry, parseSecurityEntry, takeSecurityEntries, needsAction, STATUSES, AREAS };
+export { reportJson, isSecurityEntry, parseSecurityEntry, takeSecurityEntries, needsAction, STATUSES, AREAS };

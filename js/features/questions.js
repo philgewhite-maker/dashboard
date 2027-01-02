@@ -13,7 +13,9 @@
 import { data, queueSave } from '../state.js';
 import { escapeHtml } from '../utils.js';
 
-let questions = [];
+let filed = []; // questions.json
+let questions = []; // those, plus the weekly climate check's own (js/climatereport.js): private, so never in the public file
+const gather = () => { questions = [...filed, ...((data.climateReport && data.climateReport.questions) || [])]; };
 let showAnswered = false;
 
 async function loadQuestions() {
@@ -23,19 +25,19 @@ try {
 const res = await fetch('./questions.json', { cache: 'no-store' });
 if (!res.ok) return;
 const json = await res.json();
-questions = Array.isArray(json.questions) ? json.questions : [];
+filed = Array.isArray(json.questions) ? json.questions : [];
 } catch (err) {
 // Offline, or the file isn't deployed yet. The panel just stays hidden
 // rather than showing an error for something you can't act on.
 console.warn('Could not load questions.json:', err);
-questions = [];
+filed = [];
 }
 renderQuestions();
 document.dispatchEvent(new Event('questionsloaded'));
 }
 
 // For the Today page.
-function unansweredQuestions() { return questions.filter((q) => !answerFor(q.id)); }
+function unansweredQuestions() { gather(); return questions.filter((q) => !answerFor(q.id)); }
 
 function answerFor(id) { return (data.claudeAnswers || {})[id]; }
 
@@ -43,6 +45,8 @@ function renderQuestions() {
 const panel = document.getElementById('questions-panel');
 const el = document.getElementById('questions-list');
 if (!panel || !el) return;
+if (el.contains(document.activeElement) && document.activeElement.matches('textarea')) return; // a sync redraw mustn't take the box being typed in
+gather();
 
 const unanswered = questions.filter((q) => !answerFor(q.id));
 const visible = showAnswered ? questions : unanswered;
@@ -55,7 +59,7 @@ document.getElementById('questions-count').textContent = unanswered.length
 ? `${unanswered.length} waiting` : 'all answered';
 
 if (visible.length === 0) {
-el.innerHTML = '<div class="empty">All answered. Tap “Copy answers” and paste them into Claude.</div>';
+el.innerHTML = '<div class="empty">All answered. Tap “Copy answers” and paste them into Claude. Climate answers are picked up by the next weekly check.</div>';
 return;
 }
 

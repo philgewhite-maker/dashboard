@@ -290,6 +290,8 @@ function appNews() {
     const n = (s) => sec.items.filter((i) => i.status === s).length;
     if (n('urgent') || n('security')) out.push({ key: `sec:${sec.at}`, at: sec.at, kind: 'App', needs: n('urgent') > 0, action: 'Open', text: n('urgent') ? plural(n('urgent'), 'urgent security update') : plural(n('security'), 'security update'), sub: sec.summary || '', go: ['at', '#security-updates'], tab: 'settings' });
   }
+  const clim = data.climateReport;
+  if (clim && isRecent(clim.at)) out.push({ key: `clim:${clim.at}`, at: clim.at, kind: 'App', needs: false, action: 'Open', text: 'Weekly climate check', sub: clim.summary || '', go: ['at', '#climate-report'], tab: 'property' });
   Object.entries(data.siteHealth || {}).forEach(([id, s]) => {
     if (s && s.ok === false && isRecent(s.brokenSince)) out.push({ key: `site:${id}:${s.brokenSince}`, at: s.brokenSince, kind: 'App', text: `Stopped working: ${id.replace(/[-_]/g, ' ')}`, sub: String(s.detail || '').slice(0, 120), go: ['at', '#site-health-table'], tab: 'settings' });
   });

@@ -13,6 +13,7 @@
 // state.
 import { data, queueSave, getLocalSettings } from '../state.js';
 import { isSecurityEntry, takeSecurityEntries } from '../securityreport.js';
+import { isClimateEntry, takeClimateEntries } from '../climatereport.js';
 
 async function getConfig() {
 const settings = await getLocalSettings();
@@ -46,7 +47,7 @@ data.claudeSubscriptionUsage = claudeSubscriptionUsage;
 changed = true;
 window.dispatchEvent(new CustomEvent('claude-usage-updated'));
 }
-// The weekly security check arrives through the same mailbox but is a report, not proposed tasks. One that a
+// The weekly security and climate checks arrive through the same mailbox but are reports, not proposed tasks. One that a
 // device on an older build already filed in the inbox is picked out of there too.
 const box = Array.isArray(agentInbox) ? agentInbox : [];
 const reports = box.filter(isSecurityEntry);
@@ -54,7 +55,12 @@ if (takeSecurityEntries(data, reports)) {
 changed = true;
 window.dispatchEvent(new CustomEvent('security-report-updated'));
 }
-const newEntries = box.filter((e) => !isSecurityEntry(e) && !data.agentInbox.some((x) => x.id === e.id));
+const climate = box.filter(isClimateEntry);
+if (takeClimateEntries(data, climate)) {
+changed = true;
+window.dispatchEvent(new CustomEvent('climate-report-updated'));
+}
+const newEntries = box.filter((e) => !isSecurityEntry(e) && !isClimateEntry(e) && !data.agentInbox.some((x) => x.id === e.id));
 if (newEntries.length) {
 data.agentInbox.push(...newEntries);
 changed = true;
@@ -64,7 +70,7 @@ if (changed) queueSave();
 // Consume by id, never a blanket clear -- avoids dropping something
 // the external script appends in the gap between the GET above and
 // the consume/replace calls below.
-const taken = [...newEntries, ...reports].map((e) => e.id);
+const taken = [...newEntries, ...reports, ...climate].map((e) => e.id);
 if (taken.length) {
 await postConsume(url, secret, rev, taken).catch(() => {});
 }

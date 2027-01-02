@@ -65,6 +65,8 @@ import { renderCalendars } from './features/calendars.js';
 import { renderToday } from './features/today.js';
 import { renderTicker } from './features/ticker.js';
 import { renderSecurityUpdates } from './features/securityupdates.js';
+import { renderClimateReport } from './features/climatereport.js';
+import { renderQuestions } from './features/questions.js';
 import { renderWifiPresence } from './features/wifipresence.js';
 
 // keys: the `data` fields that feed this panel. panels: selectors used to
@@ -98,6 +100,8 @@ const RULES = [
 { id: 'overview', keys: ['connections'], panels: ['#overview-panel'], render: renderOverview, heavy: true },
 { id: 'family', keys: ['connections', 'trips', 'kindleBooks'], panels: ['#family-panel'], render: renderFamily },
 { id: 'security-updates', keys: ['securityReport'], panels: ['#security-updates'], render: renderSecurityUpdates },
+{ id: 'climate-report', keys: ['climateReport', 'claudeAnswers'], panels: ['#climate-report'], render: renderClimateReport },
+{ id: 'questions', keys: ['climateReport', 'claudeAnswers'], panels: ['#questions-list'], render: renderQuestions },
 { id: 'calendars', keys: ['calendars'], panels: ['#calendars-panel'], render: renderCalendars },
 // Panels that only renderAll() used to redraw (added for targeted remote redraws, PERF-PLAN C8).
 { id: 'habits', keys: ['habits'], panels: ['#habits-list'], render: renderHabits },

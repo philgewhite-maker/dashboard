@@ -5,6 +5,7 @@ import { run } from '../homeagent.js';
 import { data } from '../state.js';
 import { todayStr } from '../utils.js';
 import { matchStays } from './wifipresence.js';
+import { kvGet, kvSet } from '../db.js';
 
 const STEP = 600, CHUNK_DAYS = 14, MAX_CHUNKS = 53; // two years, as long as the NAS keeps it
 
@@ -46,11 +47,11 @@ function occupancy(reservations, listings, devices, visits, sinceMs) {
   };
 }
 
-async function gatherLog(say, ask = run, now = Date.now()) {
+async function gatherLog(say, ask = run, now = Date.now(), maxChunks = MAX_CHUNKS) {
   const end = Math.ceil(now / 1000 / STEP) * STEP;
   const chunks = [];
   let first = null;
-  for (let i = 0; i < MAX_CHUNKS; i++) {
+  for (let i = 0; i < maxChunks; i++) {
     const to = end - i * CHUNK_DAYS * 86400, from = to - CHUNK_DAYS * 86400;
     if (first && to <= first) break;
     const total = first ? Math.ceil((end - first) / (CHUNK_DAYS * 86400)) : 0;
@@ -64,17 +65,22 @@ async function gatherLog(say, ask = run, now = Date.now()) {
   return { ...joinChunks(chunks), firstLogged: first };
 }
 
-async function exportClimate(say) {
-  const log = await gatherLog(say);
+async function buildExport(say, maxChunks) {
+  const log = await gatherLog(say, run, Date.now(), maxChunks);
   const p = data.prefs || {};
-  const out = {
+  return {
     format: 'dashboard-climate-export-1', exportedAt: new Date().toISOString(), log,
     notes: data.climateNotes || [], showers: data.showerResults || [], sensorZones: data.climateSensorZones || {},
     occupancy: occupancy(data.airbnbReservations, data.airbnbListings, data.wifiDevices, data.wifiVisits, (log.t0 + Math.max(0, (log.firstLogged || 0) - log.t0)) * 1000),
+    climateAnswers: Object.fromEntries(Object.entries(data.claudeAnswers || {}).filter(([id]) => id.startsWith('climate-')).map(([id, a]) => [id, { id, question: (((data.climateReport || {}).questions || []).find((q) => q.id === id) || {}).question || '', ...a }])),
     sensorSetup: data.sensorSetup || null, // the log above is raw: these offsets and placements are not applied
     sensorsNow: (data.climateReading && data.climateReading.sensors) || [],
     settings: { roomInfo: p.roomInfo || {}, wetRoomM3: p.wetRoomM3 || {}, dampKit: p.dampKit || {}, dampCosts: p.dampCosts || {}, mvhrFlowLs: p.mvhrFlowLs || null },
   };
+}
+
+async function exportClimate(say) {
+  const out = await buildExport(say), log = out.log;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
   a.download = `climate-log-${todayStr()}.json`;
@@ -84,7 +90,47 @@ async function exportClimate(say) {
   return `Saved ${a.download}: ${days} day${days === 1 ? '' : 's'}`;
 }
 
+// ---- the daily save -----------------------------------------------------------------------------
+// The weekly check on the PC reads the newest export. Once a folder is picked, Chrome lets this page write one file there
+// without asking again, so it never leaves the computer. kv 'climateAutosave' = {dir, at}, this device only.
+const SAVE_KEY = 'climateAutosave', SAVE_EVERY = 20 * 3600e3, SAVE_FILE = 'climate-log-latest.json', SAVE_CHUNKS = 8; // 16 weeks
+const canSave = () => typeof window.showDirectoryPicker === 'function' && !matchMedia('(pointer: coarse)').matches;
+const MODE = { mode: 'readwrite' };
+
+async function autosaveState() {
+  if (!canSave()) return { kind: 'unsupported' };
+  const s = await kvGet(SAVE_KEY);
+  if (!s || !s.dir) return { kind: 'none' };
+  return { kind: (await s.dir.queryPermission(MODE)) === 'granted' ? 'on' : 'paused', folder: s.dir.name, at: s.at || 0 };
+}
+async function saveNow() {
+  // One tab at a time; a second open tab skips its turn.
+  await navigator.locks.request('climate-autosave', { ifAvailable: true }, async (lock) => {
+    const s = lock && await kvGet(SAVE_KEY);
+    if (!s || !s.dir || Date.now() - (s.at || 0) < SAVE_EVERY || (await s.dir.queryPermission(MODE)) !== 'granted') return;
+    const text = JSON.stringify(await buildExport(() => {}, SAVE_CHUNKS));
+    const w = await (await s.dir.getFileHandle(SAVE_FILE, { create: true })).createWritable();
+    await w.write(text); await w.close(); // the old file is replaced only here, so a failed save leaves it whole
+    await kvSet(SAVE_KEY, { dir: s.dir, at: Date.now() });
+    window.dispatchEvent(new CustomEvent('climate-autosaved'));
+  });
+}
+async function startAutosave() {
+  const dir = await window.showDirectoryPicker({ id: 'climate', ...MODE });
+  await kvSet(SAVE_KEY, { dir, at: 0 });
+  await saveNow();
+}
+async function allowAutosave() {
+  const s = await kvGet(SAVE_KEY);
+  if (s && s.dir && (await s.dir.requestPermission(MODE)) === 'granted') await saveNow();
+}
+const stopAutosave = () => kvSet(SAVE_KEY, null);
+
 function initClimateExport() {
+  if (canSave()) { // well after start-up, then hourly; a NAS that is off just means trying again in an hour
+    const go = () => saveNow().catch((e) => console.warn('Climate log not saved:', e));
+    setTimeout(go, 90e3); setInterval(go, 3600e3);
+  }
   const btn = document.getElementById('climate-export-btn'), status = document.getElementById('climate-export-status');
   if (!btn || !status) return;
   const say = (t) => { status.textContent = t; };
@@ -125,4 +171,4 @@ async function selfTest() {
   return res;
 }
 
-export { initClimateExport, occupancy, joinChunks, gatherLog, exportClimate, selfTest };
+export { initClimateExport, occupancy, joinChunks, gatherLog, exportClimate, buildExport, autosaveState, startAutosave, allowAutosave, stopAutosave, selfTest };
